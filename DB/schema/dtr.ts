@@ -33,5 +33,11 @@ export const dtr = sqliteTable(
     reviewedAt: text('reviewed_at'),
     reviewedBy: text('reviewed_by'),
   },
-  (t) => [index('dtr_day_idx').on(t.businessDay), index('dtr_staff_idx').on(t.staffId, t.clockIn)],
+  (t) => [
+    index('dtr_day_idx').on(t.businessDay),
+    index('dtr_staff_idx').on(t.staffId, t.clockIn),
+    // Who is still clocked in, asked on every request and refresh; and the DTR Review count.
+    index('dtr_open_idx').on(t.clockOut, t.businessDay),
+    index('dtr_review_idx').on(t.reviewedAt),
+  ],
 );

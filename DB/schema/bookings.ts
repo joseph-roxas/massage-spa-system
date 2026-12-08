@@ -58,6 +58,9 @@ export const bookings = sqliteTable(
     index('bookings_therapist_idx').on(t.therapistId, t.status),
     index('bookings_guest_idx').on(t.guestId),
     index('bookings_parent_idx').on(t.parentBookingId),
+    // The Front Desk asks these on every refresh; without them each read scans the whole table (D1 bills rows read).
+    index('bookings_status_idx').on(t.status, t.scheduledAt),
+    index('bookings_late_idx').on(t.enteredLate, t.lateCheckedAt),
     // The database itself refuses double-booking: one Guest per Room, one Guest per therapist.
     uniqueIndex('bookings_one_per_room').on(t.roomId).where(sql`status = 'in_service'`),
     uniqueIndex('bookings_one_per_therapist').on(t.therapistId).where(sql`status = 'in_service'`),

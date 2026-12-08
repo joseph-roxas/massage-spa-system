@@ -1107,7 +1107,7 @@ Agreed with the owner:
 
 ## 31. Cash sales since the last handover, short handovers in red, report filters, December pay breakdown, Users under Settings (`cr-15`)
 
-**Status (2026-12-08): start here.** `cr-14` (§30) is merged and deployed. `cr-15` (items 1–6 below) is pushed, not merged. No migration, so the next is still 0038. 274 domain and 247 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-08):** `cr-15` (items 1–6 below) is merged (`main` `8f093c2`) and deployed; CI, Deploy API and Deploy UI succeeded. See §32 for what came after. No migration, so the next is still 0038. 274 domain and 247 API tests pass; typecheck, lint and build are clean.
 
 **Pick up here:** owner opens the PR from `cr-15` and merges; then on the live site check that the Cash tab's lines under "Last handover" add up to "Sales cash in the shop", that Daily sales shows any short handover in red, the Payroll report's Staff filter and By month, Time Records over several days for one person, Payroll → December pay: the month columns add up to each total, a Cash Advance deduction on the 13th Month Pay, and Print / Print all; and that Users is now under Settings, with Settings last in the menu.
 
@@ -1133,3 +1133,30 @@ Asked 2026-12-08; agreed with the owner:
 - Users: route `/settings/users` (still `users.manage`), `/admin/users` redirects to it; the Go-live checklist link and the new-user email point to the new address. `UsersPage` drops its own heading, since Settings carries one.
 - Checked in a browser on a scratch copy: `/admin/users` lands on Settings → Users and the menu ends with Correct sales, Settings. Also the Year-end table's month columns and totals, a ₱1,000 Cash Advance deduction lowering Takes home, the printed page per person, and that a row's Print gives one page and Print all the whole card.
 - Tests: 247 API pass (new: per-day cash since a handover adding up, then a short handover leaving `carried` and flagged on Daily sales with the reason; Payroll for one person, and by month with subtotals; Time Records over a range, everyone and one person; December pay months adding up and going stale, the opening basic pay spread with its adjustment, the Cash Advance deduction's limits, kept on recompute and repaid when paid, and refused when the balance dropped).
+
+## 32. Production refused every read: D1 free-tier daily row limit (`cr-16`)
+
+**Status (2026-12-09): start here.** `cr-15` (§31) is merged and deployed. `cr-16` adds migration `0038_hot_query_indexes`, so the next is 0039. Not merged.
+
+**Pick up here:** before merging, either the daily limit has reset (00:00 UTC, 08:00 Manila) or the account is on Workers Paid, since the migration itself has to read the tables. After deploy, health should report `0038_hot_query_indexes`; a day later `wrangler d1 insights massage-spa-db --timePeriod 1d --sort-by reads` should show no Front Desk query near the top.
+
+**What happened (2026-12-09, about 03:00 Manila):** nobody could log in. `/branding` and the login lookup returned 500. The Worker log only said "Failed query"; the same query through a D1 binding gave the reason: *Your account has exceeded D1's free tier daily row read limit* (5 million rows a day on the free plan). Reads of small rows sometimes still went through, so `/health` looked fine.
+
+**Why:** D1 counts every row a query scans, not the rows it returns. Several queries run on every Front Desk refresh (every 30 seconds per open screen) and on every logged-in request had no index, so each one scanned the whole table, and the tables grow every day. From `wrangler d1 insights` over three days:
+
+| Query (where it runs) | Runs | Rows read each |
+| --- | --- | --- |
+| Reservations past their grace period → No-show (`lib/front-desk.ts`) | 4,165 | ~708 (all bookings) |
+| Waiting Added Services (`lib/front-desk.ts`) | 4,131 | ~706 |
+| Open clock-ins from earlier days (`lib/auto-clock-out.ts`) | 5,861 | ~300 (all of `dtr`) |
+| Open Relief Shift (`auth/session.ts`) | 2,925 | ~316 |
+| Open clock-ins (`modules/attendance.ts`) | 1,035 | ~306 |
+| Late entries to check (`modules/attention.ts`) | 444 | ~708 |
+
+About 5.2 million rows on the last day, and rising as bookings and time records grow.
+
+**Fix (migration 0038):** indexes `bookings(status, scheduled_at)`, `bookings(entered_late, late_checked_at)`, `dtr(clock_out, business_day)` and `dtr(reviewed_at)`. `EXPLAIN QUERY PLAN` on a scratch copy shows each query above now searches an index instead of scanning. No code change.
+
+**Worth considering:** Workers Paid ($5 a month) raises the limit to 25 billion rows a month, so a busy day can't lock the shop out again. The owner decides; it is changed in the Cloudflare dashboard.
+
+**Known test issue (not from this change):** `bookings.test.ts` "closes as a No-show 15 minutes after its time" fails when run between about 02:00 and 06:00 Manila, because its four-hours-later reservation falls on the next Business Day. It fails the same way on `main`.

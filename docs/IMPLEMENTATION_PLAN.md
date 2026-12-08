@@ -1159,4 +1159,4 @@ About 5.2 million rows on the last day, and rising as bookings and time records 
 
 **Worth considering:** Workers Paid ($5 a month) raises the limit to 25 billion rows a month, so a busy day can't lock the shop out again. The owner decides; it is changed in the Cloudflare dashboard.
 
-**Known test issue (not from this change):** `bookings.test.ts` "closes as a No-show 15 minutes after its time" fails when run between about 02:00 and 06:00 Manila, because its four-hours-later reservation falls on the next Business Day. It fails the same way on `main`.
+**Test fixed alongside:** `bookings.test.ts` "closes as a No-show 15 minutes after its time" failed when run between about 02:00 and 06:00 Manila (on `main` too): a reservation takes the Business Day of its time, and its four-hours-later one fell on tomorrow's, off today's board. The test now puts its three reservations on today's Business Day. 247 API tests pass at any hour.

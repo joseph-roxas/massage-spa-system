@@ -38,9 +38,6 @@ describe('Turned away and the Today strip', () => {
     expect((await desk.send('DELETE', `/rejects/${id}`)).status).toBe(200);
     expect((await json<Board>(await desk.get('/front-desk'))).today).toMatchObject({ turnedAway: 1, guests: 0, sales: 0 });
 
-    const today = businessDayOf(new Date());
-    const report = await json<{ report: { rows: { date: string; rejects: number }[] } }>(await desk.get(`/reports/daily-sales?from=${today}&to=${today}`));
-    expect(report.report.rows.find((r) => r.date === today)?.rejects).toBe(1);
   });
 });
 

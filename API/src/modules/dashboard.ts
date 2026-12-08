@@ -28,7 +28,7 @@ import { fail, invalidInput } from '../lib/http';
 import { goLiveDate } from '../lib/pay-rules';
 import { currentRoyaltyBp, royaltyFigures } from './expenses';
 import { quarterStatus, statementFor } from './finance';
-import { dailySales, foc, therapistSales } from './reports';
+import { dailyCosts, dailySales, foc, therapistSales } from './reports';
 
 type Db = DrizzleD1Database;
 
@@ -228,9 +228,10 @@ export const dashboardRoutes = new Hono<AuthedEnv>().get(
     const daysTotal = daysIn(start, end);
     const current = to < end;
 
-    const [statement, daily, therapists, discounts, past, pastDesk, billed, people] = await Promise.all([
+    const [statement, daily, costs, therapists, discounts, past, pastDesk, billed, people] = await Promise.all([
       statementFor(db, start, to),
       dailySales(db, range),
+      dailyCosts(db, range),
       therapistSales(db, range),
       foc(db, range),
       summaryTotals(db, start, to),
@@ -266,12 +267,12 @@ export const dashboardRoutes = new Hono<AuthedEnv>().get(
       return {
         date,
         sales: money(r, 'services') + money(r, 'vouchers'),
-        expenses: money(r, 'commission') + money(r, 'cashOuts') + n(billed.find((b) => b.date === date)?.amount),
+        expenses: (costs.get(date)?.commission ?? 0) + (costs.get(date)?.cashOuts ?? 0) + n(billed.find((b) => b.date === date)?.amount),
       };
     });
 
     const guests = daily.rows.reduce((s, r) => s + money(r, 'guests'), 0);
-    const turnedAway = daily.rows.reduce((s, r) => s + money(r, 'rejects'), 0);
+    const turnedAway = [...costs.values()].reduce((s, d) => s + d.rejects, 0);
     const earned = daily.rows.reduce((s, r) => s + money(r, 'services'), 0);
     const cashIn = daily.rows.reduce((s, r) => s + money(r, 'cash') + money(r, 'gcash'), 0);
     const discountRows = discounts.rows.map((r) => ({ label: String(r.group), amount: money(r, 'discount'), count: money(r, 'count') }));

@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { and, asc, eq, gte, isNotNull, lte, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, lte, ne, notInArray, sql } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import {
   businessDayOf,
+  salesCashAtCloses,
   choosesReportDates,
   FOC_LABELS,
   parseLaundryBreakdown,
@@ -22,12 +23,15 @@ import {
 } from '@spa/domain';
 import {
   bookings,
+  businessDays,
   cashOuts,
+  cashTransfers,
   dtr,
   expenseCategories,
   expenses,
   items,
   payments,
+  payrollReleases,
   payrolls,
   sales,
   services,
@@ -45,6 +49,7 @@ import type { AuthedEnv } from '../env';
 import { fail, invalidInput } from '../lib/http';
 import { isoDate } from '../lib/validation';
 import { requireAuth } from '../auth/middleware';
+import { salesCashAtStartOf } from '../lib/sales-cash';
 
 type Db = DrizzleD1Database;
 type Range = { from: string; to: string; therapist?: string; guest?: string; method?: 'cash' | 'gcash' };
@@ -53,7 +58,7 @@ const CASH_OUT_LABELS: Record<string, string> = { relief_pay: 'Relief pay', pett
 
 const shortDate = (d: string) => new Date(`${d}T00:00:00+08:00`).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' });
 
-const col = (key: string, label: string, type: Column['type'] = 'text'): Column => ({ key, label, type });
+const col = (key: string, label: string, type: Column['type'] = 'text', definition?: string): Column => (definition ? { key, label, type, definition } : { key, label, type });
 const n = (v: unknown) => Number(v ?? 0);
 
 /** Adds `values` into the row for `key`, creating it with `base` first. */
@@ -65,17 +70,58 @@ function into(map: Map<string, Row>, key: string, base: Row, values: Row) {
 
 const pastDays = (db: Db, r: Range) => db.select().from(dailySummaries).where(and(gte(dailySummaries.date, r.from), lte(dailySummaries.date, r.to)));
 
+/**
+ * Per day, what the Dashboard counts besides sales: Commission earned, every
+ * Cash-out (from Sales Cash or petty cash) and people turned away, with the
+ * Daily Summaries from before go-live. Not on the Daily sales report, which
+ * shows cash flow only.
+ */
+export async function dailyCosts(db: Db, r: Range): Promise<Map<string, { commission: number; cashOuts: number; rejects: number }>> {
+  const [s, outs, turned, past] = await Promise.all([
+    db
+      .select({ day: sales.businessDay, commission: sql<number>`sum(${sales.commissionAmount})` })
+      .from(sales)
+      .where(and(eq(sales.status, 'paid'), gte(sales.businessDay, r.from), lte(sales.businessDay, r.to)))
+      .groupBy(sales.businessDay),
+    db
+      .select({ day: cashOuts.businessDay, amount: sql<number>`sum(${cashOuts.amount})` })
+      .from(cashOuts)
+      .where(and(gte(cashOuts.businessDay, r.from), lte(cashOuts.businessDay, r.to)))
+      .groupBy(cashOuts.businessDay),
+    db
+      .select({ day: rejects.businessDay, n: sql<number>`count(*)` })
+      .from(rejects)
+      .where(and(gte(rejects.businessDay, r.from), lte(rejects.businessDay, r.to)))
+      .groupBy(rejects.businessDay),
+    pastDays(db, r),
+  ]);
+  const days = new Map<string, Row>();
+  for (const x of s) into(days, x.day, {}, { commission: x.commission });
+  for (const x of outs) into(days, x.day, {}, { cashOuts: x.amount });
+  for (const x of turned) into(days, x.day, {}, { rejects: x.n });
+  for (const x of past) into(days, x.date, {}, { commission: x.commission, cashOuts: x.laundry + x.expenses, rejects: x.rejects });
+  return new Map([...days].map(([day, row]) => [day, { commission: n(row.commission), cashOuts: n(row.cashOuts), rejects: n(row.rejects) }]));
+}
+
+/** Every calendar day from `from` to `to`. */
+function eachDay(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = new Date(`${from}T00:00:00Z`); d.toISOString().slice(0, 10) <= to; d.setUTCDate(d.getUTCDate() + 1)) out.push(d.toISOString().slice(0, 10));
+  return out;
+}
+
+/**
+ * One line per Business Day: what came in, what left Sales Cash, what was
+ * handed to the owner, and what was still in the shop at the close.
+ */
 export async function dailySales(db: Db, r: Range): Promise<Report> {
-  const [s, pay, vs, vpay, outs, turned, past] = await Promise.all([
+  const [s, pay, vs, vpay, outs, moved, closes, past, start] = await Promise.all([
     db
       .select({
         day: sales.businessDay,
         guests: sql<number>`count(*)`,
-        regular: sql<number>`sum(${sales.regularPrice})`,
         discounts: sql<number>`sum(${sales.discountAmount})`,
         services: sql<number>`sum(${sales.serviceAmount})`,
-        setAside: sql<number>`sum(${sales.setAside})`,
-        commission: sql<number>`sum(${sales.commissionAmount})`,
       })
       .from(sales)
       .where(and(eq(sales.status, 'paid'), gte(sales.businessDay, r.from), lte(sales.businessDay, r.to)))
@@ -97,65 +143,103 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
       .innerJoin(voucherSales, eq(voucherSales.id, voucherPayments.voucherSaleId))
       .where(and(eq(voucherSales.status, 'paid'), gte(voucherPayments.businessDay, r.from), lte(voucherPayments.businessDay, r.to)))
       .groupBy(voucherPayments.businessDay, voucherPayments.method),
+    // Only what left Sales Cash: spending from the Petty Cash Fund is put back by a Top-up, counted below.
     db
       .select({ day: cashOuts.businessDay, amount: sql<number>`sum(${cashOuts.amount})` })
       .from(cashOuts)
-      .where(and(gte(cashOuts.businessDay, r.from), lte(cashOuts.businessDay, r.to)))
+      .where(and(eq(cashOuts.source, 'sales'), gte(cashOuts.businessDay, r.from), lte(cashOuts.businessDay, r.to)))
       .groupBy(cashOuts.businessDay),
     db
-      .select({ day: rejects.businessDay, n: sql<number>`count(*)` })
-      .from(rejects)
-      .where(and(gte(rejects.businessDay, r.from), lte(rejects.businessDay, r.to)))
-      .groupBy(rejects.businessDay),
+      .select({ day: cashTransfers.businessDay, kind: cashTransfers.kind, amount: cashTransfers.amount })
+      .from(cashTransfers)
+      .where(and(gte(cashTransfers.businessDay, r.from), lte(cashTransfers.businessDay, r.to)))
+      .orderBy(asc(cashTransfers.createdAt)),
+    db
+      .select({ day: businessDays.date, counted: businessDays.countedCash })
+      .from(businessDays)
+      .where(and(isNotNull(businessDays.closedAt), isNotNull(businessDays.countedCash), gte(businessDays.date, r.from), lte(businessDays.date, r.to))),
     pastDays(db, r),
+    salesCashAtStartOf(db, r.from),
   ]);
   const columns = [
-    col('date', 'Business Day', 'date'),
-    col('source', 'Detail'),
-    col('guests', 'Guests', 'int'),
-    col('rejects', 'Turned away', 'int'),
-    col('regular', 'Regular Price', 'money'),
-    col('discounts', 'Discounts & FOCs', 'money'),
-    col('services', 'Services paid', 'money'),
-    col('setAside', 'Owner’s Set-aside', 'money'),
-    col('vouchers', 'Vouchers sold', 'money'),
-    col('cash', 'Cash in', 'money'),
-    col('gcash', 'GCash in', 'money'),
-    col('cashOuts', 'Cash-outs', 'money'),
-    col('commission', 'Commission', 'money'),
+    col('date', 'Business Day', 'date', 'The day’s opening hours, from 2:00pm until the shop closes, even past midnight.'),
+    col('guests', 'Guests', 'int', 'The number of services done that day.'),
+    col('discounts', 'Discounts & FOCs', 'money', 'The amount taken off guests’ bills for discounts and free services. The shop covers this amount.'),
+    col('services', 'Services paid', 'money', 'The amount guests paid for services, after discounts.'),
+    col('vouchers', 'Vouchers sold', 'money', 'The amount received for vouchers sold that day.'),
+    col('gcash', 'GCash in', 'money', 'The amount received by GCash for services and vouchers.'),
+    col('cash', 'Cash in', 'money', 'The amount received in cash for services and vouchers.'),
+    col('paidOut', 'Paid out of cash', 'money', 'Cash taken from the day’s sales for laundry, cash advances, on-call and relief pay, payroll, and refilling the petty cash. Spending from the petty cash itself is not included.'),
+    col('handedOver', 'Handed over', 'money', 'Cash given to the owner that day.'),
+    col(
+      'toHandOver',
+      'Cash to hand over',
+      'money',
+      'Cash from sales still in the shop when the day closed, waiting to be given to the owner. It is the previous day’s amount, plus Cash in, minus Paid out of cash and Handed over. If the closing count was more or less than expected, the counted amount is used.',
+    ),
   ];
   const days = new Map<string, Row>();
   const base = (day: string): Row => ({ date: day });
-  for (const x of s) into(days, x.day, base(x.day), { guests: x.guests, regular: x.regular, discounts: x.discounts, services: x.services, setAside: x.setAside, commission: x.commission });
+  for (const x of s) into(days, x.day, base(x.day), { guests: x.guests, discounts: x.discounts, services: x.services });
   for (const x of [...pay, ...vpay]) into(days, x.day, base(x.day), { [x.method]: x.amount });
   for (const x of vs) into(days, x.day, base(x.day), { vouchers: x.total });
-  for (const x of outs) into(days, x.day, base(x.day), { cashOuts: x.amount });
-  for (const x of turned) into(days, x.day, base(x.day), { rejects: x.n });
+  for (const x of outs) into(days, x.day, base(x.day), { paidOut: x.amount });
+  for (const x of moved) {
+    if (x.kind === 'payroll' || x.kind === 'petty_topup') into(days, x.day, base(x.day), { paidOut: x.amount });
+    else if (x.kind === 'handover') into(days, x.day, base(x.day), { handedOver: x.amount });
+    else if (!days.has(x.day)) days.set(x.day, base(x.day));
+  }
+  for (const x of closes) if (!days.has(x.day)) days.set(x.day, base(x.day));
+
+  // The running count needs every day in order, including ones with nothing but a count.
+  const running = salesCashAtCloses(
+    start,
+    eachDay(r.from, r.to).map((day) => {
+      const row = days.get(day);
+      const openings = moved.filter((x) => x.day === day && x.kind === 'opening');
+      return {
+        day,
+        net: n(row?.cash) - n(row?.paidOut) - n(row?.handedOver),
+        opening: openings.length ? openings.at(-1)!.amount : null,
+        counted: closes.find((x) => x.day === day)?.counted ?? null,
+      };
+    }),
+  );
+  for (const [day, row] of days) row.toHandOver = running.get(day) ?? null;
+
+  // Before go-live only the day's totals exist, so there is no cash count to run on.
+  const summaryOnly = new Set<string>();
   for (const x of past) {
     into(days, x.date, base(x.date), {
       guests: x.guests,
-      rejects: x.rejects,
-      regular: x.cash + x.gcash,
       discounts: x.foc,
       services: x.cash + x.gcash - x.foc,
-      setAside: x.oil,
       vouchers: x.voucher,
       cash: x.cash + x.voucher - x.foc,
       gcash: x.gcash,
-      cashOuts: x.laundry + x.expenses,
-      commission: x.commission,
     });
-    days.get(x.date)!.source = 'Summary only';
+    summaryOnly.add(x.date);
   }
+  const cashKeys = new Set(['paidOut', 'handedOver', 'toHandOver']);
   const rows = [...days.values()]
-    .map((row) => Object.fromEntries(columns.map((c) => [c.key, row[c.key] ?? (c.type === 'date' || c.type === 'text' ? null : 0)])))
+    .map((row) =>
+      Object.fromEntries(
+        columns.map((c) => {
+          if (cashKeys.has(c.key) && summaryOnly.has(String(row.date))) return [c.key, null];
+          return [c.key, row[c.key] ?? (c.type === 'date' || c.type === 'text' || c.key === 'toHandOver' ? null : 0)];
+        }),
+      ),
+    )
     .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const totals = totalsOf(columns, rows);
+  // A running amount doesn't add up: the total line shows the last day's.
+  totals.toHandOver = rows.at(-1)?.toHandOver ?? null;
   return {
     title: 'Daily sales',
     columns,
     rows,
-    totals: totalsOf(columns, rows),
-    note: 'Services paid = Regular Price − Discounts & FOCs. The Owner’s Set-aside is already inside the sales, shown for information. Cash and GCash include Voucher sales. Days marked Summary only are from before go-live.',
+    totals,
+    note: 'The total line’s Cash to hand over is the last day’s. Days before go-live (Nov 2) have only the day’s totals, so their cash columns show —.',
   };
 }
 
@@ -381,12 +465,18 @@ async function therapistChangesReport(db: Db, r: Range): Promise<Report> {
 }
 
 async function guests(db: Db, r: Range): Promise<Report> {
-  const [rows0, past] = await Promise.all([
+  const [rows0, statutory, past] = await Promise.all([
     db
       .select({ day: bookings.businessDay, kind: bookings.kind, status: bookings.status, count: sql<number>`count(*)` })
       .from(bookings)
       .where(and(gte(bookings.businessDay, r.from), lte(bookings.businessDay, r.to)))
       .groupBy(bookings.businessDay, bookings.kind, bookings.status),
+    // People, not Services: a Senior with two Services that day has one ID number. A sale with no ID counts as one.
+    db
+      .select({ day: sales.businessDay, type: sales.discountType, people: sql<number>`count(distinct coalesce(upper(trim(${sales.discountRef})), ${sales.id}))` })
+      .from(sales)
+      .where(and(eq(sales.status, 'paid'), inArray(sales.discountType, ['senior', 'pwd']), gte(sales.businessDay, r.from), lte(sales.businessDay, r.to)))
+      .groupBy(sales.businessDay, sales.discountType),
     pastDays(db, r),
   ]);
   const columns = [
@@ -394,6 +484,8 @@ async function guests(db: Db, r: Range): Promise<Report> {
     col('guests', 'Guests served', 'int'),
     col('walkIns', 'Walk-ins', 'int'),
     col('scheduled', 'Scheduled', 'int'),
+    col('senior', 'Senior Citizen', 'int', 'Senior Citizens given the 20% discount, each person counted once a day.'),
+    col('pwd', 'PWD', 'int', 'Persons with disability given the 20% discount, each person counted once a day.'),
     col('noShows', 'No-shows', 'int'),
     col('cancelled', 'Cancelled', 'int'),
   ];
@@ -408,6 +500,7 @@ async function guests(db: Db, r: Range): Promise<Report> {
       cancelled: x.status === 'cancelled' ? x.count : 0,
     });
   }
+  for (const x of statutory) into(days, x.day, { date: x.day }, { [x.type]: x.people });
   for (const x of past) into(days, x.date, { date: x.date }, { guests: x.guests });
   const rows = [...days.values()].map((row) => Object.fromEntries(columns.map((c) => [c.key, row[c.key] ?? 0]))).sort((a, b) => String(a.date).localeCompare(String(b.date)));
   return { title: 'Guests per day', columns, rows, totals: totalsOf(columns, rows) };
@@ -466,35 +559,70 @@ export async function foc(db: Db, r: Range): Promise<Report> {
   };
 }
 
+/** The day `n` days from `day`. */
+const shiftDay = (day: string, n: number) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * One line per person for the Pay Weeks ending in the range: the month a week's
+ * Government Deductions belong to, so a month's report holds that month's share.
+ */
 async function payroll(db: Db, r: Range): Promise<Report> {
-  const rows0 = await db
-    .select({ p: payrolls, name: staff.displayName })
-    .from(payrolls)
-    .innerJoin(staff, eq(staff.id, payrolls.staffId))
-    .where(and(gte(payrolls.weekStart, r.from), lte(payrolls.weekStart, r.to)))
-    .orderBy(asc(payrolls.weekStart), asc(payrolls.kind), asc(staff.displayName));
+  const inRange = and(gte(payrolls.weekStart, shiftDay(r.from, -6)), lte(payrolls.weekStart, shiftDay(r.to, -6)));
+  const [rows0, released] = await Promise.all([
+    db.select({ p: payrolls, name: staff.displayName }).from(payrolls).innerJoin(staff, eq(staff.id, payrolls.staffId)).where(inRange),
+    db
+      .select({ id: payrollReleases.payrollId, amount: sql<number>`sum(${payrollReleases.amount})` })
+      .from(payrollReleases)
+      .innerJoin(payrolls, eq(payrolls.id, payrollReleases.payrollId))
+      .where(inRange)
+      .groupBy(payrollReleases.payrollId),
+  ]);
   const columns = [
-    col('week', 'Pay Week of', 'date'),
     col('name', 'Name'),
     col('kind', 'Role'),
-    col('status', 'Status'),
-    col('gross', 'Gross', 'money'),
-    col('gov', 'SSS · PHIC · Pag-IBIG', 'money'),
-    col('ca', 'CA deducted', 'money'),
-    col('net', 'Net pay', 'money'),
+    col('weeks', 'Weeks', 'int', 'Pay weeks that end within the dates chosen.'),
+    col('gross', 'Gross', 'money', 'Pay earned before deductions.'),
+    col('sss', 'SSS', 'money', 'The employee’s SSS share for these weeks, in full.'),
+    col('phic', 'PHIC', 'money', 'The employee’s PhilHealth share for these weeks, in full.'),
+    col('pagibig', 'Pag-IBIG', 'money', 'The employee’s Pag-IBIG share for these weeks, in full.'),
+    col('deferred', 'Deferred', 'money', 'Part of SSS, PHIC and Pag-IBIG not taken from pay because pay was too low; it is taken later. A minus amount is earlier deferred deductions taken back.'),
+    col('ca', 'CA deducted', 'money', 'Cash advance repaid from pay.'),
+    col('net', 'Net pay', 'money', 'What the person takes home.'),
+    col('paid', 'Paid', 'money', 'Net pay already handed over, including part payments.'),
+    col('unpaid', 'Still to pay', 'money', 'Net pay not yet handed over.'),
   ];
-  const STATUS = { draft: 'Draft', approved: 'Approved', released: 'Paid' } as const;
-  const rows = rows0.map(({ p, name }) => ({
-    week: p.weekStart,
-    name,
-    kind: p.kind === 'therapist' ? 'Therapist' : p.kind === 'reliever' ? 'Outside Reliever' : 'Receptionist',
-    status: STATUS[p.status],
-    gross: p.gross,
-    gov: p.govSss + p.govPhic + p.govPagibig,
-    ca: p.caDeduction,
-    net: p.net,
-  }));
-  return { title: 'Payroll', columns, rows, totals: totalsOf(columns, rows), note: 'Pay Weeks starting in the range. On-call Therapists are paid daily and appear under Daily sales (Cash-outs).' };
+  const ROLE = { therapist: 'Therapist', receptionist: 'Receptionist', reliever: 'Outside Reliever' } as const;
+  const people = new Map<string, Row>();
+  for (const { p, name } of rows0) {
+    const paid = p.status === 'released' ? p.net : n(released.find((x) => x.id === p.id)?.amount);
+    into(people, p.staffId, { name, kind: ROLE[p.kind] }, {
+      weeks: 1,
+      gross: p.gross,
+      sss: p.govSss,
+      phic: p.govPhic,
+      pagibig: p.govPagibig,
+      deferred: p.govDeferred - p.govCollected,
+      ca: p.caDeduction,
+      net: p.net,
+      paid,
+      unpaid: p.net - paid,
+    });
+  }
+  const order = { Therapist: 0, Receptionist: 1, 'Outside Reliever': 2 } as Record<string, number>;
+  const rows = [...people.values()]
+    .map((row) => Object.fromEntries(columns.map((c) => [c.key, row[c.key] ?? 0])))
+    .sort((a, b) => order[String(a.kind)]! - order[String(b.kind)]! || String(a.name).localeCompare(String(b.name)));
+  return {
+    title: 'Payroll',
+    columns,
+    rows,
+    totals: totalsOf(columns, rows),
+    note: 'Each pay week counts in the month it ends in, the same month its SSS, PHIC and Pag-IBIG are split over. On-call Therapists are paid daily and appear under Daily sales (Paid out of cash).',
+  };
 }
 
 async function inventory(db: Db, r: Range): Promise<Report> {

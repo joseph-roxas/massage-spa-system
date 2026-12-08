@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { handoverReminder, pettyCashBalance, salesCashAnchor, topUpNeeded, transferDay } from './cash';
+import { handoverReminder, pettyCashBalance, salesCashAnchor, salesCashAtCloses, topUpNeeded, transferDay } from './cash';
 import { dayTotals } from './day-close';
 import { pesos } from './money';
 
@@ -63,5 +63,25 @@ describe('handover reminder', () => {
 
   it('has nothing to remind of with no Sales Cash', () => {
     expect(handoverReminder({ ...paid, today: '2026-11-15', salesCash: 0 })).toBe('none');
+  });
+});
+
+describe('salesCashAtCloses', () => {
+  const day = (d: string, net: number, opening: number | null = null, counted: number | null = null) => ({ day: `2026-12-${d}`, net, opening, counted });
+
+  it('runs on from the start, day by day, in date order', () => {
+    const out = salesCashAtCloses(700_000, [day('06', -800_000), day('05', 400_000)]);
+    expect(out.get('2026-12-05')).toBe(1_100_000);
+    expect(out.get('2026-12-06')).toBe(300_000);
+  });
+
+  it('takes the Day Close count over the expected amount, and later days run on from it', () => {
+    const out = salesCashAtCloses(0, [day('01', 500_000, null, 550_000), day('02', 100_000)]);
+    expect([...out.values()]).toEqual([550_000, 650_000]);
+  });
+
+  it('restarts from an opening count', () => {
+    const out = salesCashAtCloses(999_900, [day('09', 200_000, 300_000)]);
+    expect(out.get('2026-12-09')).toBe(500_000);
   });
 });

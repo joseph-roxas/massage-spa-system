@@ -35,6 +35,35 @@ export function salesCashAnchor(
   return { amount: 0 as Centavos, fromDay: '0000-01-01' };
 }
 
+/** One Business Day's effect on Sales Cash, for `salesCashAtCloses`. */
+export type SalesCashDay = {
+  day: IsoDate;
+  /** Cash received less what left Sales Cash that day (Cash-outs, Payroll paid, Top-ups, Handovers). */
+  net: number;
+  /** An opening count entered for that day: the shop held this much as the day began. */
+  opening: number | null;
+  /** The Day Close count, when the day was closed with one. */
+  counted: number | null;
+};
+
+/**
+ * Sales Cash in the shop at the end of each day, running on from `start`
+ * (what was there as the first day began). The same rule as the running
+ * count (ADR 0003): an opening count restarts it, and a Day Close count
+ * replaces whatever was expected, over or short.
+ */
+export function salesCashAtCloses(start: number, days: readonly SalesCashDay[]): Map<IsoDate, Centavos> {
+  const out = new Map<IsoDate, Centavos>();
+  let running = start;
+  for (const d of [...days].sort((a, b) => a.day.localeCompare(b.day))) {
+    if (d.opening !== null) running = d.opening;
+    running += d.net;
+    if (d.counted !== null) running = d.counted;
+    out.set(d.day, running as Centavos);
+  }
+  return out;
+}
+
 /** The Business Day a cash movement made now counts toward: today, or the next day once today is closed. */
 export function transferDay(today: IsoDate, todayClosed: boolean): IsoDate {
   return todayClosed ? addDays(today, 1) : today;

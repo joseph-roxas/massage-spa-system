@@ -2,8 +2,8 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
-import { businessDayOf, topUpNeeded } from '@spa/domain';
-import { cashTransfers, users } from '@spa/db';
+import { businessDayOf, lastCompletedPayWeek, topUpNeeded } from '@spa/domain';
+import { cashTransfers, payrolls, users } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { requireOpenDay } from '../lib/business-days';
@@ -35,11 +35,14 @@ export const cashRoutes = new Hono<AuthedEnv>()
   .get('/cash/summary', async (c) => {
     const db = c.var.db;
     const today = businessDayOf(new Date());
-    const [state, petty, lastHandover, waiting] = await Promise.all([
+    const receptionistWeek = lastCompletedPayWeek(today, 'receptionist');
+    const [state, petty, lastHandover, waiting, receptionistPay] = await Promise.all([
       handoverState(db, today),
       pettyCashNow(db),
       db.select().from(cashTransfers).where(eq(cashTransfers.kind, 'handover')).orderBy(desc(cashTransfers.createdAt)).get(),
       db.select().from(cashTransfers).where(and(eq(cashTransfers.kind, 'handover'), isNull(cashTransfers.confirmedAt))).orderBy(desc(cashTransfers.createdAt)),
+      // The Receptionist's own Pay Week runs Sunday to Saturday; it is shown, but the handover reminder doesn't wait on it.
+      db.select({ status: payrolls.status }).from(payrolls).where(and(eq(payrolls.weekStart, receptionistWeek.start), eq(payrolls.kind, 'receptionist'))),
     ]);
     const { now } = state;
     // A Reliever hands over all Sales Cash at the end of every Relief Shift, without the Payroll and Laundry rule.
@@ -56,6 +59,8 @@ export const cashRoutes = new Hono<AuthedEnv>()
       relief,
       payWeek: state.lastWeek,
       payrollReleased: state.payrollReleased,
+      receptionistPayWeek: receptionistWeek,
+      receptionistPaid: receptionistPay.length > 0 && receptionistPay.every((p) => p.status === 'released'),
       laundryPaid: state.laundryPaid,
       lastHandover: lastHandover ?? null,
       waiting,

@@ -25,7 +25,7 @@ export function CashReminder({ onHandover, onTopUp }: { onHandover: () => void; 
   const footnote = (
     <span className="block text-xs opacity-80">
       Petty cash {peso(s.pettyCash)}
-      {s.waiting.length > 0 && ` · ${s.waiting.length} handover${s.waiting.length === 1 ? '' : 's'} waiting for the owner to confirm`}
+      {s.waiting.length > 0 && ` · ${s.waiting.length} handover${s.waiting.length === 1 ? '' : 's'} waiting for confirmation`}
     </span>
   );
   // Shown whenever petty cash is below ₱800, in amber so it isn't forgotten.
@@ -107,7 +107,7 @@ export function HandoverDialog({ onClose }: { onClose: () => void }) {
             You are handing over {peso(short)} less than the system expects. Say where the rest is: still in the drawer, paid out for something, or missing.
           </Alert>
         )}
-        <p className="text-xs text-stone-500">It shows as “Waiting for owner” until the owner confirms receipt.</p>
+        <p className="text-xs text-stone-500">It shows as “Waiting for confirmation” until the owner confirms receipt.</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={!centavos || (short > 0 && note.trim().length < 3) || save.isPending}>Record handover</Button>

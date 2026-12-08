@@ -36,8 +36,12 @@ export type CashSummary = {
   dueSince: string | null;
   /** Logged in as the Reliever: hand over all Sales Cash at the end of the Relief Shift. */
   relief: boolean;
+  /** The Therapists' last finished Pay Week (Monday to Sunday) and whether all of it is paid. */
   payWeek: { start: string; end: string };
   payrollReleased: boolean;
+  /** The Receptionist's last finished Pay Week (Sunday to Saturday) and whether it is fully paid. */
+  receptionistPayWeek: { start: string; end: string };
+  receptionistPaid: boolean;
   laundryPaid: boolean;
   lastHandover: CashTransfer | null;
   waiting: CashTransfer[];

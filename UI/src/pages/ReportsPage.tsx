@@ -45,7 +45,7 @@ function ReportTable({ report }: { report: Report }) {
         <thead>
           <tr className="border-b border-stone-200">
             {report.columns.map((c) => (
-              <th key={c.key} className={`${headClass} ${num(c) ? 'text-right' : ''}`}>
+              <th key={c.key} title={c.definition} className={`${headClass} ${num(c) ? 'text-right' : ''} ${c.definition ? 'cursor-help underline decoration-dotted underline-offset-2' : ''}`}>
                 {c.label}
               </th>
             ))}
@@ -75,6 +75,22 @@ function ReportTable({ report }: { report: Report }) {
         )}
       </table>
     </div>
+  );
+}
+
+/** What each column means, always under the table so nobody has to remember. */
+function Definitions({ columns }: { columns: Column[] }) {
+  const defined = columns.filter((c) => c.definition);
+  if (!defined.length) return null;
+  return (
+    <dl className="mt-4 grid gap-x-4 gap-y-1 border-t border-stone-100 pt-3 text-xs text-stone-600 sm:grid-cols-[max-content_1fr]">
+      {defined.map((c) => (
+        <div key={c.key} className="contents">
+          <dt className="font-semibold text-stone-700">{c.label}</dt>
+          <dd>{c.definition}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -215,6 +231,7 @@ export function ReportsPage() {
                 <Chart name={name} report={report} />
                 <ReportTable report={report} />
                 {report.note && <p className="mt-3 text-xs text-stone-500">{report.note}</p>}
+                <Definitions columns={report.columns} />
               </div>
             )}
           </Card>

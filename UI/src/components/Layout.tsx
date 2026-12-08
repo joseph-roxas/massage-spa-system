@@ -26,10 +26,8 @@ const NAV: { to: string; label: string; capability?: Capability; hideFor?: Role[
   { to: '/price-list', label: 'Price List', hideFor: FRONT_DESK_ROLES },
   { to: '/paper-sheet', label: 'Paper backup', capability: 'bookings.manage', hideFor: FRONT_DESK_ROLES },
   { to: '/settings', label: 'Settings', capability: 'settings.manage' },
-  { to: '/admin/go-live', label: 'Go-live', capability: 'settings.manage' },
+  // Go-live, Nov 2–8 entry and This year's records are under Settings → Hidden pages.
   { to: '/admin/correct-sales', label: 'Correct sales', capability: 'day.reopen' },
-  { to: '/admin/catch-up', label: 'Nov 2–8 entry', capability: 'settings.manage' },
-  { to: '/admin/backfill', label: 'This year’s records', capability: 'settings.manage' },
   { to: '/admin/users', label: 'Users', capability: 'users.manage' },
 ];
 

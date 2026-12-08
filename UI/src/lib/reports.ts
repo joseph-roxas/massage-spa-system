@@ -1,17 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
-import { toCsv, toXlsx, type Report, type ReportName } from '@spa/domain';
+import { columnDefinitions, toCsv, toXlsx, type Report, type ReportName } from '@spa/domain';
 import { api } from './api';
 
 export const REPORT_LABELS: Record<ReportName, { title: string; blurb: string }> = {
-  'daily-sales': { title: 'Daily sales', blurb: 'Guests, sales, discounts, cash and GCash per day' },
+  'daily-sales': { title: 'Daily sales', blurb: 'Sales, cash in and out, and cash to hand over per day' },
   payments: { title: 'Payments', blurb: 'Each payment: time, guest, amount, cash or GCash' },
   'therapist-sales': { title: 'Sales per therapist', blurb: 'Services, requests, FOCs and commission' },
   'therapist-detail': { title: 'Therapist Commission', blurb: 'Each service, its price and commission' },
   'therapist-changes': { title: 'Therapist Changes', blurb: 'Who took over a service, and why' },
-  guests: { title: 'Guests per day', blurb: 'Walk-ins, scheduled, no-shows, cancelled' },
+  guests: { title: 'Guests per day', blurb: 'Walk-ins, scheduled, Senior and PWD, no-shows' },
   'service-times': { title: 'Services by time of day', blurb: 'Which services start at which hour' },
   foc: { title: 'Discounts & FOCs', blurb: 'Senior, PWD, promo, vouchers, complimentary' },
-  payroll: { title: 'Payroll', blurb: 'Weekly pay, deductions and net' },
+  payroll: { title: 'Payroll', blurb: 'Pay per person: deductions, net, paid' },
   inventory: { title: 'Inventory', blurb: 'Received, spent, taken out, on hand' },
   expenses: { title: 'Expenses', blurb: 'Spending by category' },
 };
@@ -44,6 +44,7 @@ function save(blob: Blob, filename: string) {
 export function download(report: Report, format: 'csv' | 'xlsx', from: string, to: string) {
   const rows = report.totals ? [...report.rows, report.totals] : report.rows;
   const base = `${report.title} ${from === to ? from : `${from} to ${to}`}`;
-  if (format === 'csv') save(new Blob([toCsv(report.columns, rows)], { type: 'text/csv;charset=utf-8' }), `${base}.csv`);
-  else save(new Blob([toXlsx(report.title, report.columns, rows)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${base}.xlsx`);
+  const notes = columnDefinitions(report.columns);
+  if (format === 'csv') save(new Blob([toCsv(report.columns, rows, notes)], { type: 'text/csv;charset=utf-8' }), `${base}.csv`);
+  else save(new Blob([toXlsx(report.title, report.columns, rows, notes)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${base}.xlsx`);
 }

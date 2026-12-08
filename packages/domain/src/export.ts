@@ -10,12 +10,17 @@ function cellValue(col: Column, v: Row[string]): string | number | null {
 /** Byte-order mark, so Excel reads the CSV as UTF-8. */
 export const BOM = String.fromCharCode(0xfeff);
 
-export function toCsv(columns: readonly Column[], rows: readonly Row[]): string {
+/** `notes` go under the table after a blank line, one per line in the first column. */
+export function toCsv(columns: readonly Column[], rows: readonly Row[], notes: readonly string[] = []): string {
   const esc = (v: string | number | null) => {
     const s = v === null ? '' : typeof v === 'number' ? String(v) : v;
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const lines = [columns.map((c) => esc(c.label)).join(','), ...rows.map((r) => columns.map((c) => esc(cellValue(c, r[c.key] ?? null))).join(','))];
+  const lines = [
+    columns.map((c) => esc(c.label)).join(','),
+    ...rows.map((r) => columns.map((c) => esc(cellValue(c, r[c.key] ?? null))).join(',')),
+    ...(notes.length ? ['', ...notes.map(esc)] : []),
+  ];
   return `${BOM}${lines.join('\r\n')}\r\n`;
 }
 
@@ -93,7 +98,8 @@ function colName(i: number): string {
 }
 
 /** One-sheet workbook. Money columns are numbers formatted #,##0.00; the header row is bold. */
-export function toXlsx(sheetName: string, columns: readonly Column[], rows: readonly Row[]): Uint8Array<ArrayBuffer> {
+/** `notes` go under the table after a blank row, one per row in the first column. */
+export function toXlsx(sheetName: string, columns: readonly Column[], rows: readonly Row[], notes: readonly string[] = []): Uint8Array<ArrayBuffer> {
   const enc = new TextEncoder();
   // Styles: 0 default, 1 bold header, 2 money.
   const cell = (ref: string, v: string | number | null, style: number) => {
@@ -105,8 +111,9 @@ export function toXlsx(sheetName: string, columns: readonly Column[], rows: read
   const body = rows
     .map((r, ri) => `<row r="${ri + 2}">${columns.map((c, i) => cell(`${colName(i)}${ri + 2}`, cellValue(c, r[c.key] ?? null), c.type === 'money' ? 2 : 0)).join('')}</row>`)
     .join('');
+  const noteRows = notes.map((t, i) => `<row r="${rows.length + 3 + i}">${cell(`A${rows.length + 3 + i}`, t, 0)}</row>`).join('');
   const widths = columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.type === 'text' ? 28 : 14}" customWidth="1"/>`).join('');
-  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths}</cols><sheetData>${header}${body}</sheetData></worksheet>`;
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths}</cols><sheetData>${header}${body}${noteRows}</sheetData></worksheet>`;
   const name = xml(sheetName.slice(0, 31).replace(/[[\]:*?/\\]/g, ' '));
   const files = {
     '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,

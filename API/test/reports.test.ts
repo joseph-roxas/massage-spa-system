@@ -55,7 +55,7 @@ describe('reports', () => {
 
     const daily = (await json<{ report: Report }>(await report(desk, 'daily-sales'))).report;
     expect(daily.rows).toEqual([
-      expect.objectContaining({ date: today(), guests: 2, regular: 100000, discounts: 10000, services: 90000, setAside: 0, cash: 50000, gcash: 40000, cashOuts: 10000, commission: 30000 }),
+      expect.objectContaining({ date: today(), guests: 2, discounts: 10000, services: 90000, cash: 50000, gcash: 40000, paidOut: 0, handedOver: 0 }),
     ]);
 
     const people = (await json<{ report: Report }>(await report(admin, 'therapist-sales'))).report;
@@ -71,7 +71,41 @@ describe('reports', () => {
     expect(times.totals.total).toBe(2);
 
     const g = (await json<{ report: Report }>(await report(desk, 'guests'))).report;
-    expect(g.rows[0]).toMatchObject({ guests: 2, walkIns: 2, scheduled: 0 });
+    expect(g.rows[0]).toMatchObject({ guests: 2, walkIns: 2, scheduled: 0, senior: 1, pwd: 0 });
+  });
+
+  it('counts a Senior or PWD once a day, however many Services they had', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const t = await therapist(admin);
+    for (const idNumber of ['sc-7', ' SC-7 ', 'SC-8']) {
+      const b = await served(desk, t.id);
+      await desk.post('/sales', { bookingId: b, statutory: { kind: 'senior', idNumber }, payments: [{ method: 'cash', amount: 40000 }] });
+    }
+    const b = await served(desk, t.id);
+    await desk.post('/sales', { bookingId: b, statutory: { kind: 'pwd', idNumber: 'PWD-1' }, payments: [{ method: 'cash', amount: 40000 }] });
+    const g = (await json<{ report: Report }>(await report(admin, 'guests'))).report;
+    expect(g.rows[0]).toMatchObject({ guests: 4, senior: 2, pwd: 1 });
+  });
+
+  it('gives one Payroll line per person, for the Pay Weeks ending in the range', async () => {
+    const admin = await loggedIn('super_admin');
+    const t = await therapist(admin);
+    const week = (id: string, start: string, status: string, gross: number, deferred = 0) =>
+      env.DB.prepare(
+        `INSERT INTO payrolls (id, week_start, staff_id, kind, status, gross, gov_sss, gov_phic, gov_pagibig, ca_deduction, gov_deferred, net, breakdown_json, generated_at) VALUES (?, ?, ?, 'therapist', ?, ?, 10000, 5000, 4000, 0, ?, ?, '[]', 'x')`,
+      ).bind(id, start, t.id, status, gross, deferred, gross - 19000 + deferred);
+    await env.DB.batch([
+      week('pr-may', '2026-05-25', 'released', 300000), // ends May 31
+      week('pr-jun1', '2026-06-01', 'released', 300000),
+      week('pr-jun8', '2026-06-08', 'approved', 200000, 4000),
+      week('pr-jun29', '2026-06-29', 'draft', 300000), // ends Jul 5
+      env.DB.prepare(`INSERT INTO payroll_releases (id, payroll_id, amount, business_day, created_at) VALUES ('rel-1', 'pr-jun8', 50000, '2026-06-15', 'x')`),
+    ]);
+    const p = (await json<{ report: Report }>(await report(admin, 'payroll', '2026-06-01', '2026-06-30'))).report;
+    expect(p.rows.filter((r) => r.name === t.name)).toEqual([
+      expect.objectContaining({ kind: 'Therapist', weeks: 2, gross: 500000, sss: 20000, phic: 10000, pagibig: 8000, deferred: 4000, net: 466000, paid: 331000, unpaid: 135000 }),
+    ]);
   });
 
   it('gives the Receptionist any dates, but only the reports meant for the desk', async () => {

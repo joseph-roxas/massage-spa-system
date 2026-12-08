@@ -607,6 +607,35 @@ describe('Sales Cash, petty cash and handovers', () => {
     expect(p.totals).toMatchObject({ cashIn: 50000, cashOut: 0, expectedCash: 20000 });
   });
 
+  it('shows on Daily sales what came in, what was paid out of cash, what was handed over and what is left', async () => {
+    const desk = await loggedIn('receptionist');
+    const admin = await loggedIn('super_admin');
+    await admin.post('/cash/opening', { amount: 500000 });
+    const b = await served(desk, await therapist(admin), 'thai-60');
+    await desk.post('/sales', { bookingId: b, payments: cash(50000) });
+    // Spending from petty cash isn't paid out of Sales Cash; refilling it is.
+    await desk.post('/cash-outs', { category: 'petty_cash', amount: 30000, purpose: 'Rice 5 kg' });
+    await desk.post('/cash/petty-topups', { amount: 30000 });
+    await desk.post('/cash/handovers', { amount: 200000, note: 'The rest stays for payroll' });
+
+    type Daily = { columns: { key: string; definition?: string }[]; rows: Record<string, number | string | null>[]; totals: Record<string, number | string | null> };
+    const { report } = await json<{ report: Daily }>(await desk.get(`/reports/daily-sales?from=${today()}&to=${today()}`));
+    const inShop = (await json<Summary>(await desk.get('/cash/summary'))).salesCash;
+    expect(inShop).toBe(320000);
+    expect(report.rows).toEqual([expect.objectContaining({ date: today(), guests: 1, services: 50000, cash: 50000, paidOut: 30000, handedOver: 200000, toHandOver: inShop })]);
+    expect(report.totals.toHandOver).toBe(inShop);
+    expect(report.columns.map((c) => c.key)).toEqual(['date', 'guests', 'discounts', 'services', 'vouchers', 'gcash', 'cash', 'paidOut', 'handedOver', 'toHandOver']);
+    expect(report.columns.every((c) => c.definition)).toBe(true);
+  });
+
+  it('shows each Pay Week on the Cash summary: the Therapists’ and the Receptionist’s', async () => {
+    const desk = await loggedIn('receptionist');
+    const s = await json<{ payWeek: { start: string }; receptionistPayWeek: { start: string; end: string }; receptionistPaid: boolean }>(await desk.get('/cash/summary'));
+    expect(new Date(`${s.receptionistPayWeek.start}T00:00:00Z`).getUTCDay()).toBe(0);
+    expect(new Date(`${s.payWeek.start}T00:00:00Z`).getUTCDay()).toBe(1);
+    expect(s.receptionistPaid).toBe(false);
+  });
+
   it('hands Sales Cash to the owner, who confirms receipt and who received it', async () => {
     const desk = await loggedIn('receptionist');
     const admin = await loggedIn('super_admin');
@@ -657,6 +686,8 @@ describe('Correcting a start time', () => {
     const at = (hhmm: string) => new Date(`${day}T${hhmm}:00+08:00`).toISOString();
     const [bookingId, saleId] = [crypto.randomUUID(), crypto.randomUUID()];
     await env.DB.batch([
+      // The seeded promo ends on 2026-11-30; keep it running whatever day the test runs on.
+      env.DB.prepare(`UPDATE promos SET valid_to = '2099-12-31' WHERE id = 'happy-hours'`),
       env.DB.prepare(`INSERT OR REPLACE INTO business_days (date, opened_at, closed_at, expected_cash, expected_gcash, counted_cash, variance) VALUES (?, ?, ?, 50000, 0, 50000, 0)`).bind(day, at('14:00'), at('23:30')),
       env.DB.prepare(`INSERT INTO bookings (id, business_day, kind, status, service_id, duration_min, therapist_id, room_id, started_at, done_at, created_at) VALUES (?, ?, 'walk_in', 'done', 'swedish-60', 60, ?, 1, ?, ?, ?)`).bind(bookingId, day, t, at('19:00'), at('20:00'), at('19:00')),
       env.DB.prepare(`INSERT INTO sales (id, booking_id, business_day, service_id, therapist_id, regular_price, discount_type, service_amount, amount_due, commission_bp, commission_amount, created_at) VALUES (?, ?, ?, 'swedish-60', ?, 50000, 'none', 50000, 50000, 3000, 15000, ?)`).bind(saleId, bookingId, day, t, at('20:00')),

@@ -9,6 +9,7 @@ const TABS = [
   { to: 'pay', label: 'Commission & Pay' },
   { to: 'front-desk', label: 'Front-desk device' },
   { to: 'business', label: 'Business' },
+  { to: 'hidden', label: 'Hidden pages' },
 ];
 
 export function SettingsLayout() {

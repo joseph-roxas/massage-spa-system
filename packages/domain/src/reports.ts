@@ -3,7 +3,8 @@ import type { Role } from './permissions';
 
 /** Every report is a table: typed columns and rows keyed by column. */
 export type ColumnType = 'text' | 'int' | 'money' | 'date';
-export type Column = { key: string; label: string; type: ColumnType };
+/** `definition` explains the column in plain words, under the table and on its header. */
+export type Column = { key: string; label: string; type: ColumnType; definition?: string };
 export type Row = Record<string, string | number | null>;
 export type Report = { title: string; columns: Column[]; rows: Row[]; totals?: Row; note?: string };
 
@@ -34,6 +35,11 @@ export function reportsFor(role: Role): readonly ReportName[] {
 
 /** The shared Reliever Login may be used by a Therapist, so it stays on today's figures. */
 export const choosesReportDates = (role: Role) => role !== 'reliever';
+
+/** "Label: definition" for each column that has one, in column order. */
+export function columnDefinitions(columns: readonly Column[]): string[] {
+  return columns.filter((c) => c.definition).map((c) => `${c.label}: ${c.definition}`);
+}
 
 /** Sums the money and count columns of `rows`. */
 export function totalsOf(columns: readonly Column[], rows: readonly Row[], label = 'Total'): Row {

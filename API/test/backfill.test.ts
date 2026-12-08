@@ -86,10 +86,10 @@ describe('Backfill', () => {
     expect(res.grossSales.vouchers).toBeGreaterThanOrEqual(300_000);
   });
 
-  it('shows on the Daily sales report, marked as summary only', async () => {
+  it('shows on the Daily sales report, with no cash count to run on', async () => {
     await admin.send('PUT', `/backfill/months/${M}`, month());
-    const { report } = await json<{ report: { rows: { date: string; source: string | null; guests: number; rejects: number; commission: number }[] } }>(await admin.get(`/reports/daily-sales?from=${M}-02&to=${M}-02`));
-    expect(report.rows).toEqual([expect.objectContaining({ date: `${M}-02`, source: 'Summary only', guests: 12, rejects: 1, commission: 350_000 })]);
+    const { report } = await json<{ report: { rows: { date: string; guests: number; paidOut: number | null; toHandOver: number | null }[] } }>(await admin.get(`/reports/daily-sales?from=${M}-02&to=${M}-02`));
+    expect(report.rows).toEqual([expect.objectContaining({ date: `${M}-02`, guests: 12, paidOut: null, handedOver: null, toHandOver: null })]);
     const guests = await json<{ report: { rows: { guests: number }[] } }>(await admin.get(`/reports/guests?from=${M}-02&to=${M}-03`));
     expect(guests.report.rows.map((r) => r.guests)).toEqual([12, 12]);
   });

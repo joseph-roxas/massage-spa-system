@@ -35,6 +35,7 @@ import { StaffSettings } from './pages/settings/StaffSettings';
 import { PaySettings } from './pages/settings/PaySettings';
 import { FrontDeskSettings } from './pages/settings/FrontDeskSettings';
 import { BusinessSettings } from './pages/settings/BusinessSettings';
+import { HiddenPagesSettings } from './pages/settings/HiddenPagesSettings';
 import { BackfillPage } from './pages/BackfillPage';
 import { PastPayslipPage } from './pages/PastPayslipPage';
 import { BrandingEffect } from './components/Brand';
@@ -239,6 +240,7 @@ const router = createBrowserRouter([
           { path: 'pay', element: <PaySettings /> },
           { path: 'front-desk', element: <FrontDeskSettings /> },
           { path: 'business', element: <BusinessSettings /> },
+          { path: 'hidden', element: <HiddenPagesSettings /> },
         ],
       },
       {

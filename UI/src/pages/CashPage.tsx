@@ -102,7 +102,8 @@ export function CashPage() {
   const isOwner = useCan('cash.receive');
   const summary = useCashSummary();
   const remove = useCashAction();
-  const [from, setFrom] = useState(daysAgo(60));
+  // A week is enough to see at a glance; older days are a date change away.
+  const [from, setFrom] = useState(daysAgo(6));
   const [to, setTo] = useState(todayManila());
   const history = useCashTransfers(from, to);
   const [receiving, setReceiving] = useState<string | null>(null);
@@ -120,6 +121,31 @@ export function CashPage() {
       </div>
       {opening && <OpeningForm onDone={() => setOpening(false)} />}
 
+      {s && s.waiting.length > 0 && (
+        <section className="rounded-lg border-2 border-amber-400 bg-amber-50">
+          <header className="border-b border-amber-200 px-4 py-3 2xl:px-5">
+            <h2 className="font-semibold text-amber-900">Handovers to confirm ({s.waiting.length})</h2>
+          </header>
+          <div className="px-4 2xl:px-5">
+            <ul className="divide-y divide-amber-200 text-sm">
+              {s.waiting.map((h) => (
+                <li key={h.id} className="space-y-3 py-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="flex-1">
+                      <span className="font-semibold tabular-nums">{peso(h.amount)}</span> handed over {longDate(h.businessDay)}
+                      {h.note && <span className="text-stone-500"> · {h.note}</span>}
+                    </span>
+                    {isOwner && receiving !== h.id && <Button onClick={() => setReceiving(h.id)}>Received</Button>}
+                    {!isOwner && <Badge tone="amber">Waiting for confirmation</Badge>}
+                  </div>
+                  {receiving === h.id && <ReceiveForm handover={h} onDone={() => setReceiving(null)} />}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
       {s && (
         <div className="grid gap-4 sm:grid-cols-3">
           <Card title="Sales cash in the shop">
@@ -130,35 +156,18 @@ export function CashPage() {
             <p className="text-2xl font-semibold tabular-nums">{peso(s.pettyCash)}</p>
             <p className="text-xs text-stone-500">Kept at ₱800: top it up from the Front Desk whenever it runs low</p>
           </Card>
-          <Card title={`Pay week ${longDate(s.payWeek.start)}`}>
+          <Card title="Pay week">
             <p className="text-sm">
-              Payroll {s.payrollReleased ? <Badge tone="teal">paid</Badge> : <Badge tone="amber">not all paid</Badge>}
+              Therapists, week of {longDate(s.payWeek.start)} {s.payrollReleased ? <Badge tone="teal">paid</Badge> : <Badge tone="amber">not all paid</Badge>}
+            </p>
+            <p className="mt-1 text-sm">
+              Receptionist, week of {longDate(s.receptionistPayWeek.start)} {s.receptionistPaid ? <Badge tone="teal">paid</Badge> : <Badge tone="amber">not paid</Badge>}
             </p>
             <p className="mt-1 text-sm">
               Laundry this week {s.laundryPaid ? <Badge tone="teal">paid</Badge> : <Badge tone="amber">not yet</Badge>}
             </p>
           </Card>
         </div>
-      )}
-
-      {s && s.waiting.length > 0 && (
-        <Card title={`Waiting for the owner (${s.waiting.length})`}>
-          <ul className="divide-y divide-stone-100 text-sm">
-            {s.waiting.map((h) => (
-              <li key={h.id} className="space-y-3 py-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="flex-1">
-                    <span className="font-semibold tabular-nums">{peso(h.amount)}</span> handed over {longDate(h.businessDay)}
-                    {h.note && <span className="text-stone-500"> · {h.note}</span>}
-                  </span>
-                  {isOwner && receiving !== h.id && <Button onClick={() => setReceiving(h.id)}>Received</Button>}
-                  {!isOwner && <Badge tone="amber">Waiting for owner</Badge>}
-                </div>
-                {receiving === h.id && <ReceiveForm handover={h} onDone={() => setReceiving(null)} />}
-              </li>
-            ))}
-          </ul>
-        </Card>
       )}
 
       <Card title="History">
@@ -206,7 +215,7 @@ export function CashPage() {
                           {t.receiveNote && <span className="block text-xs text-stone-500">{t.receiveNote}</span>}
                         </>
                       ) : (
-                        <Badge tone="amber">Waiting for owner</Badge>
+                        <Badge tone="amber">Waiting for confirmation</Badge>
                       )}
                       {(t.kind === 'handover' || t.kind === 'petty_topup') && !t.confirmedAt && (
                         <button

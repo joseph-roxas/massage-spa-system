@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { businessDayOf, choosesReportDates, monthRange, payWeekOf, previousMonth, reportsFor, type Column, type Report, type ReportName, type Row } from '@spa/domain';
+import { businessDayOf, choosesReportDates, monthRange, payWeekOf, previousMonth, reportsFor, warnKey, type Column, type Report, type ReportName, type Row } from '@spa/domain';
 import { Alert, Button, Card, Field, Input, Select, td, th } from '../components/ui';
 import { useClockStaff } from '../lib/attendance';
 import { useCan, useCurrentUser } from '../lib/auth';
@@ -54,11 +54,18 @@ function ReportTable({ report }: { report: Report }) {
         <tbody className="divide-y divide-stone-100">
           {report.rows.map((r, i) => (
             <tr key={i} className={r.rowKind === 'subtotal' ? 'bg-stone-50 font-semibold' : ''}>
-              {report.columns.map((c) => (
-                <td key={c.key} className={`${cellClass} ${num(c) ? 'whitespace-nowrap text-right tabular-nums' : ''}`}>
-                  {cell(c, r[c.key])}
-                </td>
-              ))}
+              {report.columns.map((c) => {
+                const warning = r[warnKey(c.key)];
+                return (
+                  <td
+                    key={c.key}
+                    title={warning ? String(warning) : undefined}
+                    className={`${cellClass} ${num(c) ? 'whitespace-nowrap text-right tabular-nums' : ''} ${warning ? 'cursor-help font-semibold text-red-700' : ''}`}
+                  >
+                    {cell(c, r[c.key])}
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>

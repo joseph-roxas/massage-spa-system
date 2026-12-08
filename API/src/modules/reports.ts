@@ -6,6 +6,7 @@ import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import {
   businessDayOf,
   salesCashAtCloses,
+  warnKey,
   choosesReportDates,
   FOC_LABELS,
   parseLaundryBreakdown,
@@ -49,7 +50,7 @@ import type { AuthedEnv } from '../env';
 import { fail, invalidInput } from '../lib/http';
 import { isoDate } from '../lib/validation';
 import { requireAuth } from '../auth/middleware';
-import { salesCashAtStartOf } from '../lib/sales-cash';
+import { netSalesCashBefore, salesCashAtStartOf } from '../lib/sales-cash';
 
 type Db = DrizzleD1Database;
 type Range = { from: string; to: string; therapist?: string; guest?: string; method?: 'cash' | 'gcash' };
@@ -60,6 +61,7 @@ const shortDate = (d: string) => new Date(`${d}T00:00:00+08:00`).toLocaleDateStr
 
 const col = (key: string, label: string, type: Column['type'] = 'text', definition?: string): Column => (definition ? { key, label, type, definition } : { key, label, type });
 const n = (v: unknown) => Number(v ?? 0);
+const peso = (centavos: number) => `₱${(centavos / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Adds `values` into the row for `key`, creating it with `base` first. */
 function into(map: Map<string, Row>, key: string, base: Row, values: Row) {
@@ -150,7 +152,7 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
       .where(and(eq(cashOuts.source, 'sales'), gte(cashOuts.businessDay, r.from), lte(cashOuts.businessDay, r.to)))
       .groupBy(cashOuts.businessDay),
     db
-      .select({ day: cashTransfers.businessDay, kind: cashTransfers.kind, amount: cashTransfers.amount })
+      .select({ day: cashTransfers.businessDay, kind: cashTransfers.kind, amount: cashTransfers.amount, at: cashTransfers.createdAt, note: cashTransfers.note })
       .from(cashTransfers)
       .where(and(gte(cashTransfers.businessDay, r.from), lte(cashTransfers.businessDay, r.to)))
       .orderBy(asc(cashTransfers.createdAt)),
@@ -207,6 +209,23 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
   );
   for (const [day, row] of days) row.toHandOver = running.get(day) ?? null;
 
+  // A handover less than the Sales Cash the shop held at that moment is flagged, with the expected amount and the reason given.
+  const dayBefore = (day: string) => shiftDay(day, -1);
+  const startOf = (day: string) => {
+    const opening = moved.filter((x) => x.day === day && x.kind === 'opening').at(-1);
+    return opening ? opening.amount : day === r.from ? start : (running.get(dayBefore(day)) ?? start);
+  };
+  const handovers = moved.filter((x) => x.kind === 'handover');
+  const expected = await Promise.all(handovers.map(async (h) => startOf(h.day) + (await netSalesCashBefore(db, h.day, h.at))));
+  handovers.forEach((h, i) => {
+    if (h.amount >= expected[i]!) return;
+    const row = days.get(h.day);
+    if (!row) return;
+    const line = `${peso(h.amount)} handed over; ${peso(expected[i]!)} was in the shop.${h.note ? ` Reason: ${h.note}` : ''}`;
+    row[warnKey('handedOver')] = row[warnKey('handedOver')] ? `${row[warnKey('handedOver')]}
+${line}` : line;
+  });
+
   // Before go-live only the day's totals exist, so there is no cash count to run on.
   const summaryOnly = new Set<string>();
   for (const x of past) {
@@ -222,14 +241,15 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
   }
   const cashKeys = new Set(['paidOut', 'handedOver', 'toHandOver']);
   const rows = [...days.values()]
-    .map((row) =>
-      Object.fromEntries(
+    .map((row) => ({
+      ...Object.fromEntries(
         columns.map((c) => {
           if (cashKeys.has(c.key) && summaryOnly.has(String(row.date))) return [c.key, null];
           return [c.key, row[c.key] ?? (c.type === 'date' || c.type === 'text' || c.key === 'toHandOver' ? null : 0)];
         }),
       ),
-    )
+      ...(row[warnKey('handedOver')] ? { [warnKey('handedOver')]: row[warnKey('handedOver')]! } : {}),
+    }))
     .sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const totals = totalsOf(columns, rows);
   // A running amount doesn't add up: the total line shows the last day's.
@@ -239,7 +259,7 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
     columns,
     rows,
     totals,
-    note: 'The total line’s Cash to hand over is the last day’s. Days before go-live (Nov 2) have only the day’s totals, so their cash columns show —.',
+    note: 'A Handed over amount in red was less than the cash in the shop at that moment; point at it to see how much and why. The total line’s Cash to hand over is the last day’s. Days before go-live (Nov 2) have only the day’s totals, so their cash columns show —.',
   };
 }
 

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Field, FormPanel, Input, Select, td, th } from '../components/ui';
 import { useCan } from '../lib/auth';
-import { TRANSFER_LABELS, useCashAction, useCashSummary, useCashTransfers, type CashTransfer } from '../lib/cash';
+import { TRANSFER_LABELS, useCashAction, useCashSummary, useCashTransfers, type CashSummary, type CashTransfer } from '../lib/cash';
 import { longDate, parsePesos, peso, pesosText, todayManila } from '../lib/format';
 
 function daysAgo(n: number): string {
@@ -62,6 +62,27 @@ function ReceiveForm({ handover, onDone }: { handover: CashTransfer; onDone: () 
         <Button type="submit" disabled={centavos === null || save.isPending}>Confirm received</Button>
       </div>
     </FormPanel>
+  );
+}
+
+/** The cash sales stacked in the shop since the last handover, day by day, adding up to the figure above. */
+function SinceHandover({ since }: { since: NonNullable<CashSummary['sinceHandover']> }) {
+  const lines: [string, number][] = [
+    ...since.days.map((d): [string, number] => [`${longDate(d.day)} cash sales`, d.cash]),
+    ...(since.carried ? [['Left from before', since.carried] as [string, number]] : []),
+    ...(since.paidOut ? [['Paid out of it', -since.paidOut] as [string, number]] : []),
+    ...(since.countDifference ? [['Count difference', since.countDifference] as [string, number]] : []),
+  ];
+  if (!lines.length) return null;
+  return (
+    <dl className="mt-3 space-y-1 border-t border-stone-100 pt-2 text-sm">
+      {lines.map(([label, amount]) => (
+        <div key={label} className="flex justify-between gap-3">
+          <dt className="text-stone-600">{label}</dt>
+          <dd className={`tabular-nums ${amount < 0 ? 'text-stone-500' : ''}`}>{amount < 0 ? `−${peso(-amount)}` : peso(amount)}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -151,6 +172,7 @@ export function CashPage() {
           <Card title="Sales cash in the shop">
             <p className="text-2xl font-semibold tabular-nums">{peso(s.salesCash)}</p>
             <p className="text-xs text-stone-500">{s.lastHandover ? `Last handover ${longDate(s.lastHandover.businessDay)}` : 'No handover yet'}</p>
+            {s.sinceHandover && <SinceHandover since={s.sinceHandover} />}
           </Card>
           <Card title="Petty cash">
             <p className="text-2xl font-semibold tabular-nums">{peso(s.pettyCash)}</p>

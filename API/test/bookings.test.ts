@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { businessDayOf } from '@spa/domain';
 import { loggedIn, PERSON, type Client } from './helpers';
 
 async function json<T>(res: Response): Promise<T> {
@@ -253,8 +254,11 @@ describe('a named reservation', () => {
     const late = await reserve(desk, a, 60);
     const onTime = await reserve(desk, a, 240);
     const unnamed = await json<{ id: string }>(await desk.post('/bookings', { kind: 'scheduled', serviceId: 'thai-60', scheduledAt: inMinutes(30) }));
+    // A reservation takes the Business Day of its time, and the board shows only today's.
+    // Before the 06:00 cut-off, "in four hours" is already tomorrow's, so all three are put on today.
     await env.DB.batch([
       env.DB.prepare(`UPDATE bookings SET scheduled_at = ? WHERE id IN (?, ?)`).bind(inMinutes(-16), late, unnamed.id),
+      env.DB.prepare(`UPDATE bookings SET business_day = ? WHERE id IN (?, ?, ?)`).bind(businessDayOf(new Date()), late, onTime, unnamed.id),
     ]);
     const state = await board(desk);
     const status = (id: string) => state.bookings.find((b) => b.id === id)?.status;

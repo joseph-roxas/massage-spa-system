@@ -243,42 +243,60 @@ export const attendanceRoutes = new Hono<AuthedEnv>()
   })
 
   // ---- DTR review and corrections ----
-  .get('/dtr', requireCapability('dtr.correct.therapist'), zValidator('query', z.object({ day: isoDate.optional() }), invalidInput), async (c) => {
-    const day = c.req.valid('query').day ?? businessDayOf(new Date());
-    const rows = await c.var.db
-      .select({
-        id: dtr.id,
-        staffId: dtr.staffId,
-        displayName: staff.displayName,
-        kind: staff.kind,
-        businessDay: dtr.businessDay,
-        clockIn: dtr.clockIn,
-        clockOut: dtr.clockOut,
-        source: dtr.source,
-        correctedAt: dtr.correctedAt,
-        correctedBy: dtr.correctedBy,
-        correctionReason: dtr.correctionReason,
-        isRelief: dtr.isRelief,
-        autoClockOut: dtr.autoClockOut,
-        reviewedAt: dtr.reviewedAt,
-        reviewedBy: dtr.reviewedBy,
-      })
-      .from(dtr)
-      .innerJoin(staff, eq(staff.id, dtr.staffId))
-      .where(eq(dtr.businessDay, day))
-      .orderBy(asc(dtr.clockIn));
-    return c.json({
-      day,
-      entries: rows.map(({ correctedBy, reviewedBy, ...r }) => {
-        const locked = !!r.reviewedAt && !isOwner(c);
-        return {
-          ...r,
-          canEdit: can(c.var.user.role, correctionCapability(r.kind)) && !locked,
-          lockedAs: !locked ? null : correctedBy === reviewedBy ? 'corrected' : 'checked',
-        };
-      }),
-    });
-  })
+  /** Time records for one Business Day (`day`, default today) or a range (`from`..`to`), optionally one person's. */
+  .get(
+    '/dtr',
+    requireCapability('dtr.correct.therapist'),
+    zValidator(
+      'query',
+      z
+        .object({ day: isoDate.optional(), from: isoDate.optional(), to: isoDate.optional(), staff: z.string().min(1).optional() })
+        .refine((q) => !q.from || !q.to || q.from <= q.to, 'The start date must be on or before the end date.')
+        .refine((q) => !q.from || !q.to || (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 <= 366, 'Choose at most a year at a time.'),
+      invalidInput,
+    ),
+    async (c) => {
+      const q = c.req.valid('query');
+      const day = q.day ?? businessDayOf(new Date());
+      const from = q.from ?? q.to ?? day;
+      const to = q.to ?? q.from ?? day;
+      const rows = await c.var.db
+        .select({
+          id: dtr.id,
+          staffId: dtr.staffId,
+          displayName: staff.displayName,
+          kind: staff.kind,
+          businessDay: dtr.businessDay,
+          clockIn: dtr.clockIn,
+          clockOut: dtr.clockOut,
+          source: dtr.source,
+          correctedAt: dtr.correctedAt,
+          correctedBy: dtr.correctedBy,
+          correctionReason: dtr.correctionReason,
+          isRelief: dtr.isRelief,
+          autoClockOut: dtr.autoClockOut,
+          reviewedAt: dtr.reviewedAt,
+          reviewedBy: dtr.reviewedBy,
+        })
+        .from(dtr)
+        .innerJoin(staff, eq(staff.id, dtr.staffId))
+        .where(and(gte(dtr.businessDay, from), lte(dtr.businessDay, to), q.staff ? eq(dtr.staffId, q.staff) : undefined))
+        .orderBy(asc(dtr.businessDay), asc(dtr.clockIn));
+      return c.json({
+        day: from,
+        from,
+        to,
+        entries: rows.map(({ correctedBy, reviewedBy, ...r }) => {
+          const locked = !!r.reviewedAt && !isOwner(c);
+          return {
+            ...r,
+            canEdit: can(c.var.user.role, correctionCapability(r.kind)) && !locked,
+            lockedAs: !locked ? null : correctedBy === reviewedBy ? 'corrected' : 'checked',
+          };
+        }),
+      });
+    },
+  )
   .post('/dtr', zValidator('json', entryBody, invalidInput), async (c) => {
     const input = c.req.valid('json');
     const db = c.var.db;

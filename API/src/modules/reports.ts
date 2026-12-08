@@ -53,7 +53,7 @@ import { requireAuth } from '../auth/middleware';
 import { netSalesCashBefore, salesCashAtStartOf } from '../lib/sales-cash';
 
 type Db = DrizzleD1Database;
-type Range = { from: string; to: string; therapist?: string; guest?: string; method?: 'cash' | 'gcash' };
+type Range = { from: string; to: string; therapist?: string; guest?: string; method?: 'cash' | 'gcash'; staff?: string; by?: 'month' };
 
 const CASH_OUT_LABELS: Record<string, string> = { relief_pay: 'Relief pay', petty_cash: 'Petty cash', laundry: 'Laundry', supplies: 'Supplies', food: 'Food / rice', transport: 'Transport', other: 'Other' };
 
@@ -579,6 +579,9 @@ export async function foc(db: Db, r: Range): Promise<Report> {
   };
 }
 
+/** "December 2026" for "2026-12". */
+const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+
 /** The day `n` days from `day`. */
 const shiftDay = (day: string, n: number) => {
   const d = new Date(`${day}T00:00:00Z`);
@@ -591,7 +594,8 @@ const shiftDay = (day: string, n: number) => {
  * Government Deductions belong to, so a month's report holds that month's share.
  */
 async function payroll(db: Db, r: Range): Promise<Report> {
-  const inRange = and(gte(payrolls.weekStart, shiftDay(r.from, -6)), lte(payrolls.weekStart, shiftDay(r.to, -6)));
+  const inRange = and(gte(payrolls.weekStart, shiftDay(r.from, -6)), lte(payrolls.weekStart, shiftDay(r.to, -6)), r.staff ? eq(payrolls.staffId, r.staff) : undefined);
+  const byMonth = r.by === 'month';
   const [rows0, released] = await Promise.all([
     db.select({ p: payrolls, name: staff.displayName }).from(payrolls).innerJoin(staff, eq(staff.id, payrolls.staffId)).where(inRange),
     db
@@ -602,9 +606,10 @@ async function payroll(db: Db, r: Range): Promise<Report> {
       .groupBy(payrollReleases.payrollId),
   ]);
   const columns = [
+    ...(byMonth ? [col('month', 'Month', 'text', 'The month the pay weeks end in.')] : []),
     col('name', 'Name'),
     col('kind', 'Role'),
-    col('weeks', 'Weeks', 'int', 'Pay weeks that end within the dates chosen.'),
+    col('weeks', 'Weeks', 'int', byMonth ? 'Pay weeks that end in that month.' : 'Pay weeks that end within the dates chosen.'),
     col('gross', 'Gross', 'money', 'Pay earned before deductions.'),
     col('sss', 'SSS', 'money', 'The employee’s SSS share for these weeks, in full.'),
     col('phic', 'PHIC', 'money', 'The employee’s PhilHealth share for these weeks, in full.'),
@@ -619,7 +624,9 @@ async function payroll(db: Db, r: Range): Promise<Report> {
   const people = new Map<string, Row>();
   for (const { p, name } of rows0) {
     const paid = p.status === 'released' ? p.net : n(released.find((x) => x.id === p.id)?.amount);
-    into(people, p.staffId, { name, kind: ROLE[p.kind] }, {
+    const month = shiftDay(p.weekStart, 6).slice(0, 7);
+    const key = byMonth ? `${month}:${p.staffId}` : p.staffId;
+    into(people, key, { ...(byMonth ? { month, monthLabel: monthLabel(month) } : {}), name, kind: ROLE[p.kind] }, {
       weeks: 1,
       gross: p.gross,
       sss: p.govSss,
@@ -633,13 +640,15 @@ async function payroll(db: Db, r: Range): Promise<Report> {
     });
   }
   const order = { Therapist: 0, Receptionist: 1, 'Outside Reliever': 2 } as Record<string, number>;
-  const rows = [...people.values()]
-    .map((row) => Object.fromEntries(columns.map((c) => [c.key, row[c.key] ?? 0])))
-    .sort((a, b) => order[String(a.kind)]! - order[String(b.kind)]! || String(a.name).localeCompare(String(b.name)));
+  const sorted = [...people.values()].sort(
+    (a, b) => String(a.month ?? '').localeCompare(String(b.month ?? '')) || order[String(a.kind)]! - order[String(b.kind)]! || String(a.name).localeCompare(String(b.name)),
+  );
+  const rows = sorted.map((row) => Object.fromEntries(columns.map((c) => [c.key, c.key === 'month' ? row.monthLabel! : (row[c.key] ?? 0)])));
   return {
     title: 'Payroll',
     columns,
-    rows,
+    // By month, each month gets its own subtotal, unless there is only one person to add up.
+    rows: byMonth && !r.staff ? withSubtotals(columns, rows, 'month') : rows,
     totals: totalsOf(columns, rows),
     note: 'Each pay week counts in the month it ends in, the same month its SSS, PHIC and Pag-IBIG are split over. On-call Therapists are paid daily and appear under Daily sales (Paid out of cash).',
   };
@@ -742,7 +751,15 @@ const BUILDERS: Record<ReportName, (db: Db, r: Range) => Promise<Report>> = {
 };
 
 const query = z
-  .object({ from: isoDate, to: isoDate, therapist: z.string().min(1).optional(), guest: z.string().trim().max(80).optional(), method: z.enum(['cash', 'gcash']).optional() })
+  .object({
+    from: isoDate,
+    to: isoDate,
+    therapist: z.string().min(1).optional(),
+    guest: z.string().trim().max(80).optional(),
+    method: z.enum(['cash', 'gcash']).optional(),
+    staff: z.string().min(1).optional(),
+    by: z.enum(['month']).optional(),
+  })
   .refine((q) => q.from <= q.to, 'The start date must be on or before the end date.')
   .refine((q) => (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 <= 366, 'Choose at most a year at a time.');
 

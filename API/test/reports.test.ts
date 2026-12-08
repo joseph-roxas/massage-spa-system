@@ -108,6 +108,38 @@ describe('reports', () => {
     ]);
   });
 
+  it('narrows Payroll to one person, and splits it by month when asked', async () => {
+    const admin = await loggedIn('super_admin');
+    const [a, b] = [await therapist(admin), await therapist(admin)];
+    const week = (id: string, staffId: string, start: string, gross: number) =>
+      env.DB.prepare(
+        `INSERT INTO payrolls (id, week_start, staff_id, kind, status, gross, gov_sss, gov_phic, gov_pagibig, ca_deduction, net, breakdown_json, generated_at) VALUES (?, ?, ?, 'therapist', 'released', ?, 0, 0, 0, 0, ?, '[]', 'x')`,
+      ).bind(id, start, staffId, gross, gross);
+    await env.DB.batch([
+      week('m-a-jul', a.id, '2026-07-06', 100000), // ends Jul 12
+      week('m-a-aug1', a.id, '2026-07-27', 200000), // ends Aug 2
+      week('m-a-aug2', a.id, '2026-08-03', 300000), // ends Aug 9
+      week('m-b-aug', b.id, '2026-08-03', 400000),
+    ]);
+    const get = async (q: string) => (await json<{ report: Report }>(await admin.get(`/reports/payroll?from=2026-07-01&to=2026-08-31${q}`))).report;
+
+    const one = await get(`&staff=${a.id}`);
+    expect(one.rows).toEqual([expect.objectContaining({ name: a.name, weeks: 3, gross: 600000 })]);
+
+    const monthly = await get(`&staff=${a.id}&by=month`);
+    expect(monthly.columns[0]!.key).toBe('month');
+    expect(monthly.rows.map((r) => [r.month, r.weeks, r.gross])).toEqual([
+      ['July 2026', 1, 100000],
+      ['August 2026', 2, 500000],
+    ]);
+
+    // Everyone by month: a subtotal after each month.
+    const all = await get('&by=month');
+    const mine = all.rows.filter((r) => r.name === a.name || r.name === b.name || r.rowKind === 'subtotal');
+    expect(mine.map((r) => (r.rowKind === 'subtotal' ? 'subtotal' : r.month))).toEqual(['July 2026', 'subtotal', 'August 2026', 'August 2026', 'subtotal']);
+    expect(mine.filter((r) => r.month === 'August 2026').map((r) => r.gross).sort()).toEqual([400000, 500000]);
+  });
+
   it('gives the Receptionist any dates, but only the reports meant for the desk', async () => {
     const desk = await loggedIn('receptionist');
     expect((await report(desk, 'daily-sales')).status).toBe(200);

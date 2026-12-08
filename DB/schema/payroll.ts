@@ -207,7 +207,7 @@ export const bonuses = sqliteTable(
     /** Year-end Bonus percentage in basis points. */
     bp: integer('bp'),
     amount: integer('amount').notNull(),
-    /** Deferred Deductions taken off `amount` when paid; the rest stays owed. */
+    /** Taken off `amount` when paid: Deferred Deductions (Year-end Bonus; the rest stays owed) or a Cash Advance repayment (13th Month Pay). */
     deduction: integer('deduction').notNull().default(0),
     /** Year-end Bonus: the Business Days it covers. The next year starts the day after `periodEnd`. */
     periodStart: text('period_start'),

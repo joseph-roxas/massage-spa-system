@@ -153,6 +153,26 @@ describe('DTR corrections', () => {
     const { entries } = await json<{ entries: { staffId: string }[] }>(await admin.get('/dtr?day=2026-10-31'));
     expect(entries.some((e) => e.staffId === id)).toBe(true);
   });
+
+  it('lists a range of days, oldest first, everyone or one person', async () => {
+    const admin = await loggedIn('super_admin');
+    const [a, b] = [await addStaff(admin), await addStaff(admin)];
+    const shift = (staffId: string, day: string) => admin.post('/dtr', { staffId, clockIn: manilaInstant(day, '14:00').toISOString(), clockOut: manilaInstant(day, '23:00').toISOString(), reason: 'From the paper log' });
+    for (const [who, day] of [[a, '2026-10-20'], [b, '2026-10-20'], [a, '2026-10-21'], [a, '2026-10-23']] as const) expect((await shift(who, day)).status).toBe(201);
+    type List = { from: string; to: string; entries: { staffId: string; businessDay: string }[] };
+
+    const all = await json<List>(await admin.get('/dtr?from=2026-10-20&to=2026-10-22'));
+    const ours = all.entries.filter((e) => e.staffId === a || e.staffId === b);
+    expect(ours.map((e) => e.businessDay)).toEqual(['2026-10-20', '2026-10-20', '2026-10-21']);
+
+    const mine = await json<List>(await admin.get(`/dtr?from=2026-10-20&to=2026-10-23&staff=${a}`));
+    expect(mine.entries.map((e) => [e.staffId, e.businessDay])).toEqual([
+      [a, '2026-10-20'],
+      [a, '2026-10-21'],
+      [a, '2026-10-23'],
+    ]);
+    expect((await admin.get('/dtr?from=2026-10-23&to=2026-10-20')).status).toBe(400);
+  });
 });
 
 describe('Front-desk Device', () => {

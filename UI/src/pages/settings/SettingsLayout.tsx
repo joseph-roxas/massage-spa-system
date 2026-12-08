@@ -6,6 +6,7 @@ const TABS = [
   { to: 'holidays', label: 'Holidays' },
   { to: 'rooms', label: 'Rooms' },
   { to: 'staff', label: 'Staff' },
+  { to: 'users', label: 'Users' },
   { to: 'pay', label: 'Commission & Pay' },
   { to: 'front-desk', label: 'Front-desk device' },
   { to: 'business', label: 'Business' },

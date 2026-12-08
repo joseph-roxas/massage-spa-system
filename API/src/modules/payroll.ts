@@ -5,6 +5,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } fro
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import {
   bonusDeduction,
+  payWeekMiddle,
   bonusPeriod,
   businessDayOf,
   can,
@@ -1256,8 +1257,21 @@ export const payrollRoutes = new Hono<AuthedEnv>()
   .post('/bonuses/thirteenth-month', zValidator('json', z.object({ year }), invalidInput), async (c) => {
     if (!can(c.var.user.role, 'payroll.receptionist.manage')) return fail(c, 403, 'forbidden', 'Only the Super Admin sets bonuses.');
     const { year: y } = c.req.valid('json');
-    const basis = await basicPayFor(c.var.db, y);
-    return saveBonuses(c, y, 'thirteenth_month', [...basis].map(([staffId, b]) => ({ staffId, basis: b, bp: null, amount: thirteenthMonth(b) })));
+    const db = c.var.db;
+    const [basis, kept] = await Promise.all([
+      basicPayFor(db, y),
+      // A Cash Advance deduction already entered stays through a recompute, never above the new amount.
+      db.select({ staffId: bonuses.staffId, deduction: bonuses.deduction }).from(bonuses).where(and(eq(bonuses.year, y), eq(bonuses.kind, 'thirteenth_month'), isNull(bonuses.paidAt))),
+    ]);
+    return saveBonuses(
+      c,
+      y,
+      'thirteenth_month',
+      [...basis].map(([staffId, b]) => {
+        const amount = thirteenthMonth(b);
+        return { staffId, basis: b, bp: null, amount, deduction: Math.min(kept.find((k) => k.staffId === staffId)?.deduction ?? 0, amount) };
+      }),
+    );
   })
 
   /** Basic pay earned before Go-live, with what the Past Payslips add up to. */
@@ -1302,6 +1316,90 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     return c.json({ ok: true });
   })
 
+  /** December pay, person by person and month by month, for the screen and the printed pages. */
+  .get('/bonuses/breakdown', zValidator('query', z.object({ year: z.coerce.number().pipe(year) }), invalidInput), async (c) => {
+    const role = c.var.user.role;
+    const y = c.req.valid('query').year;
+    const db = c.var.db;
+    const rows = await db
+      .select({ bonus: bonuses, displayName: staff.displayName })
+      .from(bonuses)
+      .innerJoin(staff, eq(staff.id, bonuses.staffId))
+      .where(eq(bonuses.year, y))
+      .orderBy(asc(staff.displayName));
+    const yeb = can(role, 'payroll.therapist.approve') ? rows.filter((r) => r.bonus.kind === 'year_end_bonus') : [];
+    const thirteenth = can(role, 'payroll.receptionist.manage') ? rows.filter((r) => r.bonus.kind === 'thirteenth_month') : [];
+    const period = yeb.find((r) => r.bonus.periodStart && r.bonus.periodEnd)?.bonus;
+    const [commission, lines, basic, balances] = await Promise.all([
+      period ? commissionByMonth(db, { start: period.periodStart!, end: period.periodEnd! }) : new Map<string, Map<string, number>>(),
+      ledgerLines(db, yeb.map((r) => r.bonus.staffId)),
+      basicPayByMonth(db, y),
+      caBalances(db, thirteenth.map((r) => r.bonus.staffId)),
+    ]);
+    const monthList = (m: Map<string, number> | undefined) => [...(m ?? new Map<string, number>())].map(([month, amount]) => ({ month, amount })).sort((a, b) => a.month.localeCompare(b.month));
+    return c.json({
+      yearEnd: {
+        period: period ? { start: period.periodStart, end: period.periodEnd } : null,
+        people: yeb.map(({ bonus: b, displayName }) => {
+          const owed = deductionsOwed(lines, b.staffId);
+          const months = monthList(commission.get(b.staffId));
+          return {
+            id: b.id,
+            staffId: b.staffId,
+            displayName,
+            months,
+            // Figures moved since the bonus was computed: compute again before paying.
+            stale: !b.paidAt && months.reduce((t, m) => t + m.amount, 0) !== b.basis,
+            total: b.basis,
+            bp: b.bp,
+            bonus: b.amount,
+            // Once paid, the weeks it cleared are no longer owed, so only the amount is left to show.
+            deferredWeeks: b.paidAt ? [] : owed.weeks.map((w) => w.number),
+            deduction: b.deduction,
+            takesHome: b.amount - b.deduction,
+            paidAt: b.paidAt,
+          };
+        }),
+      },
+      thirteenthMonth: {
+        people: thirteenth.map(({ bonus: b, displayName }) => {
+          const mine = basic.get(b.staffId);
+          return {
+            id: b.id,
+            staffId: b.staffId,
+            displayName,
+            months: monthList(mine?.months),
+            adjustment: mine?.adjustment ?? 0,
+            total: b.basis,
+            amount: b.amount,
+            caBalance: Math.max(0, balances.get(b.staffId) ?? 0),
+            deduction: b.deduction,
+            takesHome: b.amount - b.deduction,
+            paidAt: b.paidAt,
+          };
+        }),
+      },
+    });
+  })
+
+  /** The Cash Advance taken off a Receptionist's 13th Month Pay; repaid when it is marked paid. */
+  .put('/bonuses/:id/deduction', zValidator('json', z.object({ amount: centavos }), invalidInput), async (c) => {
+    if (!can(c.var.user.role, 'payroll.receptionist.manage')) return fail(c, 403, 'forbidden', 'Only the Super Admin sets bonuses.');
+    const db = c.var.db;
+    const row = await db.select().from(bonuses).where(eq(bonuses.id, c.req.param('id'))).get();
+    if (!row || row.kind !== 'thirteenth_month') return fail(c, 404, 'not_found', '13th Month Pay not found.');
+    if (row.paidAt) return fail(c, 409, 'already_paid', 'Already marked paid.');
+    const { amount } = c.req.valid('json');
+    const balance = await caBalance(db, row.staffId);
+    if (amount > balance) return fail(c, 400, 'more_than_owed', `Only ${(Math.max(0, balance) / 100).toFixed(2)} of Cash Advance is still owed.`);
+    if (amount > row.amount) return fail(c, 400, 'more_than_pay', 'The deduction can’t be more than the 13th Month Pay.');
+    await db.batch([
+      db.update(bonuses).set({ deduction: amount }).where(eq(bonuses.id, row.id)),
+      auditInsert(db, { actorUserId: c.var.user.id, action: 'bonus.ca_deduction', entity: 'bonus', entityId: row.id, before: row.deduction, after: amount }),
+    ]);
+    return c.json({ ok: true });
+  })
+
   .post('/bonuses/:id/paid', async (c) => {
     const db = c.var.db;
     const row = await db.select().from(bonuses).where(eq(bonuses.id, c.req.param('id'))).get();
@@ -1314,12 +1412,17 @@ export const payrollRoutes = new Hono<AuthedEnv>()
       }
       const owed = (await deductionBalances(db, [row.staffId])).get(row.staffId) ?? 0;
       if (bonusDeduction(row.amount, owed) !== row.deduction) return fail(c, 409, 'stale', 'Deferred Deductions changed since this was computed. Compute again first.');
+    } else if (row.deduction > (await caBalance(db, row.staffId))) {
+      return fail(c, 409, 'stale', 'The Cash Advance balance is now less than the deduction. Change the deduction first.');
     }
     const now = nowIso();
     await db.batch([
       db.update(bonuses).set({ paidAt: now }).where(eq(bonuses.id, row.id)),
       auditInsert(db, { actorUserId: c.var.user.id, action: 'bonus.paid', entity: 'bonus', entityId: row.id, after: { amount: row.amount, deduction: row.deduction } }),
-      ...(row.deduction > 0
+      ...(row.kind === 'thirteenth_month' && row.deduction > 0
+        ? [db.insert(caLedger).values({ id: crypto.randomUUID(), staffId: row.staffId, entry: 'repayment', amount: row.deduction, createdAt: now, createdBy: c.var.user.id })]
+        : []),
+      ...(row.kind === 'year_end_bonus' && row.deduction > 0
         ? [db.insert(deductionLedger).values({ id: crypto.randomUUID(), staffId: row.staffId, entry: 'bonus', amount: row.deduction, createdAt: now, createdBy: c.var.user.id })]
         : []),
     ]);
@@ -1373,6 +1476,78 @@ async function basicPayFor(db: Db, y: number) {
     basis.set(r.staffId, (basis.get(r.staffId) ?? 0) + inYear);
   }
   return basis;
+}
+
+/**
+ * Commission per Therapist per month ("2026-03"), the same figures as
+ * commissionByTherapist: live Sales by the day served, weekly sheets from
+ * before Go-live in the month holding the week's middle day.
+ */
+async function commissionByMonth(db: Db, period: PayWeek) {
+  const [live, past] = await Promise.all([
+    db
+      .select({ staffId: sales.therapistId, month: sql<string>`substr(${sales.businessDay}, 1, 7)`, total: sql<number>`sum(${sales.commissionAmount})` })
+      .from(sales)
+      .innerJoin(staff, eq(staff.id, sales.therapistId))
+      .where(and(eq(sales.status, 'paid'), eq(staff.isOnCall, false), gte(sales.businessDay, period.start), lte(sales.businessDay, period.end)))
+      .groupBy(sales.therapistId, sql`substr(${sales.businessDay}, 1, 7)`),
+    db
+      .select({ staffId: pastTherapistWeeks.staffId, weekStart: pastTherapistWeeks.weekStart, total: pastTherapistWeeks.gross })
+      .from(pastTherapistWeeks)
+      .innerJoin(staff, eq(staff.id, pastTherapistWeeks.staffId))
+      .where(and(eq(staff.isOnCall, false), gte(pastTherapistWeeks.weekStart, period.start), lte(pastTherapistWeeks.weekStart, period.end))),
+  ]);
+  const out = new Map<string, Map<string, number>>();
+  const add = (staffId: string | null, month: string, amount: number) => {
+    if (!staffId) return;
+    const m = out.get(staffId) ?? new Map<string, number>();
+    m.set(month, (m.get(month) ?? 0) + Number(amount));
+    out.set(staffId, m);
+  };
+  for (const r of live) add(r.staffId, r.month, r.total);
+  for (const r of past) add(r.staffId, payWeekMiddle(r.weekStart).slice(0, 7), r.total);
+  return out;
+}
+
+/**
+ * A year's basic pay per Receptionist per month, matching basicPayFor: the
+ * Past Payslips spread by the week's middle day stand for the opening figure,
+ * with `adjustment` the difference when that figure was set otherwise.
+ */
+async function basicPayByMonth(db: Db, y: number) {
+  const [rows, openings, past] = await Promise.all([
+    db
+      .select({ staffId: payrolls.staffId, breakdownJson: payrolls.breakdownJson })
+      .from(payrolls)
+      .where(and(eq(payrolls.kind, 'receptionist'), ne(payrolls.status, 'draft'), gte(payrolls.weekStart, `${y - 1}-12-25`), lte(payrolls.weekStart, `${y}-12-31`))),
+    db.select().from(openingBasicPay).where(eq(openingBasicPay.year, y)),
+    db
+      .select({ staffId: pastPayslips.staffId, weekStart: pastPayslips.weekStart, basic: pastPayslips.basic, late: pastPayslips.lateUndertime })
+      .from(pastPayslips)
+      .where(and(gte(pastPayslips.weekStart, `${y}-01-01`), lte(pastPayslips.weekStart, `${y}-12-31`))),
+  ]);
+  const out = new Map<string, { months: Map<string, number>; adjustment: number }>();
+  const mine = (staffId: string) => out.get(staffId) ?? (out.set(staffId, { months: new Map(), adjustment: 0 }), out.get(staffId)!);
+  const add = (staffId: string, month: string, amount: number) => {
+    const m = mine(staffId).months;
+    m.set(month, (m.get(month) ?? 0) + amount);
+  };
+  // The opening figure is what counts; without one, nothing before Go-live is in the 13th Month Pay.
+  for (const o of openings) {
+    const slips = past.filter((p) => p.staffId === o.staffId);
+    let spread = 0;
+    for (const p of slips) {
+      const month = payWeekMiddle(p.weekStart).slice(0, 7);
+      if (!month.startsWith(`${y}-`)) continue;
+      add(o.staffId, month, p.basic - p.late);
+      spread += p.basic - p.late;
+    }
+    mine(o.staffId).adjustment = o.amount - spread;
+  }
+  for (const r of rows) {
+    for (const d of (JSON.parse(r.breakdownJson) as ReceptionistDay[]).filter((x) => x.date.startsWith(`${y}-`))) add(r.staffId, d.date.slice(0, 7), d.basic);
+  }
+  return out;
 }
 
 /** The year's 13th Month Pay: as computed, otherwise what the basic pay so far gives. */

@@ -14,7 +14,7 @@ function body(env: Env, n: UserRequestNotice): string {
   return [
     `${n.firstName} ${n.lastName} <${n.email}> asked for access to the spa system.`,
     '',
-    `Review it here: ${env.APP_URL}/admin/users`,
+    `Review it here: ${env.APP_URL}/settings/users`,
     '',
     'Opening the link requires logging in; nothing is approved from this email.',
   ].join('\n');

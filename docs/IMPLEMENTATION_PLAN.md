@@ -1023,7 +1023,9 @@ Agreed with the owner:
 
 ## 29. Pages scale with the window, avatar, newest spending first, stock filter, pay not from the shop (`cr-13`)
 
-**Status (2026-11-23): start here.** `cr-11` and `cr-12` (§27 item 7, §28) are merged to `main` (`ba584a9`) and deployed: production health reports `0037_payroll_releases`. `cr-13` (items 1–8 below) is pushed, not merged or deployed. No migration, so the next is still 0038. 271 domain and 236 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-08):** `cr-13` is merged (`main` `f70fca7`) and deployed; see §30 for what came after.
+
+**Status (2026-11-23):** `cr-11` and `cr-12` (§27 item 7, §28) are merged to `main` (`ba584a9`) and deployed: production health reports `0037_payroll_releases`. `cr-13` (items 1–8 below) is pushed, not merged or deployed. No migration, so the next is still 0038. 271 domain and 236 API tests pass; typecheck, lint and build are clean.
 
 **Pick up here, in order:**
 
@@ -1059,3 +1061,46 @@ Agreed with the owner:
 - `StockTab`: `WHERE` filter (storage / shop / all) and a name sort on the Stock list only; dialogs keep the Settings order. "No items match these filters." when nothing is left. Checked on the scratch copy: storage shows only items with storage, the shop view only items at the shop.
 - Checked on a scratch copy: no sideways scroll on all 15 menu pages at 1280, 1440 and 1920px (root 14, 15, 16px); Log out in view at 1280×560 while scrolled, and in the phone menu; 18 expenses and 17 Cash-outs show 15 with Show all.
 - Tests: 271 domain, 234 API pass (new: each section newest first, latest entry first on a day; `paidFrom`). Typecheck, lint and build clean.
+
+## 30. Daily sales as cash flow, column definitions, Senior/PWD guests, Payroll per person, Cash tab, hidden pages (`cr-14`)
+
+**Status (2026-12-08): start here.** `cr-13` (§29) is merged (`main` `f70fca7`) and deployed. `cr-14` (items 1–8 below) is pushed at `c554b55`, not merged or deployed. No migration, so the next is still 0038. 274 domain and 240 API tests pass; typecheck, lint and build are clean.
+
+**Pick up here, in order:**
+
+1. Owner opens the PR from `cr-14` to `main` and merges. Health stays `0037_payroll_releases`.
+2. Then check on the live site: Reports → Daily sales for this month (Cash to hand over on the last day matches the Cash page's "Sales cash in the shop"), Guests per day (Senior Citizen, PWD), Payroll for last month (one line per person); Cash tab (7 days, amber Handovers to confirm, both Pay weeks); Settings → Hidden pages opens each page.
+3. Still open from §29 items 3–6 if not done yet.
+
+Asked 2026-12-08, grilled with the owner in four rounds.
+
+**Answered without a change:**
+
+- **Payments total cash ₱5,000 but the handover asked for ₱5,500.** The Payments report adds the cash received in its dates; the handover asks for all Sales Cash the shop should hold, which runs on from the last Day Close count. The owner confirmed a Day Close was counted ₱500 over, so the ₱500 was really in the shop. No fix. The new Daily sales column (item 2) now shows this day by day.
+
+Agreed with the owner:
+
+1. **Column definitions on reports.** Each column can carry a plain definition, written for a new user: a hover tooltip on the header, a list under the table (always visible), and lines under the data in Excel and CSV downloads. Daily sales, Guests per day (Senior, PWD) and Payroll have them.
+2. **Daily sales is cash flow.** Columns: Business Day · Guests · Discounts & FOCs · Services paid · Vouchers sold · GCash in · Cash in · Paid out of cash · Handed over · Cash to hand over.
+   - **Paid out of cash**: Cash-outs from Sales Cash (Laundry, Cash Advances, On-call pay, Relief pay) plus Payroll paid from the shop and Petty Cash Top-ups. Spending from the Petty Cash Fund is left out; the Top-up already counts it. The old Cash-outs column counted both.
+   - **Handed over**: Cash Handovers recorded that day.
+   - **Cash to hand over**: Sales Cash in the shop at that day's close, the same running count as Day Close and the Cash page (ADR 0003): an opening count restarts it, a Day Close count replaces the expected amount. The total line shows the last day's, not a sum.
+   - Removed: Regular Price (Discounts and Services paid already give it), Detail (it only ever said "Summary only"), Turned away, Commission (not a cash movement) and the Owner's Set-aside.
+   - Days before go-live (Daily Summaries) show — in the three cash columns: there is no count to run on.
+   - Nov 2–8 (Catch-up Days) were closed without a count and no handovers were recorded, so their Cash to hand over climbs through that week until the Nov 9 opening count. True to the records; left as is.
+3. **Guests per day: Senior Citizen and PWD** columns, counting people, not Services: distinct ID numbers per day (case and spaces ignored); a sale with no ID counts as one. "Guests served" still counts Services.
+4. **Payroll report: one line per person.** Pay Weeks count in the month they **end** in, the month their Government Deductions are split over, so a month's report holds that month's share (Payroll Totals still uses the middle day). Columns: Name · Role · Weeks · Gross · SSS · PHIC · Pag-IBIG · Deferred · CA deducted · Net pay · Paid · Still to pay. SSS, PHIC and Pag-IBIG are the full employee share; Deferred is `gov_deferred − gov_collected` (minus when earlier deferrals were taken back). Paid counts part Releases. Not Enrolled staff show with zeros. The owner uses it for the monthly SSS/PHIC/Pag-IBIG list for the bookkeeper; employer share and member numbers were left out for a later Benefits list.
+5. **Cash tab history opens on the last 7 days** (was 60).
+6. **"Handovers to confirm (n)"** replaces "Waiting for the owner": top of the Cash page, amber border and background. The Receptionist's badge, the history and the Front Desk say **Waiting for confirmation**.
+7. **Pay week card shows both Pay Weeks.** It only checked the Therapists' payroll, so paying the Receptionist her Nov 29 – Dec 5 week never showed. Now two lines: Therapists (week of …) paid / not all paid, Receptionist (week of …) paid / not paid. Paid means fully released. The Saturday handover reminder still waits only on the Therapists' payroll (the owner pays the Receptionist).
+8. **Hidden pages.** Go-live, Nov 2–8 entry and This year's records leave the menu; **Settings → Hidden pages** (Super Admin) links each, with a line on what it is for. The pages and their addresses are unchanged.
+
+**As built (no migration; next is still 0038):**
+
+- Domain: `Column.definition` and `columnDefinitions()`; `toCsv` / `toXlsx` take `notes` written under the data after a blank row; `salesCashAtCloses(start, days)` runs Sales Cash day by day (opening, net, Day Close count).
+- `API/src/modules/reports.ts`: `dailySales` rebuilt on grouped queries plus `salesCashAtStartOf(from)`, so a month is a fixed number of queries, not one set per day. New `dailyCosts()` gives the Dashboard per-day Commission, all Cash-outs and Rejects (with Daily Summaries), which it used to read from Daily sales. `guests` adds `senior` / `pwd` from `sales.discount_ref`. `payroll` selects `week_start` between `from − 6` and `to − 6` and sums per staff with `payroll_releases`.
+- `GET /cash/summary` adds `receptionistPayWeek` and `receptionistPaid`.
+- UI: `ReportsPage` header `title` and a `Definitions` list; `CashPage` (7 days, amber section first, two Pay week lines); `HiddenPagesSettings` at `/settings/hidden`; three entries removed from `Layout` NAV.
+- Fixed in passing: the Happy Hours re-price test failed from Dec 1 because the seeded promo ends 2026-11-30; the test now extends it. The real promo is untouched.
+- Checked in a browser on a scratch copy of the local database: all of the above, a ₱1,000 handover moving that day's Cash to hand over to ₱0 and matching the Cash page, and the Nov 2–8 entry opening from Hidden pages.
+- Tests: 274 domain, 240 API pass (new: `salesCashAtCloses`; Daily sales cash columns and definitions; Senior/PWD people per day; Payroll per person by week end with a part Release; both Pay weeks on the summary). Typecheck, lint and build clean.

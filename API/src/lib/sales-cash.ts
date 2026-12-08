@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, isNotNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import { businessDayOf, handoverReminder, lastCompletedPayWeek, payWeekOf, pettyCashBalance, salesCashAnchor, topUpNeeded, transferDay, weekdayOf, type Centavos } from '@spa/domain';
 import { businessDays, cashOuts, cashTransfers, payments, payrolls, sales, voucherPayments, voucherSales } from '@spa/db';
@@ -37,6 +37,84 @@ export async function netSalesCash(db: DrizzleD1Database, from: string, to: stri
       .get(),
   ]);
   return (n(paid?.s) + n(vouchers?.s) - n(outs?.s) - n(moved?.s)) as Centavos;
+}
+
+/**
+ * Net Sales Cash of Business Day `day` recorded before the moment `before`
+ * (ISO): what had come in and gone out of it so far that day. With the day's
+ * starting Sales Cash, it gives what the shop should have held at that moment.
+ */
+export async function netSalesCashBefore(db: DrizzleD1Database, day: string, before: string): Promise<Centavos> {
+  const [paid, vouchers, outs, moved] = await Promise.all([
+    db
+      .select({ s: sql<number>`sum(${payments.amount})` })
+      .from(payments)
+      .innerJoin(sales, eq(sales.id, payments.saleId))
+      .where(and(eq(payments.method, 'cash'), eq(sales.status, 'paid'), eq(payments.businessDay, day), lt(payments.createdAt, before)))
+      .get(),
+    db
+      .select({ s: sql<number>`sum(${voucherPayments.amount})` })
+      .from(voucherPayments)
+      .innerJoin(voucherSales, eq(voucherSales.id, voucherPayments.voucherSaleId))
+      .where(and(eq(voucherPayments.method, 'cash'), eq(voucherSales.status, 'paid'), eq(voucherPayments.businessDay, day), lt(voucherPayments.createdAt, before)))
+      .get(),
+    db
+      .select({ s: sql<number>`sum(${cashOuts.amount})` })
+      .from(cashOuts)
+      .where(and(eq(cashOuts.source, 'sales'), eq(cashOuts.businessDay, day), lt(cashOuts.createdAt, before)))
+      .get(),
+    db
+      .select({ s: sql<number>`sum(${cashTransfers.amount})` })
+      .from(cashTransfers)
+      .where(and(ne(cashTransfers.kind, 'opening'), eq(cashTransfers.businessDay, day), lt(cashTransfers.createdAt, before)))
+      .get(),
+  ]);
+  return (n(paid?.s) + n(vouchers?.s) - n(outs?.s) - n(moved?.s)) as Centavos;
+}
+
+/**
+ * How the Sales Cash in the shop built up since the moment `after` (ISO,
+ * usually the last Cash Handover): cash received per Business Day, newest
+ * first, what was paid out of it, Day Close counts over or short, and what
+ * was already there before (`carried`), so the parts add up to `inShop`.
+ */
+export async function salesCashSince(db: DrizzleD1Database, after: string, inShop: number) {
+  const [paid, vouchers, outs, moved, closes] = await Promise.all([
+    db
+      .select({ day: payments.businessDay, s: sql<number>`sum(${payments.amount})` })
+      .from(payments)
+      .innerJoin(sales, eq(sales.id, payments.saleId))
+      .where(and(eq(payments.method, 'cash'), eq(sales.status, 'paid'), gt(payments.createdAt, after)))
+      .groupBy(payments.businessDay),
+    db
+      .select({ day: voucherPayments.businessDay, s: sql<number>`sum(${voucherPayments.amount})` })
+      .from(voucherPayments)
+      .innerJoin(voucherSales, eq(voucherSales.id, voucherPayments.voucherSaleId))
+      .where(and(eq(voucherPayments.method, 'cash'), eq(voucherSales.status, 'paid'), gt(voucherPayments.createdAt, after)))
+      .groupBy(voucherPayments.businessDay),
+    db
+      .select({ s: sql<number>`sum(${cashOuts.amount})` })
+      .from(cashOuts)
+      .where(and(eq(cashOuts.source, 'sales'), gt(cashOuts.createdAt, after)))
+      .get(),
+    db
+      .select({ s: sql<number>`sum(${cashTransfers.amount})` })
+      .from(cashTransfers)
+      .where(and(ne(cashTransfers.kind, 'opening'), gt(cashTransfers.createdAt, after)))
+      .get(),
+    db
+      .select({ s: sql<number>`sum(${businessDays.countedCash} - ${businessDays.expectedCash})` })
+      .from(businessDays)
+      .where(and(isNotNull(businessDays.countedCash), isNotNull(businessDays.expectedCash), gt(businessDays.closedAt, after)))
+      .get(),
+  ]);
+  const byDay = new Map<string, number>();
+  for (const x of [...paid, ...vouchers]) byDay.set(x.day, (byDay.get(x.day) ?? 0) + n(x.s));
+  const days = [...byDay].map(([day, cash]) => ({ day, cash })).sort((a, b) => b.day.localeCompare(a.day));
+  const cash = days.reduce((t, d) => t + d.cash, 0);
+  const paidOut = n(outs?.s) + n(moved?.s);
+  const countDifference = n(closes?.s);
+  return { days, paidOut, countDifference, carried: inShop - cash + paidOut - countDifference };
 }
 
 /** Sales Cash that should be in the shop at the start of Business Day `day` (ADR 0003). */

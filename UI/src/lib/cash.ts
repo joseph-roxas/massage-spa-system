@@ -44,6 +44,8 @@ export type CashSummary = {
   receptionistPaid: boolean;
   laundryPaid: boolean;
   lastHandover: CashTransfer | null;
+  /** How the Sales Cash built up since the last handover; the parts add up to salesCash. */
+  sinceHandover: { days: { day: string; cash: number }[]; paidOut: number; countDifference: number; carried: number } | null;
   waiting: CashTransfer[];
 };
 

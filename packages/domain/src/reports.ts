@@ -6,6 +6,12 @@ export type ColumnType = 'text' | 'int' | 'money' | 'date';
 /** `definition` explains the column in plain words, under the table and on its header. */
 export type Column = { key: string; label: string; type: ColumnType; definition?: string };
 export type Row = Record<string, string | number | null>;
+
+/**
+ * The row key holding a warning for column `key`: the cell shows in red and the
+ * text explains why. Not a column, so it is never exported.
+ */
+export const warnKey = (key: string) => `${key}:warn`;
 export type Report = { title: string; columns: Column[]; rows: Row[]; totals?: Row; note?: string };
 
 export const REPORTS = [

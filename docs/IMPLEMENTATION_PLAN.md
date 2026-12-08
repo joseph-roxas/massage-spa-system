@@ -1064,7 +1064,7 @@ Agreed with the owner:
 
 ## 30. Daily sales as cash flow, column definitions, Senior/PWD guests, Payroll per person, Cash tab, hidden pages (`cr-14`)
 
-**Status (2026-12-08): start here.** `cr-13` (§29) is merged (`main` `f70fca7`) and deployed. `cr-14` (items 1–8 below) is pushed at `c554b55`, not merged or deployed. No migration, so the next is still 0038. 274 domain and 240 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-08):** `cr-14` (items 1–8 below) is merged (`main` `2f420cc`) and deployed; CI, Deploy API and Deploy UI succeeded and health reports `0037_payroll_releases`. See §31 for what came after. No migration, so the next is still 0038. 274 domain and 240 API tests pass; typecheck, lint and build are clean.
 
 **Pick up here, in order:**
 
@@ -1104,3 +1104,23 @@ Agreed with the owner:
 - Fixed in passing: the Happy Hours re-price test failed from Dec 1 because the seeded promo ends 2026-11-30; the test now extends it. The real promo is untouched.
 - Checked in a browser on a scratch copy of the local database: all of the above, a ₱1,000 handover moving that day's Cash to hand over to ₱0 and matching the Cash page, and the Nov 2–8 entry opening from Hidden pages.
 - Tests: 274 domain, 240 API pass (new: `salesCashAtCloses`; Daily sales cash columns and definitions; Senior/PWD people per day; Payroll per person by week end with a part Release; both Pay weeks on the summary). Typecheck, lint and build clean.
+
+## 31. Cash sales since the last handover, short handovers in red (`cr-15`)
+
+**Status (2026-12-08): start here.** `cr-14` (§30) is merged and deployed. `cr-15` (items 1–2 below) is built on its branch, not merged. No migration, so the next is still 0038. 274 domain and 241 API tests pass; typecheck, lint and build are clean.
+
+**Pick up here:** owner opens the PR from `cr-15` and merges; then on the live site check that the Cash tab's lines under "Last handover" add up to "Sales cash in the shop", and that Daily sales shows any short handover in red.
+
+Asked 2026-12-08; agreed with the owner:
+
+1. **Cash tab: how the Sales Cash built up since the last handover**, under "Last handover" in the Sales cash card: cash received per Business Day after the last handover was recorded, newest first (a day with a handover in the afternoon counts only its later sales). Then, only when not zero: **Left from before** (what the last handover left in the shop), **Paid out of it** (Cash-outs from Sales Cash, Payroll paid from the shop, Petty Cash Top-ups) and **Count difference** (Day Closes counted over or short since). The lines add up to "Sales cash in the shop". With no handover yet it runs from the latest opening count.
+2. **Daily sales: a short handover in red.** A Handed over amount is red when a handover that day was less than the Sales Cash the shop held at that moment (the case where the Receptionist must give a reason). Pointing at it shows each short handover: amount, what was in the shop, and the reason. Several handovers in a day: red if any was short. The owner receiving a different amount (Over/Short) is not flagged here; the Cash tab history already shows it.
+
+**As built (no migration; next is still 0038):**
+
+- `API/src/lib/sales-cash.ts`: `netSalesCashBefore(day, before)` (that day's cash in and out recorded before a moment) and `salesCashSince(after, inShop)` (cash per day after a moment, paid out, count difference, and `carried` as the remainder so the parts add up).
+- `GET /cash/summary` adds `sinceHandover` (from the last handover's `created_at`, else the latest opening count; null if neither).
+- `dailySales`: what the shop held at each handover = the day's starting Sales Cash (opening count, else the previous day's running figure) + `netSalesCashBefore`. A short one sets `handedOver:warn` on the row. Domain `warnKey(key)` names such keys; they are not columns, so downloads leave them out.
+- UI: `ReportTable` shows a cell with a warning in red, bold, with the text as its tooltip; `CashPage` `SinceHandover` list.
+- Checked in a browser on a scratch copy of the local database: a ₱600 handover against ₱1,000 in the shop shows red with "₱600.00 handed over; ₱1,000.00 was in the shop. Reason: …", and the Cash card shows Left from before ₱400.
+- Tests: 241 API pass (new: per-day cash since a handover adding up, then a short handover leaving `carried` and flagged on Daily sales with the reason).

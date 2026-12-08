@@ -628,6 +628,34 @@ describe('Sales Cash, petty cash and handovers', () => {
     expect(report.columns.every((c) => c.definition)).toBe(true);
   });
 
+  it('lists the cash built up since the last handover, adding up to what is in the shop, and flags a short handover', async () => {
+    const desk = await loggedIn('receptionist');
+    const admin = await loggedIn('super_admin');
+    await admin.post('/cash/opening', { amount: 500000 });
+    const t = await therapist(admin);
+    await desk.post('/sales', { bookingId: await served(desk, t, 'thai-60'), payments: cash(50000) });
+    expect((await desk.post('/cash/handovers', { amount: 550000 })).status).toBe(201);
+
+    const second = await desk.post('/sales', { bookingId: await served(desk, await therapist(admin), 'thai-60'), payments: cash(50000) });
+    expect(second.status).toBe(201);
+    await desk.post('/cash-outs', { category: 'petty_cash', amount: 10000, purpose: 'Rice' });
+    await desk.post('/cash/petty-topups', { amount: 10000 });
+    type Since = { salesCash: number; sinceHandover: { days: { day: string; cash: number }[]; paidOut: number; countDifference: number; carried: number } };
+    let s = await json<Since>(await desk.get('/cash/summary'));
+    expect(s.salesCash).toBe(40000);
+    expect(s.sinceHandover).toEqual({ days: [{ day: today(), cash: 50000 }], paidOut: 10000, countDifference: 0, carried: 0 });
+
+    expect((await desk.post('/cash/handovers', { amount: 35000, note: 'Kept 50 for change' })).status).toBe(201);
+    s = await json<Since>(await desk.get('/cash/summary'));
+    expect(s.sinceHandover).toEqual({ days: [], paidOut: 0, countDifference: 0, carried: 5000 });
+
+    // Only the short handover is flagged, with what was in the shop and the reason.
+    const { report } = await json<{ report: { rows: Record<string, string | number | null>[] } }>(await desk.get(`/reports/daily-sales?from=${today()}&to=${today()}`));
+    const row = report.rows.find((r) => r.date === today())!;
+    expect(row.handedOver).toBe(585000);
+    expect(row['handedOver:warn']).toBe('₱350.00 handed over; ₱400.00 was in the shop. Reason: Kept 50 for change');
+  });
+
   it('shows each Pay Week on the Cash summary: the Therapists’ and the Receptionist’s', async () => {
     const desk = await loggedIn('receptionist');
     const s = await json<{ payWeek: { start: string }; receptionistPayWeek: { start: string; end: string }; receptionistPaid: boolean }>(await desk.get('/cash/summary'));

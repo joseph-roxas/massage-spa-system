@@ -65,10 +65,12 @@ export const useRotation = () =>
     refetchInterval: 30_000,
   });
 
-export const useDtr = (day: string) =>
+/** Time records from Business Day `from` to `to`, everyone's or one person's. */
+export const useDtr = (from: string, to: string, staffId = '') =>
   useQuery({
-    queryKey: ['attendance', 'dtr', day],
-    queryFn: () => api<{ day: string; entries: DtrEntry[] }>(`/dtr?day=${day}`),
+    queryKey: ['attendance', 'dtr', from, to, staffId],
+    queryFn: () => api<{ from: string; to: string; entries: DtrEntry[] }>(`/dtr?${new URLSearchParams({ from, to, ...(staffId ? { staff: staffId } : {}) })}`),
+    placeholderData: (prev) => prev,
   });
 
 export function usePunch() {

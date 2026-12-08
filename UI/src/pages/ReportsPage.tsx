@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { businessDayOf, choosesReportDates, monthRange, payWeekOf, previousMonth, reportsFor, warnKey, type Column, type Report, type ReportName, type Row } from '@spa/domain';
-import { Alert, Button, Card, Field, Input, Select, td, th } from '../components/ui';
+import { Alert, Button, Card, Checkbox, Field, Input, Select, td, th } from '../components/ui';
+import { useStaff } from '../lib/catalogue';
 import { useClockStaff } from '../lib/attendance';
 import { useCan, useCurrentUser } from '../lib/auth';
 import { longDate, peso } from '../lib/format';
@@ -130,16 +131,21 @@ export function ReportsPage() {
   const therapist = params.get('therapist') ?? '';
   const guest = params.get('guest') ?? '';
   const method = params.get('method') ?? '';
-  const set = (patch: Record<string, string>) => setParams(Object.fromEntries(Object.entries({ r: name, from, to, therapist, guest, method, ...patch }).filter(([, v]) => v)));
+  const staffId = params.get('staff') ?? '';
+  // By month only means something when the dates cover more than one month.
+  const spansMonths = from.slice(0, 7) !== to.slice(0, 7);
+  const by = spansMonths && params.get('by') === 'month' ? 'month' : '';
+  const set = (patch: Record<string, string>) => setParams(Object.fromEntries(Object.entries({ r: name, from, to, therapist, guest, method, staff: staffId, by, ...patch }).filter(([, v]) => v)));
   // The Guest box waits for a pause in typing before asking again.
   const [guestTyped, setGuestTyped] = useState(guest);
   useEffect(() => {
     const t = setTimeout(() => guestTyped !== guest && set({ guest: guestTyped }), 400);
     return () => clearTimeout(t);
   });
-  const filters = name === 'therapist-detail' ? { therapist } : name === 'payments' ? { guest, method } : {};
+  const filters = name === 'therapist-detail' ? { therapist } : name === 'payments' ? { guest, method } : name === 'payroll' ? { staff: staffId, by } : {};
   const { data, error, isFetching } = useReport(name, from, to, filters);
   const staff = useClockStaff();
+  const everyone = useStaff(name === 'payroll');
   const report = data?.report;
 
   return (
@@ -186,6 +192,28 @@ export function ReportsPage() {
                       <option value="gcash">GCash</option>
                     </Select>
                   </Field>
+                </>
+              )}
+              {name === 'payroll' && (
+                <>
+                  <Field label="Staff">
+                    <Select value={staffId} onChange={(e) => set({ staff: e.target.value })}>
+                      <option value="">All staff</option>
+                      {[...(everyone.data?.staff ?? [])]
+                        .sort((a, b) => Number(b.active) - Number(a.active) || a.displayName.localeCompare(b.displayName))
+                        .map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.displayName}
+                            {s.active ? '' : ' (former)'}
+                          </option>
+                        ))}
+                    </Select>
+                  </Field>
+                  {spansMonths && (
+                    <div className="pb-2">
+                      <Checkbox label="By month" checked={by === 'month'} onChange={(e) => set({ by: e.target.checked ? 'month' : '' })} />
+                    </div>
+                  )}
                 </>
               )}
               {name === 'therapist-detail' && (

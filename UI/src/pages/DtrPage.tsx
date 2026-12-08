@@ -322,13 +322,19 @@ function EntryForm({ entry, day, onDone }: { entry?: DtrEntry; day: string; onDo
   );
 }
 
-function EntryRow({ entry, day }: { entry: DtrEntry; day: string }) {
+/** Total time of the finished entries, e.g. "41h 30m". */
+function totalHours(entries: readonly DtrEntry[]): string {
+  const min = entries.reduce((t, e) => t + (e.clockOut ? Math.round((new Date(e.clockOut).getTime() - new Date(e.clockIn).getTime()) / 60_000) : 0), 0);
+  return `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m`;
+}
+
+function EntryRow({ entry, day, showDate }: { entry: DtrEntry; day: string; showDate: boolean }) {
   const [editing, setEditing] = useState(false);
   const remove = useDtrChange();
   if (editing) {
     return (
       <tr>
-        <td colSpan={6} className="py-2">
+        <td colSpan={showDate ? 7 : 6} className="py-2">
           <EntryForm entry={entry} day={day} onDone={() => setEditing(false)} />
         </td>
       </tr>
@@ -336,6 +342,7 @@ function EntryRow({ entry, day }: { entry: DtrEntry; day: string }) {
   }
   return (
     <tr>
+      {showDate && <td className={`${td} whitespace-nowrap`}>{longDate(entry.businessDay)}</td>}
       <td className={td}>
         <p className="font-medium">{entry.displayName}</p>
         <p className="text-xs text-stone-500">
@@ -395,8 +402,15 @@ const TABS = [
 
 export function DtrPage() {
   const today = businessDayOf(new Date());
-  const [day, setDay] = useState(today);
-  const { data, error } = useDtr(day);
+  // Today by default; any dates and one person's records on request.
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [staffId, setStaffId] = useState('');
+  const { data, error } = useDtr(from, to, staffId);
+  const people = useClockStaff();
+  const oneDay = from === to;
+  // New entries start on the last day shown.
+  const day = to;
   const [adding, setAdding] = useState<'one' | 'several' | null>(null);
   const canReview = useCan('dtr.correct.receptionist');
   const [params, setParams] = useSearchParams();
@@ -424,12 +438,9 @@ export function DtrPage() {
       {tab === 'review' && <ReviewTab />}
       {tab === 'day' && (
       <Card
-        title={longDate(day)}
+        title={oneDay ? longDate(from) : `${longDate(from)} – ${longDate(to)}`}
         actions={
           <div className="flex items-center gap-2">
-            <div className="w-44">
-              <Input type="date" aria-label="Business Day" value={day} max={today} onChange={(e) => setDay(e.target.value)} />
-            </div>
             {!adding && (
               <>
                 <Button variant="secondary" onClick={() => setAdding('one')}>
@@ -441,6 +452,37 @@ export function DtrPage() {
           </div>
         }
       >
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <Field label="From">
+            <Input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+          </Field>
+          <Field label="To">
+            <Input type="date" value={to} min={from} max={today} onChange={(e) => e.target.value && setTo(e.target.value)} />
+          </Field>
+          <Field label="Staff">
+            <Select value={staffId} onChange={(e) => setStaffId(e.target.value)}>
+              <option value="">All staff</option>
+              {[...(people.data?.staff ?? [])]
+                .sort((a, b) => a.displayName.localeCompare(b.displayName))
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.displayName}
+                  </option>
+                ))}
+            </Select>
+          </Field>
+          {(!oneDay || from !== today) && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setFrom(today);
+                setTo(today);
+              }}
+            >
+              Today
+            </Button>
+          )}
+        </div>
         <p className="mb-4 text-sm text-stone-500">
           Times after midnight count toward the day the shop opened. Every correction needs a reason and is logged.
         </p>
@@ -450,11 +492,12 @@ export function DtrPage() {
             {adding === 'one' ? <EntryForm day={day} onDone={() => setAdding(null)} /> : <BatchForm day={day} onDone={() => setAdding(null)} />}
           </div>
         )}
-        {data?.entries.length === 0 && <p className="text-sm text-stone-500">No one clocked in on this day.</p>}
+        {data?.entries.length === 0 && <p className="text-sm text-stone-500">{oneDay ? 'No one clocked in on this day.' : 'No time records in these dates.'}</p>}
         {!!data?.entries.length && (
           <table className="w-full">
             <thead>
               <tr className="border-b border-stone-200">
+                {!oneDay && <th className={th}>Date</th>}
                 <th className={th}>Staff</th>
                 <th className={th}>In</th>
                 <th className={th}>Out</th>
@@ -464,8 +507,21 @@ export function DtrPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
-              {data.entries.map((e) => <EntryRow key={e.id} entry={e} day={day} />)}
+              {data.entries.map((e) => (
+                <EntryRow key={e.id} entry={e} day={e.businessDay} showDate={!oneDay} />
+              ))}
             </tbody>
+            {data.entries.length > 1 && (
+              <tfoot>
+                <tr className="border-t-2 border-stone-200 font-semibold">
+                  <td className={td} colSpan={oneDay ? 3 : 4}>
+                    Total · {data.entries.length} entries
+                  </td>
+                  <td className={`${td} whitespace-nowrap tabular-nums`}>{totalHours(data.entries)}</td>
+                  <td className={td} colSpan={2} />
+                </tr>
+              </tfoot>
+            )}
           </table>
         )}
       </Card>

@@ -237,20 +237,22 @@ const router = createBrowserRouter([
           { path: 'holidays', element: <HolidaysSettings /> },
           { path: 'rooms', element: <RoomsSettings /> },
           { path: 'staff', element: <StaffSettings /> },
+          {
+            path: 'users',
+            element: (
+              <RequireCapability capability="users.manage">
+                <UsersPage />
+              </RequireCapability>
+            ),
+          },
           { path: 'pay', element: <PaySettings /> },
           { path: 'front-desk', element: <FrontDeskSettings /> },
           { path: 'business', element: <BusinessSettings /> },
           { path: 'hidden', element: <HiddenPagesSettings /> },
         ],
       },
-      {
-        path: '/admin/users',
-        element: (
-          <RequireCapability capability="users.manage">
-            <UsersPage />
-          </RequireCapability>
-        ),
-      },
+      // Its old address, still in approval emails already sent.
+      { path: '/admin/users', element: <Navigate to="/settings/users" replace /> },
     ],
   },
 ]);

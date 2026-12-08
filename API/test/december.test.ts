@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { businessDayOf, lastCompletedPayWeek } from '@spa/domain';
+import { businessDayOf, lastCompletedPayWeek, payWeekMiddle } from '@spa/domain';
 import { loggedIn, PERSON, type Client } from './helpers';
 
 async function json<T>(res: Response): Promise<T> {
@@ -65,6 +65,7 @@ beforeEach(async () => {
     env.DB.prepare(`DELETE FROM past_therapist_weeks`),
     env.DB.prepare(`DELETE FROM past_payslips`),
     env.DB.prepare(`DELETE FROM opening_basic_pay`),
+    env.DB.prepare(`DELETE FROM ca_ledger`),
     env.DB.prepare(`DELETE FROM bonuses`),
     env.DB.prepare(`DELETE FROM sales`),
     env.DB.prepare(`DELETE FROM bookings`),
@@ -219,5 +220,83 @@ describe('13th Month Pay opening', () => {
     await pastPayslip(r, `${year()}-01-11`, 390_000, 0, 500_000);
     const { balances } = await json<{ balances: { staffId: string; suggestedOpening?: number | null }[] }>(await admin.get('/cash-advances/balances'));
     expect(balances.find((b) => b.staffId === r)?.suggestedOpening).toBe(500_000);
+  });
+});
+
+type Month = { month: string; amount: number };
+type Breakdown = {
+  yearEnd: { people: { id: string; staffId: string; months: Month[]; stale: boolean; total: number; bonus: number; deferredWeeks: number[]; deduction: number; takesHome: number }[] };
+  thirteenthMonth: { people: { id: string; staffId: string; months: Month[]; adjustment: number; total: number; amount: number; caBalance: number; deduction: number; takesHome: number }[] };
+};
+const breakdown = async (c: Client) => json<Breakdown>(await c.get(`/bonuses/breakdown?year=${year()}`));
+const caBalanceOf = async (c: Client, id: string) => (await json<{ balances: { staffId: string; balance: number }[] }>(await c.get('/cash-advances/balances'))).balances.find((b) => b.staffId === id)!.balance;
+
+describe('December pay breakdown', () => {
+  it('splits a Therapist’s commission by month, adding up to the bonus basis', async () => {
+    const t = await therapist(admin);
+    const w = finished();
+    await pastWeek(t, w.start, 1_000_000);
+    await sale(t, w.end, 200_000);
+    await opening(admin, t, 40_900);
+    await admin.post('/bonuses/year-end', { year: year(), bp: 1000 });
+
+    const me = (await breakdown(admin)).yearEnd.people.find((p) => p.staffId === t)!;
+    const expected = new Map<string, number>();
+    expected.set(payWeekMiddle(w.start).slice(0, 7), 1_000_000);
+    expected.set(w.end.slice(0, 7), (expected.get(w.end.slice(0, 7)) ?? 0) + 200_000);
+    expect(me.months).toEqual([...expected].map(([month, amount]) => ({ month, amount })).sort((a, b) => a.month.localeCompare(b.month)));
+    expect(me).toMatchObject({ total: 1_200_000, bonus: 120_000, deduction: 40_900, takesHome: 79_100, stale: false });
+    expect(me.deferredWeeks).toEqual([]); // an opening balance has no Pay Week
+
+    await sale(t, w.end, 1_000); // after computing: the figures no longer match
+    expect((await breakdown(admin)).yearEnd.people.find((p) => p.staffId === t)!.stale).toBe(true);
+  });
+
+  it('spreads the Receptionist’s opening basic pay by month, with the rest as an adjustment', async () => {
+    const r = await person(admin, { kind: 'receptionist', dailyRate: 65_000 });
+    await pastPayslip(r, `${year()}-01-04`, 390_000, 10_000, null);
+    await pastPayslip(r, `${year()}-01-11`, 390_000, 0, null);
+    await admin.send('PUT', '/bonuses/opening-basic', { year: year(), staffId: r, amount: 2_400_000 });
+    await admin.post('/bonuses/thirteenth-month', { year: year() });
+
+    const me = (await breakdown(admin)).thirteenthMonth.people.find((p) => p.staffId === r)!;
+    expect(me.months.reduce((t, m) => t + m.amount, 0)).toBe(770_000);
+    expect(me).toMatchObject({ adjustment: 1_630_000, total: 2_400_000, amount: 200_000, caBalance: 0, deduction: 0, takesHome: 200_000 });
+  });
+
+  it('takes a Cash Advance off the 13th Month Pay and repays it when marked paid', async () => {
+    const desk = await loggedIn('receptionist');
+    const r = await person(admin, { kind: 'receptionist', dailyRate: 65_000 });
+    await admin.send('PUT', '/bonuses/opening-basic', { year: year(), staffId: r, amount: 2_400_000 });
+    await admin.send('PUT', '/cash-advances/opening', { staffId: r, amount: 500_000 });
+    await admin.post('/bonuses/thirteenth-month', { year: year() });
+    let id = (await bonusOf(admin, r, 'thirteenth_month')).id;
+    const deduct = (c: Client, amount: number) => c.send('PUT', `/bonuses/${id}/deduction`, { amount });
+
+    expect((await deduct(desk, 100_000)).status).toBe(403);
+    expect((await deduct(admin, 600_000)).status).toBe(400); // more than she owes
+    expect((await deduct(admin, 250_000)).status).toBe(400); // more than the 13th Month Pay
+    expect((await deduct(admin, 150_000)).status).toBe(200);
+
+    await admin.post('/bonuses/thirteenth-month', { year: year() }); // recomputing keeps it
+    id = (await bonusOf(admin, r, 'thirteenth_month')).id;
+    expect((await breakdown(admin)).thirteenthMonth.people.find((p) => p.staffId === r)).toMatchObject({ caBalance: 500_000, deduction: 150_000, takesHome: 50_000 });
+    expect(await caBalanceOf(admin, r)).toBe(500_000); // nothing repaid until it is paid
+
+    expect((await admin.post(`/bonuses/${id}/paid`)).status).toBe(200);
+    expect(await caBalanceOf(admin, r)).toBe(350_000);
+    expect((await deduct(admin, 0)).status).toBe(409);
+  });
+
+  it('refuses to pay when the Cash Advance balance dropped below the deduction', async () => {
+    const r = await person(admin, { kind: 'receptionist', dailyRate: 65_000 });
+    await admin.send('PUT', '/bonuses/opening-basic', { year: year(), staffId: r, amount: 2_400_000 });
+    await admin.send('PUT', '/cash-advances/opening', { staffId: r, amount: 500_000 });
+    await admin.post('/bonuses/thirteenth-month', { year: year() });
+    const id = (await bonusOf(admin, r, 'thirteenth_month')).id;
+    await admin.send('PUT', `/bonuses/${id}/deduction`, { amount: 150_000 });
+    await admin.send('PUT', '/cash-advances/opening', { staffId: r, amount: 100_000 });
+    expect((await admin.post(`/bonuses/${id}/paid`)).status).toBe(409);
+    expect(await caBalanceOf(admin, r)).toBe(100_000);
   });
 });

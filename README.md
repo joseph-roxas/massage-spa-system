@@ -85,4 +85,4 @@ It saves the account and database ids (not the token) to `.deploy.env`, which is
 
 ### Approval emails (optional)
 
-New user requests always appear under **Users → Pending requests**. To also email them to the Super Admin, add a domain to Cloudflare, enable Email Routing, verify desiree.ababon@gmail.com as a destination, then in `API/wrangler.toml` set `EMAIL_FROM` and uncomment the `[[send_email]]` block. See [ADR 0002](docs/adr/0002-approval-email-admin-only.md).
+New user requests always appear under **Settings → Users → Pending requests**. To also email them to the Super Admin, add a domain to Cloudflare, enable Email Routing, verify desiree.ababon@gmail.com as a destination, then in `API/wrangler.toml` set `EMAIL_FROM` and uncomment the `[[send_email]]` block. See [ADR 0002](docs/adr/0002-approval-email-admin-only.md).

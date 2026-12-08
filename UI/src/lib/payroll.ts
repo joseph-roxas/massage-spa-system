@@ -228,6 +228,43 @@ export const useBalances = () =>
 export const useBonuses = (year: number) =>
   useQuery({ queryKey: ['bonuses', year], queryFn: () => api<{ bonuses: Bonus[] }>(`/bonuses?year=${year}`) });
 
+export type MonthAmount = { month: string; amount: number };
+export type YearEndPerson = {
+  id: string;
+  staffId: string;
+  displayName: string;
+  months: MonthAmount[];
+  stale: boolean;
+  total: number;
+  bp: number | null;
+  bonus: number;
+  deferredWeeks: number[];
+  deduction: number;
+  takesHome: number;
+  paidAt: string | null;
+};
+export type ThirteenthPerson = {
+  id: string;
+  staffId: string;
+  displayName: string;
+  months: MonthAmount[];
+  adjustment: number;
+  total: number;
+  amount: number;
+  caBalance: number;
+  deduction: number;
+  takesHome: number;
+  paidAt: string | null;
+};
+export type BonusBreakdown = {
+  yearEnd: { period: { start: string; end: string } | null; people: YearEndPerson[] };
+  thirteenthMonth: { people: ThirteenthPerson[] };
+};
+
+/** December pay person by person and month by month. */
+export const useBonusBreakdown = (year: number) =>
+  useQuery({ queryKey: ['bonuses', 'breakdown', year], queryFn: () => api<BonusBreakdown>(`/bonuses/breakdown?year=${year}`) });
+
 export const useBonusSuggestion = (year: number, shareBp: number) =>
   useQuery({ queryKey: ['bonuses', year, 'suggestion', shareBp], queryFn: () => api<BonusSuggestion>(`/bonuses/year-end/suggestion?year=${year}&share=${shareBp}`) });
 

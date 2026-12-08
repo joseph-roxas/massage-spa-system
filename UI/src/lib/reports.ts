@@ -17,7 +17,7 @@ export const REPORT_LABELS: Record<ReportName, { title: string; blurb: string }>
 };
 
 /** Filters some reports take besides the dates; empty ones are left out. */
-export type ReportFilters = { therapist?: string; guest?: string; method?: string };
+export type ReportFilters = { therapist?: string; guest?: string; method?: string; staff?: string; by?: string };
 
 export const useReport = (name: ReportName, from: string, to: string, filters: ReportFilters = {}) =>
   useQuery({

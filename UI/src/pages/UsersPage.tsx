@@ -174,8 +174,8 @@ export function UsersPage() {
   const others = data?.users.filter((u) => u.status !== 'pending') ?? [];
 
   return (
+    // Shown as a tab under Settings, which carries the page heading.
     <div className="max-w-5xl space-y-6">
-      <h1 className="text-2xl font-semibold">Users</h1>
       {error && <Alert>{error.message}</Alert>}
       <Card title={`Pending requests${pending.length ? ` (${pending.length})` : ''}`}>
         {isPending ? (

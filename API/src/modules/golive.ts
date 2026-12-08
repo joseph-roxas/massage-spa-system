@@ -61,8 +61,8 @@ export const goLiveRoutes = new Hono<AuthedEnv>().get('/go-live/status', require
       key: 'desk-login',
       label: 'Approve the receptionist’s login',
       status: n(desks) > 0 ? 'done' : 'todo',
-      detail: n(desks) ? `${n(desks)} receptionist login(s)` : 'She signs up with “Create New User”, then you approve under Users',
-      link: '/admin/users',
+      detail: n(desks) ? `${n(desks)} receptionist login(s)` : 'She signs up with “Create New User”, then you approve under Settings → Users',
+      link: '/settings/users',
     },
     {
       key: 'prices',

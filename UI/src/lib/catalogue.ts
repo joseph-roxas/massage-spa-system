@@ -101,8 +101,8 @@ export const useHolidays = (year: string) =>
     queryKey: ['catalogue', 'holidays', year],
     queryFn: () => api<{ holidays: Holiday[] }>(`/catalogue/holidays?year=${year}`),
   });
-export const useStaff = () =>
-  useQuery({ queryKey: ['settings', 'staff'], queryFn: () => api<{ staff: StaffMember[] }>('/settings/staff') });
+export const useStaff = (enabled = true) =>
+  useQuery({ queryKey: ['settings', 'staff'], queryFn: () => api<{ staff: StaffMember[] }>('/settings/staff'), enabled });
 export const useCommissionRates = () =>
   useQuery({
     queryKey: ['settings', 'commission-rates'],

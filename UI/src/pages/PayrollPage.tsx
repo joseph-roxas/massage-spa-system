@@ -258,7 +258,7 @@ export function PayrollPage() {
 
   return (
     <div className="space-y-6">
-      <div className={`flex flex-wrap items-center justify-between gap-3 ${tab === 'totals' ? 'print:hidden' : ''}`}>
+      <div className={`flex flex-wrap items-center justify-between gap-3 ${tab === 'totals' || tab === 'december' ? 'print:hidden' : ''}`}>
         <h1 className="text-2xl font-semibold">Payroll</h1>
         <div className="flex flex-wrap gap-0.5 rounded-md border border-stone-300 bg-white p-0.5 text-sm">
           {tabs.map(([key, label]) => (

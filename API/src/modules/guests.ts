@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { and, asc, desc, eq, isNull, like, or } from 'drizzle-orm';
-import { maskId, properName } from '@spa/domain';
+import { and, asc, desc, eq, isNotNull, isNull, like, or } from 'drizzle-orm';
+import { businessDayOf, maskId, properName, visitStats } from '@spa/domain';
 import { bookings, guests, rooms, sales, services, staff, STATUTORY_TYPES, voucherSales } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
@@ -35,6 +35,20 @@ function idProblem(g: { statutoryType?: string | null; statutoryIdNo?: string | 
 /** What lists show: the saved ID masked. */
 const listed = (g: GuestRow) => ({ id: g.id, name: g.name, phone: g.phone, statutoryType: g.statutoryType, statutoryIdMasked: maskId(g.statutoryIdNo) });
 
+/** Guests per page on the Guests page. */
+const PAGE_SIZE = 25;
+
+const listQuery = z.object({
+  q: z.string().trim().max(80).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+  /** 1-based; given, the list is paged and sorted as asked. */
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
+  sort: z.enum(['recent', 'name_asc', 'name_desc', 'visits']).default('recent'),
+  /** Senior Citizen, PWD, or either. */
+  type: z.enum([...STATUTORY_TYPES, 'statutory']).optional(),
+  regulars: z.enum(['1']).optional(),
+});
+
 // Mounted at the API root, so the guards are scoped to these paths.
 const guard = [requireAuth, requireCapability('bookings.manage')] as const;
 
@@ -43,19 +57,40 @@ export const guestRoutes = new Hono<AuthedEnv>()
   .use('/guests/*', ...guard)
 
   /** Guest Records, matching `q` by name or phone, most recent Visit first. */
-  .get('/guests', zValidator('query', z.object({ q: z.string().trim().max(80).optional(), limit: z.coerce.number().int().min(1).max(500).default(200) }), invalidInput), async (c) => {
-    const { q, limit } = c.req.valid('query');
+  .get('/guests', zValidator('query', listQuery, invalidInput), async (c) => {
+    const { q, limit, page, sort, type, regulars } = c.req.valid('query');
     const db = c.var.db;
-    const rows = await db
-      .select()
-      .from(guests)
-      .where(and(isNull(guests.mergedInto), q ? or(like(guests.name, `%${q}%`), like(guests.phone, `%${q}%`)) : undefined))
-      .orderBy(asc(guests.name))
-      .limit(limit);
-    const [stats, rule] = await Promise.all([visitStatsFor(db, rows.map((r) => r.id)), regularRule(db)]);
-    const list = rows.map((g) => ({ ...listed(g), ...stats.get(g.id)! }));
-    list.sort((a, b) => (b.lastVisit ?? '').localeCompare(a.lastVisit ?? '') || a.name.localeCompare(b.name));
-    return c.json({ guests: list, rule });
+    const match = and(
+      isNull(guests.mergedInto),
+      q ? or(like(guests.name, `%${q}%`), like(guests.phone, `%${q}%`)) : undefined,
+      type === 'statutory' ? isNotNull(guests.statutoryType) : type ? eq(guests.statutoryType, type) : undefined,
+    );
+    // A search box (the Guest picker, merging) asks for matches only, without paging.
+    if (!page) {
+      const rows = await db.select().from(guests).where(match).orderBy(asc(guests.name)).limit(limit);
+      const [stats, rule] = await Promise.all([visitStatsFor(db, rows.map((r) => r.id)), regularRule(db)]);
+      const list = rows.map((g) => ({ ...listed(g), ...stats.get(g.id)! }));
+      list.sort((a, b) => (b.lastVisit ?? '').localeCompare(a.lastVisit ?? '') || a.name.localeCompare(b.name));
+      return c.json({ guests: list, rule });
+    }
+    // The Guests page: every match sorted, 25 a page. Visits come from Bookings, so the sort runs here.
+    const [rows, stats, rule] = await Promise.all([db.select().from(guests).where(match), visitStatsFor(db), regularRule(db)]);
+    const none = visitStats([], businessDayOf(new Date()), rule);
+    let list = rows.map((g) => ({ ...listed(g), ...(stats.get(g.id) ?? none) }));
+    if (regulars) list = list.filter((g) => g.isRegular);
+    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
+    list.sort(
+      sort === 'name_asc'
+        ? byName
+        : sort === 'name_desc'
+          ? (a, b) => byName(b, a)
+          : sort === 'visits'
+            ? (a, b) => b.visits - a.visits || (b.lastVisit ?? '').localeCompare(a.lastVisit ?? '') || byName(a, b)
+            : (a, b) => (b.lastVisit ?? '').localeCompare(a.lastVisit ?? '') || byName(a, b),
+    );
+    const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    const at = Math.min(page, pages);
+    return c.json({ guests: list.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE), rule, total: list.length, page: at, pages, pageSize: PAGE_SIZE });
   })
 
   /** One Guest: the full saved ID (for checkout and editing), Visits and Vouchers bought. */

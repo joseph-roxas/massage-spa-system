@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { businessDayOf, daysOf, lastCompletedPayWeek, weekdayOf } from '@spa/domain';
-import { Alert, Badge, Button, Card, Checkbox, Input, td, th } from '../components/ui';
+import { Alert, Badge, Button, Card, Checkbox, CONTROL_LOOK, Input, td, th } from '../components/ui';
 import { useCan } from '../lib/auth';
 import { longDate, parsePesos, peso, pesosText } from '../lib/format';
 import { nextWeek, prevWeek, STATUS_LABELS, STATUS_TONE, usePayrollAction, usePayWeek, type BeforeGoLive, type Payroll, type PayrollKind, type RecordWeek } from '../lib/payroll';
@@ -170,7 +170,7 @@ function FinalPayCard({ person, start, days }: { person: { staffId: string; disp
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-sm">
           <span className="mb-1 block font-medium">Last working day</span>
-          <select className="h-9 rounded-md border border-stone-300 bg-white px-2 text-sm" value={lastDay} onChange={(e) => setLastDay(e.target.value)}>
+          <select className={`h-9 px-2 ${CONTROL_LOOK}`} value={lastDay} onChange={(e) => setLastDay(e.target.value)}>
             {days.map((d) => (
               <option key={d} value={d}>
                 {longDate(d)}
@@ -239,7 +239,7 @@ function BeforeGoLiveRow({ person, start }: { person: BeforeGoLive; start: strin
   return (
     <li className="flex items-center gap-3 py-1.5 text-sm">
       <span className="flex-1">{person.displayName}</span>
-      <Input aria-label={`Commission before go-live for ${person.displayName}`} inputMode="decimal" className="w-28 rounded-md border border-stone-300 px-2 py-1 text-right text-sm tabular-nums" value={text} onChange={(e) => setText(e.target.value)} />
+      <Input aria-label={`Commission before go-live for ${person.displayName}`} inputMode="decimal" className="w-28 text-right tabular-nums" value={text} onChange={(e) => setText(e.target.value)} />
       <Button
         variant="secondary"
         className="h-8 px-3"

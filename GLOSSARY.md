@@ -9,8 +9,12 @@ Everyone who works at the shop: Therapists and Receptionists. Most Staff never l
 _Avoid_: Employee, worker
 
 **User**:
-A login account for the system, held by the Super Admin, a Receptionist, or the shared Reliever Login. A User may also be a Staff member, but the two are separate records.
+A login account for the system, held by the Super Admin, a Receptionist, or the shared Reliever Login. A User logs in with a Username and has one role, which the Super Admin can change. A User may also be a Staff member, but the two are separate records.
 _Avoid_: Account, staff login
+
+**Username**:
+What a User types to log in, chosen at sign-up (first-last by default) and changeable by the Super Admin. Never two alike.
+_Avoid_: Login name, user ID
 
 **Reliever Login**:
 The one User shared by every Reliever to run the front desk on a Relief Shift.

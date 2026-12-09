@@ -70,6 +70,7 @@ export async function readSession(
       firstName: u.firstName,
       lastName: u.lastName,
       email: u.email,
+      username: u.username,
       role: u.role,
       mustChangePassword: u.mustChangePassword,
       ...(actingAs ? { actingAs } : {}),

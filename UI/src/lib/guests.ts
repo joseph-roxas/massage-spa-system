@@ -34,6 +34,23 @@ export const useGuests = (q: string, enabled = true) =>
     placeholderData: (prev) => prev,
   });
 
+export type GuestSort = 'recent' | 'name_asc' | 'name_desc' | 'visits';
+export type GuestFilter = { q: string; page: number; sort: GuestSort; type: '' | StatutoryType | 'statutory'; regulars: boolean };
+
+/** The Guests page: 25 a page, sorted and filtered on the server. */
+export const useGuestPage = (f: GuestFilter) =>
+  useQuery({
+    queryKey: ['guests', 'page', f],
+    queryFn: () => {
+      const p = new URLSearchParams({ page: String(f.page), sort: f.sort });
+      if (f.q) p.set('q', f.q);
+      if (f.type) p.set('type', f.type);
+      if (f.regulars) p.set('regulars', '1');
+      return api<{ guests: GuestListed[]; rule: RegularRule; total: number; page: number; pages: number; pageSize: number }>(`/guests?${p}`);
+    },
+    placeholderData: (prev) => prev,
+  });
+
 export const useGuest = (id: string | null | undefined) =>
   useQuery({ queryKey: ['guests', 'one', id], queryFn: () => api<GuestDetail>(`/guests/${id}`), enabled: !!id });
 

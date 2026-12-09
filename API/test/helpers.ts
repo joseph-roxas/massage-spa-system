@@ -66,24 +66,25 @@ export async function seedUser(opts: {
   role: 'super_admin' | 'receptionist' | 'reliever';
   email?: string;
   password?: string;
-}): Promise<{ id: string; email: string; password: string }> {
+}): Promise<{ id: string; email: string; username: string; password: string }> {
   const id = crypto.randomUUID();
   const email = opts.email ?? uniqueEmail(opts.role);
+  const username = email.split('@')[0]!.toLowerCase();
   const password = opts.password ?? 'correct horse battery';
   const now = new Date().toISOString();
   await env.DB.prepare(
-    `INSERT INTO users (id, first_name, last_name, email, password_hash, role, status, created_at)
-     VALUES (?, 'Test', 'User', ?, ?, ?, 'active', ?)`,
+    `INSERT INTO users (id, first_name, last_name, email, username, password_hash, role, status, created_at)
+     VALUES (?, 'Test', 'User', ?, ?, ?, ?, 'active', ?)`,
   )
-    .bind(id, email, await hashPassword(password), opts.role, now)
+    .bind(id, email, username, await hashPassword(password), opts.role, now)
     .run();
-  return { id, email, password };
+  return { id, email, username, password };
 }
 
 export async function loggedIn(role: 'super_admin' | 'receptionist'): Promise<Client & { id: string }> {
   const u = await seedUser({ role });
   const c = client();
-  const res = await c.post('/auth/login', { email: u.email, password: u.password });
+  const res = await c.post('/auth/login', { username: u.username, password: u.password });
   if (res.status !== 200) throw new Error(`login failed: ${res.status}`);
   return Object.assign(c, { id: u.id });
 }

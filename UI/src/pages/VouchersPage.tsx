@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { businessDayOf, toManila, VOUCHER_LIST_FILTERS, type VoucherListFilter } from '@spa/domain';
-import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, Select, td, th } from '../components/ui';
+import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, SearchInput, Select, td, th } from '../components/ui';
 import { useCan } from '../lib/auth';
 import { useServices } from '../lib/catalogue';
 import { longDate, peso, todayManila } from '../lib/format';
@@ -199,7 +199,7 @@ function CountForm({ onDone }: { onDone: () => void }) {
         </Field>
       </div>
       <Field label="Card numbers">
-        <Input required value={numbers} onChange={(e) => setNumbers(e.target.value)} placeholder="E.g. 93-142, 150" className="w-full rounded-md border border-stone-300 px-3 py-2 font-mono text-sm" />
+        <Input required value={numbers} onChange={(e) => setNumbers(e.target.value)} placeholder="E.g. 93-142, 150" className="w-full font-mono" />
       </Field>
       {state !== 'in_shop' && (
         <div className="grid grid-cols-3 gap-3">
@@ -281,7 +281,7 @@ function SalesHistory() {
         </Field>
         <div className="col-span-2 sm:col-span-1">
           <Field label="Buyer, phone or serial">
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="E.g. Ana or NTLSM0271" />
+            <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="E.g. Ana or NTLSM0271" />
           </Field>
         </div>
       </div>
@@ -380,7 +380,7 @@ export function VouchersPage() {
 
       <Card title="Look up a card">
         <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_14rem_12rem]">
-          <Input placeholder="Serial number, e.g. NTLSM0271" value={q} onChange={(e) => setQ(e.target.value)} />
+          <SearchInput aria-label="Serial number" placeholder="Serial number, e.g. NTLSM0271" value={q} onChange={(e) => setQ(e.target.value)} />
           <Select aria-label="Service" value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
             <option value="">Any service</option>
             {voucherServices.map((s) => (

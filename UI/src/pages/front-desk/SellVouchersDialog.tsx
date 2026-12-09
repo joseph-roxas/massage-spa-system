@@ -106,7 +106,7 @@ export function SellVouchersDialog({ onClose }: { onClose: () => void }) {
               {slots.map((serial, i) => (
                 <label key={i} className="block text-xs text-stone-500">
                   {i < count ? `Card ${i + 1}` : `Card ${i + 1} (free)`}
-                  <Select required value={serial} onChange={(e) => pick(i, e.target.value)} className="mt-1 w-full rounded-md border border-stone-300 px-2 py-1.5 font-mono text-sm">
+                  <Select required value={serial} onChange={(e) => pick(i, e.target.value)} className="mt-1 w-full font-mono">
                     <option value="">Choose…</option>
                     {cards
                       .filter((c) => c === serial || !slots.includes(c))

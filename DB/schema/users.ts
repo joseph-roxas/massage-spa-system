@@ -7,12 +7,17 @@ export type UserRole = (typeof USER_ROLES)[number];
 export const USER_STATUSES = ['pending', 'active', 'rejected', 'disabled'] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
 
+/** Letters, digits, dot, dash or underscore; 3 to 40 of them. Stored lower-cased. */
+export const USERNAME_PATTERN = /^[\p{L}\p{N}._-]{3,40}$/u;
+
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   firstName: text('first_name').notNull(),
   lastName: text('last_name').notNull(),
   /** Stored lower-cased. */
   email: text('email').notNull().unique(),
+  /** What the user logs in with; stored lower-cased. Accounts from before usernames got first-last. */
+  username: text('username').unique(),
   passwordHash: text('password_hash').notNull(),
   /** Null until a User Request is approved. */
   role: text('role', { enum: USER_ROLES }),

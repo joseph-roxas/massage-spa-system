@@ -9,14 +9,14 @@ export function LoginPage() {
   const login = useLogin();
   const device = useDevice();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
 
   if (user) return <Navigate to="/" replace />;
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    login.mutate({ email, password }, { onSuccess: () => navigate('/', { replace: true }) });
+    login.mutate({ username, password }, { onSuccess: () => navigate('/', { replace: true }) });
   }
 
   return (
@@ -31,8 +31,8 @@ export function LoginPage() {
       )}
       <form onSubmit={submit} className="space-y-4">
         {login.error && <Alert>{login.error.message}</Alert>}
-        <Field label="Email">
-          <Input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Field label="Username">
+          <Input autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={username} onChange={(e) => setUsername(e.target.value)} />
         </Field>
         <Field label="Password">
           <Input

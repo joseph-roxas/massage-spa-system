@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CONTROL_LOOK } from './ui';
 
 /*
  * Times are always entered in 12-hour form, the same on every device: a
@@ -11,7 +12,7 @@ type Parts = { h: string; m: string; p: Period };
 
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
-const PART = 'h-10 min-w-0 flex-1 rounded-md border border-stone-300 bg-white px-2 text-sm text-stone-900 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20';
+const PART = `h-10 min-w-0 flex-1 px-2 ${CONTROL_LOOK}`;
 
 function partsOf(value: string): Parts | null {
   if (!/^\d{2}:\d{2}$/.test(value)) return null;
@@ -104,7 +105,7 @@ export function DateTimeInput({ value, onChange, required, min, max }: { value: 
       <input
         type="date"
         aria-label="Date"
-        className="h-10 min-w-36 flex-1 rounded-md border border-stone-300 bg-white px-3 text-sm text-stone-900 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20"
+        className={`h-10 min-w-36 flex-1 px-3 ${CONTROL_LOOK}`}
         required={required}
         min={min?.slice(0, 10)}
         max={max?.slice(0, 10) ?? '9999-12-31'}

@@ -36,7 +36,7 @@ function PesoInput({ value, onChange, label }: { value: number; onChange: (centa
     <Input
       aria-label={label}
       inputMode="decimal"
-      className="w-28 rounded-md border border-stone-300 px-2 py-1 text-right text-sm tabular-nums"
+      className="w-28 text-right tabular-nums"
       value={text}
       onChange={(e) => {
         setText(e.target.value);

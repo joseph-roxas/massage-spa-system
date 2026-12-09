@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Alert, Card } from '../components/ui';
+import { Alert, Card, CONTROL_LOOK } from '../components/ui';
 import { useDashboard, type Dashboard } from '../lib/dashboard';
 import { longDate, percent, peso, todayManila } from '../lib/format';
 import { Columns, monthName, Ranking, SalesExpensesChart } from './dashboard/Charts';
@@ -18,7 +18,7 @@ function MonthPicker({ month, thisMonth, onChange }: { month: string; thisMonth:
   const years = Array.from({ length: lastYear - FIRST_YEAR + 1 }, (_, i) => String(lastYear - i));
   // A month past this one in the chosen year falls back to this month.
   const pick = (y: string, m: string) => onChange(`${y}-${m}` > thisMonth ? thisMonth : `${y}-${m}`);
-  const select = 'rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm';
+  const select = `px-2 py-1.5 ${CONTROL_LOOK}`;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <select aria-label="Month" className={select} value={mm} onChange={(e) => pick(year, e.target.value)}>

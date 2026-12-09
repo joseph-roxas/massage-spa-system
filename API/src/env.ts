@@ -19,6 +19,7 @@ export type SessionUser = {
   firstName: string;
   lastName: string;
   email: string;
+  username: string | null;
   role: UserRole;
   mustChangePassword: boolean;
   /** Under the Reliever Login: the Reliever clocked in on relief now. */

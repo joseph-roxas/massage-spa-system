@@ -33,16 +33,43 @@ export function Field({ label, hint, invalid, children }: { label: string; hint?
   );
 }
 
-const CONTROL =
-  'h-10 w-full rounded-md border border-stone-300 bg-white px-3 text-sm text-stone-900 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20';
+/** Every box to type in or pick from: a clear border so it stands out from the page. */
+export const CONTROL_LOOK =
+  'rounded-md border border-stone-400 bg-white text-sm text-stone-900 shadow-sm outline-none placeholder:text-stone-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20';
+const has = (extra: string, prefix: string) => extra.split(/\s+/).some((c) => c.startsWith(prefix));
 
-export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
+/** The box's look, then the caller's classes; a width, height or padding from the caller replaces the default. */
+const control = (extra = '') => [CONTROL_LOOK, has(extra, 'w-') ? '' : 'w-full', has(extra, 'h-') ? '' : 'h-10', has(extra, 'px-') ? '' : 'px-3', extra].filter(Boolean).join(' ');
+const widthOr = (extra: string) => (has(extra, 'w-') ? extra : `w-full ${extra}`);
+
+export function Input({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) {
   // Without a maximum, a date box takes a year of six digits.
-  return <input className={CONTROL} {...(props.type === 'date' ? { max: '9999-12-31' } : {})} {...props} />;
+  return <input className={control(className)} {...(props.type === 'date' ? { max: '9999-12-31' } : {})} {...props} />;
 }
 
-export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={CONTROL} {...props} />;
+export function Select({ className = '', ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select className={control(className)} {...props} />;
+}
+
+/** A search box: a magnifying glass on the right says what it is for. */
+export function SearchInput({ className = '', ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  return (
+    <span className={`relative block ${widthOr(className)}`}>
+      <input type="search" enterKeyHint="search" className={`${control('w-full')} pr-9 [&::-webkit-search-cancel-button]:hidden`} {...props} />
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-stone-500"
+      >
+        <circle cx="8.5" cy="8.5" r="5.5" />
+        <path d="m13 13 4 4" />
+      </svg>
+    </span>
+  );
 }
 
 export function Alert({ tone = 'error', children }: { tone?: 'error' | 'success' | 'info'; children: ReactNode }) {

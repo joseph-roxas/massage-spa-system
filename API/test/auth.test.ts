@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { client, loggedIn, notices, uniqueEmail } from './helpers';
+import { client, loggedIn, notices, seedUser, uniqueEmail } from './helpers';
 
 async function json<T = Record<string, unknown>>(res: Response): Promise<T> {
   return (await res.json()) as T;
@@ -14,6 +14,7 @@ describe('User Request → approval → login', () => {
     const signup = await visitor.post('/auth/signup', {
       firstName: 'Ana',
       lastName: 'Cruz',
+      username: 'Ana-Cruz-' + email.slice(3, 8),
       email: email.toUpperCase(),
       password: 'front-desk-123',
     });
@@ -34,8 +35,13 @@ describe('User Request → approval → login', () => {
 
     expect((await admin.post(`/users/${request!.id}/approve`, { role: 'receptionist' })).status).toBe(200);
 
-    const login = await visitor.post('/auth/login', { email, password: 'front-desk-123' });
+    // The username is kept lower-cased and logs in; the email still works too.
+    const username = 'ana-cruz-' + email.slice(3, 8);
+    expect((await visitor.post('/auth/login', { username: username.toUpperCase(), password: 'wrong-password' })).status).toBe(401);
+    const login = await visitor.post('/auth/login', { username: username.toUpperCase(), password: 'front-desk-123' });
     expect(login.status).toBe(200);
+    expect(await json(login)).toMatchObject({ user: { username } });
+    expect((await client().post('/auth/login', { email, password: 'front-desk-123' })).status).toBe(200);
     const me = await json<{ user: { role: string } }>(await visitor.get('/auth/me'));
     expect(me.user.role).toBe('receptionist');
 
@@ -49,26 +55,30 @@ describe('User Request → approval → login', () => {
 
   it('refuses a duplicate email', async () => {
     const email = uniqueEmail();
-    const body = { firstName: 'A', lastName: 'B', email, password: 'longenough' };
+    const body = { firstName: 'A', lastName: 'B', username: email.split('@')[0], email, password: 'longenough' };
     expect((await client().post('/auth/signup', body)).status).toBe(201);
-    expect((await client().post('/auth/signup', body)).status).toBe(409);
+    expect((await client().post('/auth/signup', { ...body, username: `${body.username}x` })).status).toBe(409);
+    const taken = await client().post('/auth/signup', { ...body, email: uniqueEmail() });
+    expect(taken.status).toBe(409);
+    expect(await json(taken)).toMatchObject({ error: 'username_taken' });
   });
 
   it('rejects short passwords and bad emails', async () => {
     const res = await client().post('/auth/signup', {
       firstName: 'A',
       lastName: 'B',
+      username: 'has space',
       email: 'not-an-email',
       password: 'short',
     });
     expect(res.status).toBe(400);
-    expect(await json(res)).toMatchObject({ error: 'invalid_input', message: 'Please check: Email, Password.' });
+    expect(await json(res)).toMatchObject({ error: 'invalid_input', message: 'Please check: Username, Email, Password.' });
   });
 
   it('blocks a rejected request from logging in', async () => {
     const email = uniqueEmail();
     const visitor = client();
-    await visitor.post('/auth/signup', { firstName: 'R', lastName: 'J', email, password: 'longenough' });
+    await visitor.post('/auth/signup', { firstName: 'R', lastName: 'J', username: email.split('@')[0], email, password: 'longenough' });
     const admin = await loggedIn('super_admin');
     const { users } = await json<{ users: { id: string; email: string }[] }>(
       await admin.get('/users?status=pending'),
@@ -146,6 +156,34 @@ describe('permissions', () => {
   it('stops the Super Admin from disabling themself', async () => {
     const admin = await loggedIn('super_admin');
     expect((await admin.post(`/users/${admin.id}/disable`)).status).toBe(409);
+  });
+
+  it('changes a role or a username, logging the person out for a new role', async () => {
+    const admin = await loggedIn('super_admin');
+    const relief = await seedUser({ role: 'reliever' });
+    const desk = await loggedIn('receptionist');
+    expect((await desk.post(`/users/${relief.id}/role`, { role: 'receptionist' })).status).toBe(403);
+    expect((await admin.post(`/users/${admin.id}/role`, { role: 'receptionist' })).status).toBe(409);
+
+    // No Relief Shift open, so the Reliever cannot log in; as a Receptionist they can.
+    expect((await client().post('/auth/login', { username: relief.username, password: relief.password })).status).toBe(403);
+    expect((await admin.post(`/users/${relief.id}/role`, { role: 'receptionist' })).status).toBe(200);
+    const them = client();
+    expect((await them.post('/auth/login', { username: relief.username, password: relief.password })).status).toBe(200);
+    expect(await json(await them.get('/auth/me'))).toMatchObject({ user: { role: 'receptionist' } });
+
+    // Back to Reliever: their session ends at once.
+    expect((await admin.post(`/users/${relief.id}/role`, { role: 'reliever' })).status).toBe(200);
+    expect((await them.get('/auth/me')).status).toBe(401);
+    const audit = await env.DB.prepare(`SELECT action FROM audit_log WHERE entity_id = ? ORDER BY id`).bind(relief.id).all<{ action: string }>();
+    expect(audit.results.map((r) => r.action)).toEqual(['user.role_change', 'user.role_change']);
+
+    expect((await admin.post(`/users/${relief.id}/username`, { username: 'Front.Desk-2' })).status).toBe(200);
+    const users = await json<{ users: { id: string; username: string }[] }>(await admin.get('/users'));
+    expect(users.users.find((u) => u.id === relief.id)!.username).toBe('front.desk-2');
+    const other = await seedUser({ role: 'receptionist' });
+    expect((await admin.post(`/users/${other.id}/username`, { username: 'front.desk-2' })).status).toBe(409);
+    expect((await admin.post(`/users/${other.id}/username`, { username: 'no spaces allowed' })).status).toBe(400);
   });
 
   it('disabling a user ends their sessions', async () => {

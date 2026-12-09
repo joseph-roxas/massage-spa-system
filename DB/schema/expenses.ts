@@ -36,6 +36,8 @@ export const royaltyStatements = sqliteTable('royalty_statements', {
   serviceSales: integer('service_sales').notNull(),
   /** Centavos: Vouchers sold in the month. */
   voucherSales: integer('voucher_sales').notNull(),
+  /** Centavos: the Owner's Set-aside on the month's Services, left out of Gross Sales. */
+  setAside: integer('set_aside').notNull().default(0),
   grossSales: integer('gross_sales').notNull(),
   bp: integer('bp').notNull(),
   amount: integer('amount').notNull(),

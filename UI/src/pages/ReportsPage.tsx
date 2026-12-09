@@ -33,7 +33,7 @@ function cell(c: Column, v: Row[string] | undefined) {
 const tightTh = th.replace('px-3', 'px-2');
 const tightTd = td.replace('px-3', 'px-2');
 
-function ReportTable({ report }: { report: Report }) {
+export function ReportTable({ report }: { report: Report }) {
   const num = (c: Column) => c.type === 'int' || c.type === 'money';
   if (!report.rows.length) return <p className="text-sm text-stone-500">Nothing in this range.</p>;
   // A dozen money columns only fit a laptop in smaller type.

@@ -122,7 +122,7 @@ export const cashAdvances = sqliteTable(
   (t) => [index('cash_advances_staff_idx').on(t.staffId, t.againstWeekStart)],
 );
 
-export const CA_ENTRIES = ['opening', 'advance', 'repayment'] as const;
+export const CA_ENTRIES = ['opening', 'advance', 'repayment', 'write_off'] as const;
 
 /** What each person owes in Cash Advances: balance = opening + advances − repayments. */
 export const caLedger = sqliteTable(
@@ -137,6 +137,8 @@ export const caLedger = sqliteTable(
     amount: integer('amount').notNull(),
     cashAdvanceId: text('cash_advance_id').references(() => cashAdvances.id),
     payrollId: text('payroll_id').references(() => payrolls.id),
+    /** Why a balance was written off. */
+    note: text('note'),
     createdAt: text('created_at').notNull(),
     createdBy: text('created_by').references(() => users.id),
   },

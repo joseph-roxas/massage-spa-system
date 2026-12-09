@@ -113,7 +113,7 @@ async function reliefWeek(db: Db, person: Staff, week: PayWeek) {
 /** Σ of the ledger: opening + advances − repayments. */
 async function caBalances(db: Db, staffIds?: string[]) {
   const rows = await db
-    .select({ staffId: caLedger.staffId, balance: sql<number>`sum(case when ${caLedger.entry} = 'repayment' then -${caLedger.amount} else ${caLedger.amount} end)` })
+    .select({ staffId: caLedger.staffId, balance: sql<number>`sum(case when ${caLedger.entry} in ('repayment', 'write_off') then -${caLedger.amount} else ${caLedger.amount} end)` })
     .from(caLedger)
     .where(staffIds ? inArray(caLedger.staffId, staffIds) : undefined)
     .groupBy(caLedger.staffId);
@@ -472,13 +472,15 @@ export const payrollRoutes = new Hono<AuthedEnv>()
       amount: l.amount,
       date: advances.find((a) => a.id === l.cashAdvanceId)?.businessDay ?? l.createdAt.slice(0, 10),
       weekStart: l.payrollId ? (weekOf.get(l.payrollId) ?? null) : null,
+      note: l.note,
     }));
-    const owed = entries.filter((e) => e.entry !== 'repayment').reduce((s, e) => s + e.amount, 0);
+    const owed = entries.filter((e) => e.entry === 'opening' || e.entry === 'advance').reduce((s, e) => s + e.amount, 0);
+    const writtenOff = entries.filter((e) => e.entry === 'write_off').reduce((s, e) => s + e.amount, 0);
     return c.json({
       staff: { displayName: person.displayName, kind: person.kind, dailyRate: person.dailyRate, caRepayment: person.caRepayment },
       payslips: released,
       pastPayslips: past,
-      ca: { entries, totalTaken: owed, totalRepaid: owed - balance, balance },
+      ca: { entries, totalTaken: owed, totalRepaid: owed - writtenOff - balance, writtenOff, balance },
     });
   })
 
@@ -863,6 +865,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
         displayName: p.displayName,
         kind: kindOf(p),
         balance,
+        active: p.active,
         ...(kindOf(p) === 'therapist' ? { cap: await therapistCap(db, p), unreleased: await unreleasedPayroll(db, p.id) } : { caRepayment: p.caRepayment, suggestedOpening: recorded.find((r) => r.staffId === p.id)?.caBalance ?? null }),
       });
     }
@@ -971,6 +974,64 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     if (payroll) await refreshDraft(db, payroll);
     return c.json({ ok: true });
   })
+
+  /**
+   * A Cash Advance whose money did not come out of the shop's cash now (say, cash already missing at a
+   * Day Close, charged to the person): its Cash-out goes, so Sales Cash is not taken twice. The advance
+   * and the balance stay. A closed day's expected cash and variance move with it.
+   */
+  .post(
+    '/cash-advances/:id/not-from-shop',
+    requireCapability('day.reopen'),
+    zValidator('json', z.object({ reason: z.string().trim().min(3, 'Give a short reason.').max(300) }), invalidInput),
+    async (c) => {
+      const db = c.var.db;
+      const row = await db.select().from(cashAdvances).where(eq(cashAdvances.id, c.req.param('id'))).get();
+      if (!row) return fail(c, 404, 'not_found', 'Cash Advance not found.');
+      if (!row.cashOutId) return fail(c, 409, 'not_from_shop', 'This Cash Advance is already recorded as not from the shop’s cash.');
+      const out = await db.select().from(cashOuts).where(eq(cashOuts.id, row.cashOutId)).get();
+      const day = out ? await db.select().from(businessDays).where(eq(businessDays.date, out.businessDay)).get() : undefined;
+      const closed = day?.closedAt && day.expectedCash !== null && day.countedCash !== null ? day : null;
+      const amount = out?.amount ?? 0;
+      const dayAfter = closed ? { expectedCash: closed.expectedCash! + amount, variance: closed.countedCash! - (closed.expectedCash! + amount) } : null;
+      await db.batch([
+        db.update(cashAdvances).set({ cashOutId: null }).where(eq(cashAdvances.id, row.id)),
+        ...(out ? [db.delete(cashOuts).where(eq(cashOuts.id, out.id))] : []),
+        ...(closed && dayAfter ? [db.update(businessDays).set(dayAfter).where(eq(businessDays.date, closed.date))] : []),
+        auditInsert(db, {
+          actorUserId: c.var.user.id,
+          action: 'cash_advance.not_from_shop',
+          entity: 'cash_advance',
+          entityId: row.id,
+          before: { advance: row, cashOut: out, day: closed ? { expectedCash: closed.expectedCash, variance: closed.variance } : null },
+          after: { cashOutId: null, day: dayAfter },
+          reason: c.req.valid('json').reason,
+        }),
+      ]);
+      return c.json({ ok: true });
+    },
+  )
+
+  /** The Super Admin forgives part or all of what someone owes, with the reason. Works for staff who have left. */
+  .post(
+    '/cash-advances/write-off',
+    zValidator('json', z.object({ staffId: z.string().min(1), amount: z.number().int().min(1), reason: z.string().trim().min(3, 'Give a short reason.').max(300) }), invalidInput),
+    async (c) => {
+      if (!can(c.var.user.role, 'cash_advance.override')) return fail(c, 403, 'forbidden', 'Only the Super Admin writes off a balance.');
+      const db = c.var.db;
+      const { staffId, amount, reason } = c.req.valid('json');
+      const person = await db.select().from(staff).where(eq(staff.id, staffId)).get();
+      if (!person) return fail(c, 404, 'not_found', 'Staff not found.');
+      const balance = await caBalance(db, staffId);
+      if (amount > balance) return fail(c, 409, 'more_than_owed', `${person.displayName} owes ₱${(balance / 100).toLocaleString('en-PH', { minimumFractionDigits: 2 })}.`);
+      const id = crypto.randomUUID();
+      await db.batch([
+        db.insert(caLedger).values({ id, staffId, entry: 'write_off', amount, note: reason, createdAt: nowIso(), createdBy: c.var.user.id }),
+        auditInsert(db, { actorUserId: c.var.user.id, action: 'cash_advance.write_off', entity: 'staff', entityId: staffId, before: balance, after: balance - amount, reason }),
+      ]);
+      return c.json({ ok: true, balance: balance - amount }, 201);
+    },
+  )
 
   /** Go-live: what someone already owed before the system. Replaces any earlier opening balance. */
   .put('/cash-advances/opening', zValidator('json', z.object({ staffId: z.string().min(1), amount: centavos }), invalidInput), async (c) => {

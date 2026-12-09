@@ -488,3 +488,60 @@ describe('Clock-in Screen', () => {
     expect(res).not.toHaveProperty('earnings');
   });
 });
+
+describe('Cash Advance corrections', () => {
+  const shop = async (c: Client) => (await json<{ salesCash: number }>(await c.get('/cash/summary'))).salesCash;
+  const owes = async (c: Client, staffId: string) => (await json<{ balance: number }>(await c.get(`/cash-advances?staffId=${staffId}`))).balance;
+
+  it('records a Cash Advance as not from the shop’s cash, giving Sales Cash back and keeping what is owed', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const r = await newStaff(admin, { kind: 'receptionist', dailyRate: 69200 });
+    const before = await shop(desk);
+    const { id } = await json<{ id: string }>(await admin.post('/cash-advances', { staffId: r, amount: 300000, note: 'Cash missing at Day Close' }));
+    expect(await shop(desk)).toBe(before - 300000);
+
+    expect((await desk.post(`/cash-advances/${id}/not-from-shop`, { reason: 'Already counted short' })).status).toBe(403);
+    expect((await admin.post(`/cash-advances/${id}/not-from-shop`, { reason: '' })).status).toBe(400);
+    expect((await admin.post(`/cash-advances/${id}/not-from-shop`, { reason: 'Already counted short' })).status).toBe(200);
+    expect(await shop(desk)).toBe(before);
+    expect(await owes(admin, r)).toBe(300000);
+    expect((await env.DB.prepare(`SELECT count(*) AS n FROM cash_outs`).first<{ n: number }>())!.n).toBe(0);
+    expect(await json(await admin.post(`/cash-advances/${id}/not-from-shop`, { reason: 'Again' }))).toMatchObject({ error: 'not_from_shop' });
+  });
+
+  it('moves a closed day’s expected cash and variance with it', async () => {
+    const admin = await loggedIn('super_admin');
+    const r = await newStaff(admin, { kind: 'receptionist', dailyRate: 69200 });
+    const { id } = await json<{ id: string }>(await admin.post('/cash-advances', { staffId: r, amount: 300000 }));
+    const { day } = (await env.DB.prepare(`SELECT business_day AS day FROM cash_outs`).first<{ day: string }>())!;
+    // Closed counting ₱3,000 short of the ₱10,000 expected after the advance.
+    await env.DB.prepare(`UPDATE business_days SET closed_at = '2026-01-01T12:00:00Z', expected_cash = 1000000, counted_cash = 700000, variance = -300000 WHERE date = ?`).bind(day).run();
+    expect((await admin.post(`/cash-advances/${id}/not-from-shop`, { reason: 'Already counted short' })).status).toBe(200);
+    const d = (await env.DB.prepare(`SELECT expected_cash AS e, variance AS v FROM business_days WHERE date = ?`).bind(day).first<{ e: number; v: number }>())!;
+    expect(d).toEqual({ e: 1300000, v: -600000 });
+  });
+
+  it('lets the Super Admin write off what someone owes, with the reason, even after they leave', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const r = await newStaff(admin, { kind: 'receptionist', dailyRate: 69200 });
+    expect((await admin.send('PUT', '/cash-advances/opening', { staffId: r, amount: 500000 })).status).toBe(200);
+    await env.DB.prepare(`UPDATE staff SET active = 0 WHERE id = ?`).bind(r).run();
+
+    expect((await desk.post('/cash-advances/write-off', { staffId: r, amount: 100000, reason: 'Left the job' })).status).toBe(403);
+    expect((await admin.post('/cash-advances/write-off', { staffId: r, amount: 100000, reason: '' })).status).toBe(400);
+    expect(await json(await admin.post('/cash-advances/write-off', { staffId: r, amount: 500001, reason: 'Left the job' }))).toMatchObject({ error: 'more_than_owed' });
+    expect((await admin.post('/cash-advances/write-off', { staffId: r, amount: 200000, reason: 'Left the job' })).status).toBe(201);
+    expect(await owes(admin, r)).toBe(300000);
+
+    const { ledger } = await json<{ ledger: { entry: string; amount: number; note: string | null }[] }>(await admin.get(`/cash-advances?staffId=${r}`));
+    expect(ledger).toContainEqual(expect.objectContaining({ entry: 'write_off', amount: 200000, note: 'Left the job' }));
+    // Still listed while owing, marked as gone.
+    const { balances } = await json<{ balances: { staffId: string; balance: number; active: boolean }[] }>(await admin.get('/cash-advances/balances'));
+    expect(balances.find((b) => b.staffId === r)).toMatchObject({ balance: 300000, active: false });
+
+    expect((await admin.post('/cash-advances/write-off', { staffId: r, amount: 300000, reason: 'Left the job' })).status).toBe(201);
+    expect(await owes(admin, r)).toBe(0);
+  });
+});

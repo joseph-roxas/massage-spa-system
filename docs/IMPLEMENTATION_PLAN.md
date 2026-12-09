@@ -1136,7 +1136,7 @@ Asked 2026-12-08; agreed with the owner:
 
 ## 32. Production refused every read: D1 free-tier daily row limit (`cr-16`)
 
-**Status (2026-12-09): start here.** `cr-15` (§31) is merged and deployed. `cr-16` adds migration `0038_hot_query_indexes`, so the next is 0039. Not merged.
+**Status (2026-12-09): start here.** `cr-15` (§31) is merged and deployed. `cr-16` adds migration `0038_hot_query_indexes`, so the next is 0039, and the Daily sales Short column. Not merged.
 
 **Pick up here:** before merging, either the daily limit has reset (00:00 UTC, 08:00 Manila) or the account is on Workers Paid, since the migration itself has to read the tables. After deploy, health should report `0038_hot_query_indexes`; a day later `wrangler d1 insights massage-spa-db --timePeriod 1d --sort-by reads` should show no Front Desk query near the top.
 
@@ -1158,5 +1158,7 @@ About 5.2 million rows on the last day, and rising as bookings and time records 
 **Fix (migration 0038):** indexes `bookings(status, scheduled_at)`, `bookings(entered_late, late_checked_at)`, `dtr(clock_out, business_day)` and `dtr(reviewed_at)`. `EXPLAIN QUERY PLAN` on a scratch copy shows each query above now searches an index instead of scanning. No code change.
 
 **Worth considering:** Workers Paid ($5 a month) raises the limit to 25 billion rows a month, so a busy day can't lock the shop out again. The owner decides; it is changed in the Cloudflare dashboard.
+
+**Daily sales: a Short column** (asked 2026-12-09, same branch). After Handed over, **Short** shows how much less was handed over than the cash from sales in the shop at that moment: the same check that turns Handed over red, summed over the day's handovers. It is red too, with the same explanation and reason when pointed at; blank when the full amount was handed over; — before go-live. What was kept back stays in Cash to hand over. It is in the Excel and CSV downloads with its definition. Checked on a scratch copy: a ₱500 handover against ₱1,000 shows Short ₱500.00 in red, Cash to hand over ₱500.00.
 
 **Test fixed alongside:** `bookings.test.ts` "closes as a No-show 15 minutes after its time" failed when run between about 02:00 and 06:00 Manila (on `main` too): a reservation takes the Business Day of its time, and its four-hours-later one fell on tomorrow's, off today's board. The test now puts its three reservations on today's Business Day. 247 API tests pass at any hour.

@@ -16,7 +16,7 @@ import {
   type Month,
   parseLaundryBreakdown,
 } from '@spa/domain';
-import { cashOuts, expenseCategories, expenses, items, recurringExpenses, royaltyStatements, sales, staff, stockIns, vendors, voucherSales } from '@spa/db';
+import { cashOuts, dailySummaries, expenseCategories, expenses, items, recurringExpenses, royaltyStatements, sales, staff, stockIns, vendors } from '@spa/db';
 import { contributionRates, contributionsOf } from '../lib/contributions';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
@@ -84,22 +84,60 @@ export async function draftRecurring(db: Db, m: Month, actor: string | null) {
 
 export async function royaltyFigures(db: Db, m: Month) {
   const { start, end } = monthRange(m);
-  const [svc, vouchers] = await Promise.all([
+  const [svc] = await Promise.all([
     db
-      .select({ total: sql<number>`coalesce(sum(${sales.serviceAmount}), 0)` })
+      .select({
+        total: sql<number>`coalesce(sum(${sales.serviceAmount}), 0)`,
+        // The Owner's Set-aside is not the franchise's: never more than the sale paid.
+        setAside: sql<number>`coalesce(sum(max(0, min(${sales.setAside}, ${sales.serviceAmount}))), 0)`,
+      })
       .from(sales)
       .where(and(eq(sales.status, 'paid'), gte(sales.businessDay, start), lte(sales.businessDay, end)))
-      .get(),
-    db
-      .select({ total: sql<number>`coalesce(sum(${voucherSales.total}), 0)` })
-      .from(voucherSales)
-      .where(and(eq(voucherSales.status, 'paid'), gte(voucherSales.businessDay, start), lte(voucherSales.businessDay, end)))
       .get(),
   ]);
   const past = await summaryTotals(db, start, end);
   const serviceSales = Number(svc?.total ?? 0) + past.services;
-  const voucher = Number(vouchers?.total ?? 0) + past.voucher;
-  return { start, end, serviceSales, voucherSales: voucher, grossSales: royaltyGross([serviceSales], [voucher]) };
+  const setAside = Number(svc?.setAside ?? 0);
+  // Vouchers sold are not part of Royalty Gross Sales; the column stays for statements from before.
+  return { start, end, serviceSales, voucherSales: 0, setAside, grossSales: royaltyGross([serviceSales], [setAside]) };
+}
+
+/**
+ * The month's Royalty Gross Sales day by day, for the franchisor to check: Services paid after
+ * Discounts, less the Owner's Set-aside. Days before Go-live come from the Daily Summaries.
+ */
+export async function royaltyDays(db: Db, m: Month) {
+  const { start, end } = monthRange(m);
+  const last = businessDayOf(new Date()) < end ? businessDayOf(new Date()) : end;
+  const [live, past] = await Promise.all([
+    db
+      .select({
+        day: sales.businessDay,
+        services: sql<number>`coalesce(sum(${sales.serviceAmount}), 0)`,
+        setAside: sql<number>`coalesce(sum(max(0, min(${sales.setAside}, ${sales.serviceAmount}))), 0)`,
+      })
+      .from(sales)
+      .where(and(eq(sales.status, 'paid'), gte(sales.businessDay, start), lte(sales.businessDay, end)))
+      .groupBy(sales.businessDay),
+    db
+      .select({ day: dailySummaries.date, services: sql<number>`${dailySummaries.cash} + ${dailySummaries.gcash} - ${dailySummaries.foc}` })
+      .from(dailySummaries)
+      .where(and(gte(dailySummaries.date, start), lte(dailySummaries.date, end))),
+  ]);
+  const rows: { date: string; services: number; setAside: number; gross: number }[] = [];
+  for (let d = start; d <= last; d = shiftDate(d, 1)) {
+    const a = live.find((x) => x.day === d);
+    const services = Number(a?.services ?? 0) + Number(past.find((x) => x.day === d)?.services ?? 0);
+    const setAside = Number(a?.setAside ?? 0);
+    rows.push({ date: d, services, setAside, gross: royaltyGross([services], [setAside]) });
+  }
+  return rows;
+}
+
+const shiftDate = (day: string, n: number) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
 }
 
 /** The last rate used, or 3%. */
@@ -123,6 +161,7 @@ export async function draftRoyalty(db: Db, m: Month, actor: string | null, bp?: 
     monthEnd: f.end,
     serviceSales: f.serviceSales,
     voucherSales: f.voucherSales,
+    setAside: f.setAside,
     grossSales: f.grossSales,
     bp: rate,
     amount: royaltyAmount(f.grossSales, rate),
@@ -395,6 +434,14 @@ export const expenseRoutes = new Hono<AuthedEnv>()
     const statement = await draftRoyalty(c.var.db, m, c.var.user.id, c.req.valid('json').bp);
     if (!statement) return fail(c, 409, 'confirmed', 'This statement is confirmed or came from your records, so it can’t be recomputed.');
     return c.json({ statement });
+  })
+
+  /** The month's Royalty Gross Sales per day, to send to the franchisor with the Royalty. */
+  .get('/royalty/:month/days', zValidator('param', z.object({ month })), async (c) => {
+    const m = c.req.valid('param').month;
+    const db = c.var.db;
+    const [days, statement] = await Promise.all([royaltyDays(db, m), db.select().from(royaltyStatements).where(eq(royaltyStatements.month, m)).get()]);
+    return c.json({ month: m, days, statement: statement ?? null });
   })
 
   /** Paid to the franchisor: the statement and its Expense are final. */

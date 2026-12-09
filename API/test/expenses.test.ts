@@ -16,7 +16,7 @@ const today = () => businessDayOf(new Date());
 const thisMonth = () => monthOf(today());
 const lastMonth = () => previousMonth(thisMonth());
 
-async function pastSale(day: string, serviceAmount: number, status = 'paid') {
+async function pastSale(day: string, serviceAmount: number, status = 'paid', setAside = 0) {
   const now = new Date().toISOString();
   const booking = crypto.randomUUID();
   const staffId = crypto.randomUUID();
@@ -24,9 +24,9 @@ async function pastSale(day: string, serviceAmount: number, status = 'paid') {
     env.DB.prepare(`INSERT INTO staff (id, first_name, last_name, display_name, kind, therapist_class, created_at) VALUES (?, 'R', 'T', 'RT', 'therapist', 'regular', ?)`).bind(staffId, now),
     env.DB.prepare(`INSERT INTO bookings (id, business_day, kind, status, service_id, duration_min, created_at) VALUES (?, ?, 'walk_in', 'done', 'swedish-60', 60, ?)`).bind(booking, day, now),
     env.DB.prepare(
-      `INSERT INTO sales (id, booking_id, business_day, status, service_id, therapist_id, regular_price, discount_type, service_amount, amount_due, commission_bp, commission_amount, created_at)
-       VALUES (?, ?, ?, ?, 'swedish-60', ?, 50000, 'none', ?, ?, 3000, 15000, ?)`,
-    ).bind(crypto.randomUUID(), booking, day, status, staffId, serviceAmount, serviceAmount, now),
+      `INSERT INTO sales (id, booking_id, business_day, status, service_id, therapist_id, regular_price, discount_type, service_amount, amount_due, commission_bp, commission_amount, set_aside, created_at)
+       VALUES (?, ?, ?, ?, 'swedish-60', ?, 50000, 'none', ?, ?, 3000, 15000, ?, ?)`,
+    ).bind(crypto.randomUUID(), booking, day, status, staffId, serviceAmount, serviceAmount, setAside, now),
   ]);
 }
 
@@ -55,7 +55,7 @@ beforeEach(async () => {
 });
 
 describe('royalty', () => {
-  it('is 3% of Service payments after Discounts plus Vouchers sold, drafted then confirmed', async () => {
+  it('is 3% of Service payments after Discounts less the Owner’s Set-aside, not Vouchers sold, drafted then confirmed', async () => {
     const admin = await loggedIn('super_admin');
     const desk = await loggedIn('receptionist');
     const m = lastMonth();
@@ -66,19 +66,30 @@ describe('royalty', () => {
     await pastSale(end, 50000, 'voided');
     await pastVoucherSale(start, 250000);
     await pastSale(`${thisMonth()}-01`, 99900); // next month: not counted
+    // Aromatherapy with the ₱50 Owner's Set-aside: ₱650 paid, and one free (FOC), which takes nothing off.
+    await pastSale(start, 65000, 'paid', 5000);
+    await pastSale(start, 0, 'paid', 5000);
 
     expect((await desk.post(`/royalty/${m}/compute`)).status).toBe(403);
     expect((await admin.post(`/royalty/${thisMonth()}/compute`)).status).toBe(409);
-    const { statement } = await json<{ statement: { grossSales: number; serviceSales: number; voucherSales: number; amount: number } }>(await admin.post(`/royalty/${m}/compute`));
-    expect(statement).toMatchObject({ serviceSales: 90000, voucherSales: 250000, grossSales: 340000, amount: 10200 });
+    const { statement } = await json<{ statement: { grossSales: number; serviceSales: number; voucherSales: number; setAside: number; amount: number } }>(await admin.post(`/royalty/${m}/compute`));
+    expect(statement).toMatchObject({ serviceSales: 155000, setAside: 5000, voucherSales: 0, grossSales: 150000, amount: 4500 });
+
+    // Day by day, for the franchisor: every day of the month, adding up to the statement.
+    const days = await json<{ days: { date: string; services: number; setAside: number; gross: number }[] }>(await admin.get(`/royalty/${m}/days`));
+    expect(days.days[0]).toEqual({ date: start, services: 115000, setAside: 5000, gross: 110000 });
+    expect(days.days.at(-1)).toEqual({ date: end, services: 40000, setAside: 0, gross: 40000 });
+    expect(days.days).toHaveLength(Number(end.slice(8)));
+    expect(days.days.reduce((t, d) => t + d.gross, 0)).toBe(150000);
+    expect((await desk.get(`/royalty/${m}/days`)).status).toBe(403);
 
     const month = async () => json<Month>(await admin.get(`/expenses?month=${m}`));
-    expect((await month()).expenses).toEqual([expect.objectContaining({ categoryId: 'royalty', amount: 10200, status: 'pending', royaltyMonth: m })]);
+    expect((await month()).expenses).toEqual([expect.objectContaining({ categoryId: 'royalty', amount: 4500, status: 'pending', royaltyMonth: m })]);
 
     // A late correction is picked up by recomputing, at a new rate too.
     await pastSale(end, 10000);
     await admin.post(`/royalty/${m}/compute`, { bp: 400 });
-    expect((await month()).expenses[0]!.amount).toBe(14000);
+    expect((await month()).expenses[0]!.amount).toBe(6400);
 
     const royaltyExpense = (await month()).expenses[0]!;
     expect((await admin.send('PATCH', `/expenses/${royaltyExpense.id}`, { amount: 1 })).status).toBe(409);

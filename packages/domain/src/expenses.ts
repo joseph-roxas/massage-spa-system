@@ -33,13 +33,19 @@ export function recurringDate(month: Month, dayOfMonth: number): IsoDate {
 }
 
 /**
- * Royalty Gross Sales: what Guests paid for Services after Discounts (no
- * Add-ons, so Voucher Redemptions and Real FOCs add nothing) plus Vouchers
- * sold in the month.
+ * Royalty Gross Sales: what Guests paid for Services after Discounts (so
+ * Voucher Redemptions and Real FOCs add nothing), less the Owner's Set-aside.
+ * Vouchers sold are not counted. `setAsides` are already capped at what each
+ * sale paid (see `royaltySetAside`).
  */
-export function royaltyGross(serviceAmounts: readonly number[], voucherSales: readonly number[]): Centavos {
+export function royaltyGross(serviceAmounts: readonly number[], setAsides: readonly number[] = []): Centavos {
   const sum = (xs: readonly number[]) => xs.reduce((s, x) => s + x, 0);
-  return (sum(serviceAmounts) + sum(voucherSales)) as Centavos;
+  return (sum(serviceAmounts) - sum(setAsides)) as Centavos;
+}
+
+/** The Owner's Set-aside a sale takes off Royalty Gross Sales: never more than the sale paid. */
+export function royaltySetAside(serviceAmount: number, setAside: number): Centavos {
+  return Math.max(0, Math.min(setAside, serviceAmount)) as Centavos;
 }
 
 export function royaltyAmount(gross: number, bp: number): Centavos {

@@ -288,6 +288,13 @@
       "when": 1796800100471,
       "tag": "0040_unpaid_days",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1796802915168,
+      "tag": "0041_royalty_set_aside",
+      "breakpoints": true
     }
   ]
 }

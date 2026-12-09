@@ -190,7 +190,7 @@ _Avoid_: End of day, Z-reading
 A Service's list price before any Discount.
 
 **Owner's Set-aside**:
-A fixed amount of the Regular Price of Aromatherapy, Hot Oil and Hot Stone Massage (₱50 at present) that is the owner's before Commission is worked out. It is bookkeeping only: it stays in Sales, Royalty Gross Sales and Sales Cash. Combos have none.
+A fixed amount of the Regular Price of Aromatherapy, Hot Oil and Hot Stone Massage (₱50 at present) that is the owner's before Commission is worked out. It stays in Sales and Sales Cash, but not in Royalty Gross Sales: it is the owner's, not the franchise's. Combos have none.
 _Avoid_: Oil, oil fee, add-on
 
 **Discount**:
@@ -245,7 +245,7 @@ _Avoid_: Comp, freebie
 How money is received: Cash or GCash.
 
 **Royalty Gross Sales**:
-For a calendar month: money received for Services after Discounts plus Voucher sales on the day sold. Excludes Voucher redemptions and Real FOCs.
+For a calendar month: money received for Services after Discounts, less the Owner's Set-aside (never more than a Service paid). Vouchers sold are not counted, and Voucher redemptions and Real FOCs add nothing. The franchisor gets it day by day with each Royalty.
 
 **Royalty**:
 The monthly fee owed to the franchisor, 3% of Royalty Gross Sales.

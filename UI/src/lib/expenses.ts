@@ -29,6 +29,7 @@ export type RoyaltyStatement = {
   monthEnd: string;
   serviceSales: number;
   voucherSales: number;
+  setAside: number;
   grossSales: number;
   bp: number;
   amount: number;
@@ -47,8 +48,17 @@ export const useRoyalty = () =>
     queryFn: () =>
       api<{
         statements: RoyaltyStatement[];
-        current: { month: string; start: string; end: string; serviceSales: number; voucherSales: number; grossSales: number; bp: number; amount: number };
+        current: { month: string; start: string; end: string; serviceSales: number; voucherSales: number; setAside: number; grossSales: number; bp: number; amount: number };
       }>('/royalty'),
+  });
+
+export type RoyaltyDay = { date: string; services: number; setAside: number; gross: number };
+
+/** A month's Royalty Gross Sales day by day, for the franchisor. */
+export const useRoyaltyDays = (month: string) =>
+  useQuery({
+    queryKey: ['expenses', 'royalty', 'days', month],
+    queryFn: () => api<{ month: string; days: RoyaltyDay[]; statement: RoyaltyStatement | null }>(`/royalty/${month}/days`),
   });
 
 export function useExpenseAction() {

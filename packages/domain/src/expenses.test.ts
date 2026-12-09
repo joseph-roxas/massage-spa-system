@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isMonth, monthRange, previousMonth, recurringDate, royaltyAmount, royaltyGross } from './expenses';
+import { isMonth, monthRange, previousMonth, recurringDate, royaltyAmount, royaltyGross, royaltySetAside } from './expenses';
 
 describe('months', () => {
   it('knows each month’s first and last day', () => {
@@ -23,9 +23,15 @@ describe('months', () => {
 });
 
 describe('royalty', () => {
-  it('counts Service payments after Discounts plus Vouchers sold', () => {
-    // ₱500 regular, ₱400 Senior, ₱0 Voucher Redemption, ₱0 Complimentary; one 5+1 bundle sold.
-    expect(royaltyGross([50_000, 40_000, 0, 0], [250_000])).toBe(340_000);
+  it('counts Service payments after Discounts, not Vouchers sold', () => {
+    // ₱500 regular, ₱400 Senior, ₱0 Voucher Redemption, ₱0 Complimentary.
+    expect(royaltyGross([50_000, 40_000, 0, 0])).toBe(90_000);
+  });
+  it('leaves out the Owner’s Set-aside, never more than a sale paid', () => {
+    // ₱650 Aromatherapy, ₱520 after 20% off, and a free one (FOC): ₱50 Set-aside each.
+    const setAsides = [royaltySetAside(65_000, 5_000), royaltySetAside(52_000, 5_000), royaltySetAside(0, 5_000)];
+    expect(setAsides).toEqual([5_000, 5_000, 0]);
+    expect(royaltyGross([65_000, 52_000, 0], setAsides)).toBe(107_000);
   });
   it('is 3% rounded to the centavo', () => {
     expect(royaltyAmount(340_000, 300)).toBe(10_200);

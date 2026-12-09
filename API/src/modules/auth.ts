@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
-import { users } from '@spa/db';
+import { USERNAME_PATTERN, users } from '@spa/db';
 import type { AppEnv, AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { openDays } from '../lib/business-days';
@@ -14,15 +14,24 @@ import { endSession, openRelief, startSession } from '../auth/session';
 
 const email = z.string().trim().toLowerCase().pipe(z.email());
 const password = z.string().min(MIN_PASSWORD_LENGTH).max(200);
+export const username = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.string().regex(USERNAME_PATTERN, 'Use 3 to 40 letters, numbers, dots, dashes or underscores, no spaces.'));
 
 const signupSchema = z.object({
   firstName: z.string().trim().min(1).max(80),
   lastName: z.string().trim().min(1).max(80),
+  username,
   email,
   password,
 });
 
-const loginSchema = z.object({ email, password: z.string().min(1).max(200) });
+/** Log in with the username; an email (anything with @) still works. */
+const loginSchema = z
+  .object({ username: z.string().trim().toLowerCase().max(200).optional(), email: z.string().trim().toLowerCase().max(200).optional(), password: z.string().min(1).max(200) })
+  .refine((v) => v.username || v.email, { message: 'Enter your username.' });
 
 const changePasswordSchema = z.object({ currentPassword: z.string().min(1), newPassword: password });
 
@@ -74,6 +83,9 @@ export const authRoutes = new Hono<AppEnv>()
     const db = c.var.db;
     const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, input.email)).get();
     if (existing) return fail(c, 409, 'email_taken', 'That email already has an account or request.');
+    if (await db.select({ id: users.id }).from(users).where(eq(users.username, input.username)).get()) {
+      return fail(c, 409, 'username_taken', 'That username is taken. Pick another.');
+    }
 
     const id = crypto.randomUUID();
     await db.batch([
@@ -82,6 +94,7 @@ export const authRoutes = new Hono<AppEnv>()
         firstName: input.firstName,
         lastName: input.lastName,
         email: input.email,
+        username: input.username,
         passwordHash: await hashPassword(input.password),
         status: 'pending',
         createdAt: nowIso(),
@@ -91,7 +104,7 @@ export const authRoutes = new Hono<AppEnv>()
         action: 'user.signup',
         entity: 'user',
         entityId: id,
-        after: { firstName: input.firstName, lastName: input.lastName, email: input.email },
+        after: { firstName: input.firstName, lastName: input.lastName, username: input.username, email: input.email },
       }),
     ]);
 
@@ -104,10 +117,15 @@ export const authRoutes = new Hono<AppEnv>()
     return c.json({ status: 'pending' as const }, 201);
   })
   .post('/login', zValidator('json', loginSchema, invalidInput), async (c) => {
-    const { email, password } = c.req.valid('json');
-    const user = await c.var.db.select().from(users).where(eq(users.email, email)).get();
-    const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
-    if (!user || !ok) return fail(c, 401, 'invalid_credentials', 'Email or password is incorrect.');
+    const input = c.req.valid('json');
+    const name = (input.username || input.email)!;
+    const user = await c.var.db
+      .select()
+      .from(users)
+      .where(name.includes('@') ? eq(users.email, name) : eq(users.username, name))
+      .get();
+    const ok = await verifyPassword(input.password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user || !ok) return fail(c, 401, 'invalid_credentials', 'Username or password is incorrect.');
     if (user.status !== 'active') {
       return fail(c, 403, user.status, STATUS_MESSAGES[user.status]);
     }
@@ -121,6 +139,7 @@ export const authRoutes = new Hono<AppEnv>()
         firstName: user.firstName,
         lastName: user.lastName,
         email: user.email,
+        username: user.username,
         role: user.role,
         mustChangePassword: user.mustChangePassword,
       },

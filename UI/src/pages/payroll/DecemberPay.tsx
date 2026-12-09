@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { yearEndBonusPayable } from '@spa/domain';
 import { Alert, Badge, Button, Card, Field, Input, td, th } from '../../components/ui';
 import { longDate, parsePesos, peso, percent, pesosText, todayManila } from '../../lib/format';
@@ -6,9 +6,6 @@ import { useBranding } from '../../lib/branding';
 import { monthLabel } from '../../lib/expenses';
 import { useBonusBreakdown, useBonusSuggestion, useOpeningBasic, usePayrollAction, type MonthAmount, type OpeningBasic, type ThirteenthPerson, type YearEndPerson } from '../../lib/payroll';
 
-const monthsOf = (people: { months: MonthAmount[] }[]) => [...new Set(people.flatMap((p) => p.months.map((m) => m.month)))].sort();
-const amountIn = (p: { months: MonthAmount[] }, month: string) => p.months.find((m) => m.month === month)?.amount ?? 0;
-const shortMonth = (month: string) => monthLabel(month).replace(/^(\w{3})\w*/, '$1');
 const sum = <T,>(rows: T[], f: (r: T) => number) => rows.reduce((t, r) => t + f(r), 0);
 
 /** Who to put on paper: everyone in one card, or one person. */
@@ -18,29 +15,57 @@ function PaidCell({ paidAt, children }: { paidAt: string | null; children: React
   return <>{paidAt ? <Badge>Paid {longDate(paidAt.slice(0, 10))}</Badge> : children}</>;
 }
 
+/** A name that opens the person's month-by-month breakdown under the row. */
+function NameToggle({ name, open, onToggle }: { name: string; open: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className="text-left font-medium text-teal-800 hover:underline" aria-expanded={open} onClick={onToggle}>
+      {open ? '▾' : '▸'} {name}
+    </button>
+  );
+}
+
+/** The months behind a total, and anything else that explains it. */
+function Breakdown({ heading, months, extra, children }: { heading: string; months: MonthAmount[]; extra?: { label: string; amount: number }; children?: ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-medium tracking-wide text-stone-500 uppercase">{heading}</p>
+      <div className="grid max-w-3xl gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
+        {months.map((m) => (
+          <p key={m.month} className="flex justify-between border-b border-stone-200 py-1">
+            <span>{monthLabel(m.month)}</span>
+            <span className="tabular-nums">{m.amount ? peso(m.amount) : '—'}</span>
+          </p>
+        ))}
+        {extra && (
+          <p className="flex justify-between border-b border-stone-200 py-1">
+            <span>{extra.label}</span>
+            <span className="tabular-nums">{peso(extra.amount)}</span>
+          </p>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 function YearEndTable({ people, year, periodEnd, onPrint }: { people: YearEndPerson[]; year: number; periodEnd: string | null; onPrint: (ids: string[]) => void }) {
   const act = usePayrollAction();
+  const [open, setOpen] = useState<string | null>(null);
   if (!people.length) return <p className="text-sm text-stone-500">Not computed yet.</p>;
-  const months = monthsOf(people);
   const preview = !yearEndBonusPayable(year, periodEnd);
   return (
     <>
       {act.error && <Alert>{act.error.message}</Alert>}
       {people.some((p) => p.stale) && <Alert>Commission changed since this was computed. Compute again before marking anyone paid.</Alert>}
+      <p className="mb-2 text-xs text-stone-500">Click a name for the commission month by month and the Deferred Deductions.</p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-stone-200">
               <th className={th}>Name</th>
-              {months.map((m) => (
-                <th key={m} className={`${th} text-right`}>
-                  {shortMonth(m)}
-                </th>
-              ))}
               <th className={`${th} text-right`}>Total commission</th>
               <th className={`${th} text-right`}>Bonus %</th>
               <th className={`${th} text-right`}>Bonus</th>
-              <th className={th}>Deferred weeks</th>
               <th className={`${th} text-right`}>Deferred Deductions</th>
               <th className={`${th} text-right`}>Takes home</th>
               <th className={th} />
@@ -48,52 +73,56 @@ function YearEndTable({ people, year, periodEnd, onPrint }: { people: YearEndPer
           </thead>
           <tbody className="divide-y divide-stone-100">
             {people.map((p) => (
-              <tr key={p.id}>
-                <td className={td}>{p.displayName}</td>
-                {months.map((m) => (
-                  <td key={m} className={`${td} text-right tabular-nums`}>
-                    {amountIn(p, m) ? peso(amountIn(p, m)) : '—'}
+              <Fragment key={p.id}>
+                <tr>
+                  <td className={td}>
+                    <NameToggle name={p.displayName} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} />
                   </td>
-                ))}
-                <td className={`${td} text-right tabular-nums`}>{peso(p.total)}</td>
-                <td className={`${td} text-right tabular-nums`}>{p.bp ? percent(p.bp) : '—'}</td>
-                <td className={`${td} text-right tabular-nums`}>{peso(p.bonus)}</td>
-                <td className={td}>{p.deferredWeeks.length ? p.deferredWeeks.map((w) => `Week ${w}`).join(', ') : '—'}</td>
-                <td className={`${td} text-right tabular-nums`}>{p.deduction ? `−${peso(p.deduction)}` : '—'}</td>
-                <td className={`${td} text-right font-semibold tabular-nums`}>{peso(p.takesHome)}</td>
-                <td className={`${td} whitespace-nowrap text-right`}>
-                  <span className="inline-flex items-center gap-2">
-                    <PaidCell paidAt={p.paidAt}>
-                      {preview ? (
-                        <span title="Compute again after the cut-off week in December, then mark it paid.">
-                          <Badge tone="amber">Preview</Badge>
-                        </span>
-                      ) : (
-                        <Button variant="secondary" className="h-8" disabled={act.isPending || p.stale} onClick={() => act.mutate({ path: `/bonuses/${p.id}/paid` })}>
-                          Mark paid
-                        </Button>
-                      )}
-                    </PaidCell>
-                    <Button variant="secondary" className="h-8" onClick={() => onPrint([p.id])}>
-                      Print
-                    </Button>
-                  </span>
-                </td>
-              </tr>
+                  <td className={`${td} text-right tabular-nums`}>{peso(p.total)}</td>
+                  <td className={`${td} text-right tabular-nums`}>{p.bp ? percent(p.bp) : '—'}</td>
+                  <td className={`${td} text-right tabular-nums`}>{peso(p.bonus)}</td>
+                  <td className={`${td} text-right tabular-nums`}>{p.deduction ? `−${peso(p.deduction)}` : '—'}</td>
+                  <td className={`${td} text-right font-semibold tabular-nums`}>{peso(p.takesHome)}</td>
+                  <td className={`${td} text-right whitespace-nowrap`}>
+                    <span className="inline-flex items-center gap-2">
+                      <PaidCell paidAt={p.paidAt}>
+                        {preview ? (
+                          <span title="Compute again after the cut-off week in December, then mark it paid.">
+                            <Badge tone="amber">Preview</Badge>
+                          </span>
+                        ) : (
+                          <Button variant="secondary" className="h-8" disabled={act.isPending || p.stale} onClick={() => act.mutate({ path: `/bonuses/${p.id}/paid` })}>
+                            Mark paid
+                          </Button>
+                        )}
+                      </PaidCell>
+                      <Button variant="secondary" className="h-8" onClick={() => onPrint([p.id])}>
+                        Print
+                      </Button>
+                    </span>
+                  </td>
+                </tr>
+                {open === p.id && (
+                  <tr className="bg-stone-50">
+                    <td colSpan={7} className="p-3">
+                      <Breakdown heading="Commission by month" months={p.months}>
+                        <p className="text-sm text-stone-600">
+                          Deferred Deductions: {p.deduction ? `−${peso(p.deduction)}` : 'none'}
+                          {p.deferredWeeks.length ? `, from ${p.deferredWeeks.map((w) => `Week ${w}`).join(', ')}` : ''}
+                        </p>
+                      </Breakdown>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
           <tfoot>
             <tr className="border-t border-stone-200 font-semibold">
               <td className={td}>Total</td>
-              {months.map((m) => (
-                <td key={m} className={`${td} text-right tabular-nums`}>
-                  {peso(sum(people, (p) => amountIn(p, m)))}
-                </td>
-              ))}
               <td className={`${td} text-right tabular-nums`}>{peso(sum(people, (p) => p.total))}</td>
               <td className={td} />
               <td className={`${td} text-right tabular-nums`}>{peso(sum(people, (p) => p.bonus))}</td>
-              <td className={td} />
               <td className={`${td} text-right tabular-nums`}>{peso(sum(people, (p) => p.deduction))}</td>
               <td className={`${td} text-right tabular-nums`}>{peso(sum(people, (p) => p.takesHome))}</td>
               <td className={td} />
@@ -125,7 +154,7 @@ function CaDeduction({ person }: { person: ThirteenthPerson }) {
       <span className="text-xs text-stone-500" title="Cash Advance still owed">
         Owes {peso(person.caBalance)}
       </span>
-      <Input inputMode="decimal" aria-label="Cash Advance deduction" value={text} onChange={(e) => setText(e.target.value)} placeholder="0.00" className={`h-8 w-28 text-right ${tooMuch ? 'border-red-500' : ''}`} title={`At most ${peso(max)}`} />
+      <Input inputMode="decimal" aria-label="Cash Advance deduction" value={text} onChange={(e) => setText(e.target.value)} placeholder="0.00" className={`h-8 w-28 text-right ${tooMuch ? 'border-red-500!' : ''}`} title={`At most ${peso(max)}`} />
       <Button type="submit" variant="secondary" className="h-8" disabled={amount === null || tooMuch || amount === person.deduction || act.isPending}>
         Save
       </Button>
@@ -136,27 +165,17 @@ function CaDeduction({ person }: { person: ThirteenthPerson }) {
 
 function ThirteenthTable({ people, onPrint }: { people: ThirteenthPerson[]; onPrint: (ids: string[]) => void }) {
   const act = usePayrollAction();
+  const [open, setOpen] = useState<string | null>(null);
   if (!people.length) return <p className="text-sm text-stone-500">Not computed yet.</p>;
-  const months = monthsOf(people);
-  const adjusted = people.some((p) => p.adjustment);
   return (
     <>
       {act.error && <Alert>{act.error.message}</Alert>}
+      <p className="mb-2 text-xs text-stone-500">Click a name for the basic pay month by month.</p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-stone-200">
               <th className={th}>Name</th>
-              {months.map((m) => (
-                <th key={m} className={`${th} text-right`}>
-                  {shortMonth(m)}
-                </th>
-              ))}
-              {adjusted && (
-                <th className={`${th} text-right`} title="The basic pay before Go-live you set, less what the Past Payslips show by month.">
-                  Adjustment
-                </th>
-              )}
               <th className={`${th} text-right`}>Total basic pay</th>
               <th className={`${th} text-right`}>13th Month Pay</th>
               <th className={`${th} text-right`}>Cash Advance deduction</th>
@@ -166,33 +185,42 @@ function ThirteenthTable({ people, onPrint }: { people: ThirteenthPerson[]; onPr
           </thead>
           <tbody className="divide-y divide-stone-100">
             {people.map((p) => (
-              <tr key={p.id}>
-                <td className={td}>{p.displayName}</td>
-                {months.map((m) => (
-                  <td key={m} className={`${td} text-right tabular-nums`}>
-                    {amountIn(p, m) ? peso(amountIn(p, m)) : '—'}
+              <Fragment key={p.id}>
+                <tr>
+                  <td className={td}>
+                    <NameToggle name={p.displayName} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} />
                   </td>
-                ))}
-                {adjusted && <td className={`${td} text-right tabular-nums`}>{p.adjustment ? peso(p.adjustment) : '—'}</td>}
-                <td className={`${td} text-right tabular-nums`}>{peso(p.total)}</td>
-                <td className={`${td} text-right tabular-nums`}>{peso(p.amount)}</td>
-                <td className={`${td} text-right tabular-nums`}>
-                  <CaDeduction key={`${p.id}-${p.deduction}`} person={p} />
-                </td>
-                <td className={`${td} text-right font-semibold tabular-nums`}>{peso(p.takesHome)}</td>
-                <td className={`${td} whitespace-nowrap text-right`}>
-                  <span className="inline-flex items-center gap-2">
-                    <PaidCell paidAt={p.paidAt}>
-                      <Button variant="secondary" className="h-8" disabled={act.isPending} onClick={() => act.mutate({ path: `/bonuses/${p.id}/paid` })}>
-                        Mark paid
+                  <td className={`${td} text-right tabular-nums`}>{peso(p.total)}</td>
+                  <td className={`${td} text-right tabular-nums`}>{peso(p.amount)}</td>
+                  <td className={`${td} text-right tabular-nums`}>
+                    <CaDeduction key={`${p.id}-${p.deduction}`} person={p} />
+                  </td>
+                  <td className={`${td} text-right font-semibold tabular-nums`}>{peso(p.takesHome)}</td>
+                  <td className={`${td} text-right whitespace-nowrap`}>
+                    <span className="inline-flex items-center gap-2">
+                      <PaidCell paidAt={p.paidAt}>
+                        <Button variant="secondary" className="h-8" disabled={act.isPending} onClick={() => act.mutate({ path: `/bonuses/${p.id}/paid` })}>
+                          Mark paid
+                        </Button>
+                      </PaidCell>
+                      <Button variant="secondary" className="h-8" onClick={() => onPrint([p.id])}>
+                        Print
                       </Button>
-                    </PaidCell>
-                    <Button variant="secondary" className="h-8" onClick={() => onPrint([p.id])}>
-                      Print
-                    </Button>
-                  </span>
-                </td>
-              </tr>
+                    </span>
+                  </td>
+                </tr>
+                {open === p.id && (
+                  <tr className="bg-stone-50">
+                    <td colSpan={6} className="p-3">
+                      <Breakdown
+                        heading="Basic pay by month"
+                        months={p.months}
+                        extra={p.adjustment ? { label: 'Adjustment to the basic pay before Go-live', amount: p.adjustment } : undefined}
+                      />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>

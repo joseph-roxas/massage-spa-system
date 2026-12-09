@@ -142,6 +142,44 @@ describe('Guest Records', () => {
   });
 });
 
+describe('The Guests page', () => {
+  type Page = { guests: Listed[]; total: number; page: number; pages: number; pageSize: number };
+  const page = async (c: Client, query: string) => json<Page>(await c.get(`/guests?${query}`));
+
+  it('lists 25 guests a page, sorted by name, visits or last visit, and filtered to SC or PWD', async () => {
+    const desk = await loggedIn('receptionist');
+    const ids: string[] = [];
+    // 30 guests, Guest 01 … Guest 30.
+    for (let i = 1; i <= 30; i++) ids.push((await json<{ id: string }>(await desk.post('/guests', { name: `Guest ${String(i).padStart(2, '0')}` }))).id);
+    const sc = (await json<{ id: string }>(await desk.post('/guests', { name: 'Ana Senior', statutoryType: 'senior', statutoryIdNo: 'SC-1' }))).id;
+    const pwd = (await json<{ id: string }>(await desk.post('/guests', { name: 'Zed Pwd', statutoryType: 'pwd', statutoryIdNo: 'PWD-1' }))).id;
+    await pastVisit(ids[4]!, daysAgo(3));
+    await pastVisit(ids[4]!, daysAgo(10));
+    await pastVisit(ids[9]!, daysAgo(1));
+
+    const first = await page(desk, 'page=1&sort=name_asc');
+    expect(first).toMatchObject({ total: 32, page: 1, pages: 2, pageSize: 25 });
+    expect(first.guests).toHaveLength(25);
+    expect(first.guests[0]!.name).toBe('Ana Senior');
+    expect(first.guests[1]!.name).toBe('Guest 01');
+    const second = await page(desk, 'page=2&sort=name_asc');
+    expect(second.guests.map((g) => g.name)).toEqual(['Guest 25', 'Guest 26', 'Guest 27', 'Guest 28', 'Guest 29', 'Guest 30', 'Zed Pwd']);
+    // Past the last page shows the last page.
+    expect((await page(desk, 'page=9&sort=name_asc')).page).toBe(2);
+
+    expect((await page(desk, 'page=1&sort=name_desc')).guests[0]!.name).toBe('Zed Pwd');
+    expect((await page(desk, 'page=1&sort=visits')).guests.slice(0, 2).map((g) => [g.name, g.visits])).toEqual([['Guest 05', 2], ['Guest 10', 1]]);
+    expect((await page(desk, 'page=1')).guests[0]!.name).toBe('Guest 10'); // last visit first
+
+    expect((await page(desk, 'page=1&type=statutory&sort=name_asc')).guests.map((g) => g.id)).toEqual([sc, pwd]);
+    expect((await page(desk, 'page=1&type=senior')).guests.map((g) => g.id)).toEqual([sc]);
+    expect((await page(desk, 'page=1&type=pwd&q=zed')).guests.map((g) => g.id)).toEqual([pwd]);
+    expect((await page(desk, 'page=1&type=pwd&q=ana')).total).toBe(0);
+    // The search box without a page still answers with matches only.
+    expect(await list(desk, 'Guest 1')).toHaveLength(10); // Guest 10 … Guest 19
+  });
+});
+
 describe('Guest names', () => {
   it('are capitalized when saved, and the ones saved before are tidied once', async () => {
     const admin = await loggedIn('super_admin');

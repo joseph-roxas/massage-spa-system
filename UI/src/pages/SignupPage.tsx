@@ -5,7 +5,11 @@ import { Alert, AuthShell, Button, Field, Input } from '../components/ui';
 import { api } from '../lib/api';
 
 export function SignupPage() {
-  const [form, setForm] = useState({ firstName: '', lastName: '', email: '', password: '', confirm: '' });
+  const [form, setForm] = useState({ firstName: '', lastName: '', username: '', email: '', password: '', confirm: '' });
+  // Until typed, the username follows the name: first-last.
+  const [ownUsername, setOwnUsername] = useState(false);
+  const suggested = `${form.firstName} ${form.lastName}`.trim().toLowerCase().replace(/['.,]/g, '').replace(/\s+/g, '-');
+  const username = ownUsername ? form.username : suggested;
   const [mismatch, setMismatch] = useState(false);
   const signup = useMutation({
     mutationFn: (input: Omit<typeof form, 'confirm'>) => api('/auth/signup', { body: input }),
@@ -19,7 +23,7 @@ export function SignupPage() {
     if (form.password !== form.confirm) return setMismatch(true);
     setMismatch(false);
     const { confirm: _confirm, ...input } = form;
-    signup.mutate(input);
+    signup.mutate({ ...input, username });
   }
 
   if (signup.isSuccess) {
@@ -48,6 +52,19 @@ export function SignupPage() {
             <Input required autoComplete="family-name" value={form.lastName} onChange={set('lastName')} />
           </Field>
         </div>
+        <Field label="Username" hint="What you log in with. Letters, numbers, dots or dashes; no spaces.">
+          <Input
+            required
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={username}
+            onChange={(e) => {
+              setOwnUsername(true);
+              set('username')(e);
+            }}
+          />
+        </Field>
         <Field label="Email">
           <Input type="email" required autoComplete="email" value={form.email} onChange={set('email')} />
         </Field>

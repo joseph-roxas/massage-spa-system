@@ -7,6 +7,7 @@ export type CurrentUser = {
   firstName: string;
   lastName: string;
   email: string;
+  username: string | null;
   role: Role;
   /** Under the Reliever Login: who is on the Relief Shift now. */
   actingAs?: { staffId: string; displayName: string };
@@ -39,7 +40,7 @@ export function useCan(capability: Capability): boolean {
 export function useLogin() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { email: string; password: string }) =>
+    mutationFn: (input: { username: string; password: string }) =>
       api<{ user: CurrentUser }>('/auth/login', { body: input }),
     onSuccess: ({ user }) => qc.setQueryData(ME_KEY, user),
   });

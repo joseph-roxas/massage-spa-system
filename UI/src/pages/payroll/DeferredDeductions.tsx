@@ -50,7 +50,7 @@ function OpeningRow({ person }: { person: Person }) {
       <td className={`${td} text-right tabular-nums text-stone-500`}>{peso(person.suggested)}</td>
       <td className={`${td} text-right`}>
         <div className="flex items-center justify-end gap-2">
-          <Input aria-label={`Opening balance for ${person.displayName}`} inputMode="decimal" className="w-28 rounded-md border border-stone-300 px-2 py-1 text-right text-sm tabular-nums" value={text} onChange={(e) => setText(e.target.value)} />
+          <Input aria-label={`Opening balance for ${person.displayName}`} inputMode="decimal" className="w-28 text-right tabular-nums" value={text} onChange={(e) => setText(e.target.value)} />
           <Button
             variant="secondary"
             className="h-8 px-3"
@@ -146,7 +146,7 @@ function SetRefund({ person }: { person: RefundPerson }) {
                 aria-label={`${label} refund for ${person.displayName}`}
                 inputMode="decimal"
                 placeholder="0.00"
-                className="w-24 rounded-md border border-stone-300 px-2 py-1 text-right text-sm tabular-nums"
+                className="w-24 text-right tabular-nums"
                 value={text[k]}
                 onChange={(e) => setText({ ...text, [k]: e.target.value })}
               />

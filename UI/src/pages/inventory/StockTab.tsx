@@ -398,7 +398,7 @@ export function StockTab() {
       >
         {error && <Alert>{error.message}</Alert>}
         <div className="mb-3 flex flex-wrap items-center gap-4 text-sm">
-          <Select value={kind} onChange={(e) => setKind(e.target.value as ItemKind | '')} className="w-48 rounded-md border border-stone-300 px-2 py-1.5 text-sm">
+          <Select value={kind} onChange={(e) => setKind(e.target.value as ItemKind | '')} className="w-48">
             <option value="">All kinds</option>
             {Object.entries(ITEM_KIND_LABELS).map(([k, label]) => (
               <option key={k} value={k}>
@@ -406,7 +406,7 @@ export function StockTab() {
               </option>
             ))}
           </Select>
-          <Select value={where} onChange={(e) => setWhere(e.target.value as Where)} className="w-56 rounded-md border border-stone-300 px-2 py-1.5 text-sm">
+          <Select value={where} onChange={(e) => setWhere(e.target.value as Where)} className="w-56">
             {Object.entries(WHERE).map(([k, { label }]) => (
               <option key={k} value={k}>
                 {label}

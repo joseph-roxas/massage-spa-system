@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Alert, Badge, Button, Card, Field, Input, Select, td, th } from '../components/ui';
+import { Alert, Badge, Button, Card, Field, Input, SearchInput, Select, td, th } from '../components/ui';
 import { useCan } from '../lib/auth';
 import { manilaTime } from '../lib/attendance';
 import { longDate, peso } from '../lib/format';
-import { STATUTORY_LABEL, useGuest, useGuestAction, useGuests, visitsLabel, type GuestDetail, type RegularRule, type StatutoryType } from '../lib/guests';
+import { STATUTORY_LABEL, useGuest, useGuestAction, useGuestPage, useGuests, visitsLabel, type GuestDetail, type GuestFilter, type GuestSort, type RegularRule, type StatutoryType } from '../lib/guests';
 
 /** The Super Admin's setting for who counts as a Regular. */
 function RegularRuleCard({ rule }: { rule: RegularRule }) {
@@ -37,22 +37,44 @@ function RegularRuleCard({ rule }: { rule: RegularRule }) {
   );
 }
 
+const SORTS: [GuestSort, string][] = [
+  ['recent', 'Last visit'],
+  ['name_asc', 'Name A–Z'],
+  ['name_desc', 'Name Z–A'],
+  ['visits', 'Most visits'],
+];
+
 export function GuestsPage() {
-  const [q, setQ] = useState('');
-  const [regularsOnly, setRegularsOnly] = useState(false);
-  const { data, error } = useGuests(q.trim());
+  const [filter, setFilter] = useState<GuestFilter>({ q: '', page: 1, sort: 'recent', type: '', regulars: false });
+  // Any change but the page starts again on page 1.
+  const change = (f: Partial<GuestFilter>) => setFilter((old) => ({ ...old, page: 1, ...f }));
+  const { data, error } = useGuestPage({ ...filter, q: filter.q.trim() });
   const isOwner = useCan('settings.manage');
-  const rows = (data?.guests ?? []).filter((g) => !regularsOnly || g.isRegular);
+  const rows = data?.guests ?? [];
+  const filtered = !!(filter.q.trim() || filter.type || filter.regulars);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Guests</h1>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Select aria-label="Sort" value={filter.sort} onChange={(e) => change({ sort: e.target.value as GuestSort })} className="w-44">
+            {SORTS.map(([v, label]) => (
+              <option key={v} value={v}>
+                Sort: {label}
+              </option>
+            ))}
+          </Select>
+          <Select aria-label="Senior Citizen or PWD" value={filter.type} onChange={(e) => change({ type: e.target.value as GuestFilter['type'] })} className="w-48">
+            <option value="">All guests</option>
+            <option value="statutory">SC or PWD</option>
+            <option value="senior">Senior Citizen only</option>
+            <option value="pwd">PWD only</option>
+          </Select>
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={regularsOnly} onChange={(e) => setRegularsOnly(e.target.checked)} /> Regulars only
+            <input type="checkbox" checked={filter.regulars} onChange={(e) => change({ regulars: e.target.checked })} /> Regulars only
           </label>
-          <Input placeholder="Search name or phone" value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
+          <SearchInput aria-label="Search guests" placeholder="Search name or phone" value={filter.q} onChange={(e) => change({ q: e.target.value })} className="w-64" />
         </div>
       </div>
       {error && <Alert>{error.message}</Alert>}
@@ -63,7 +85,7 @@ export function GuestsPage() {
       )}
       <Card>
         {rows.length === 0 ? (
-          <p className="text-sm text-stone-500">{q ? 'No guest matches.' : 'No Guest Records yet. They are saved when booking a guest or selling vouchers.'}</p>
+          <p className="text-sm text-stone-500">{filtered ? 'No guest matches.' : 'No Guest Records yet. They are saved when booking a guest or selling vouchers.'}</p>
         ) : (
           <table className="w-full">
             <thead>
@@ -94,6 +116,26 @@ export function GuestsPage() {
               ))}
             </tbody>
           </table>
+        )}
+        {data && data.total > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-stone-600">
+            <span>
+              {(data.page - 1) * data.pageSize + 1}–{Math.min(data.page * data.pageSize, data.total)} of {data.total} {data.total === 1 ? 'guest' : 'guests'}
+            </span>
+            {data.pages > 1 && (
+              <div className="flex items-center gap-2">
+                <Button variant="secondary" className="h-8" disabled={data.page <= 1} onClick={() => setFilter((f) => ({ ...f, page: data.page - 1 }))}>
+                  ‹ Previous
+                </Button>
+                <span>
+                  Page {data.page} of {data.pages}
+                </span>
+                <Button variant="secondary" className="h-8" disabled={data.page >= data.pages} onClick={() => setFilter((f) => ({ ...f, page: data.page + 1 }))}>
+                  Next ›
+                </Button>
+              </div>
+            )}
+          </div>
         )}
       </Card>
       {isOwner && data && <RegularRuleCard key={`${data.rule.visits}-${data.rule.days}`} rule={data.rule} />}
@@ -155,7 +197,7 @@ function MergeCard({ guest }: { guest: GuestDetail['guest'] }) {
     <Card title="Merge a duplicate into this record">
       {act.error && <Alert>{act.error.message}</Alert>}
       <p className="mb-3 text-sm text-stone-600">Its visits and voucher purchases move here, and it disappears from the list. This can’t be undone.</p>
-      <Input placeholder="Search the duplicate’s name or phone" value={q} onChange={(e) => setQ(e.target.value)} className="w-72" />
+      <SearchInput aria-label="Search the duplicate" placeholder="Search the duplicate’s name or phone" value={q} onChange={(e) => setQ(e.target.value)} className="w-72" />
       {q.trim().length >= 2 && (
         <ul className="mt-2 divide-y divide-stone-100 text-sm">
           {others.length === 0 && <li className="py-2 text-stone-500">No other record matches.</li>}

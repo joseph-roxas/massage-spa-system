@@ -654,9 +654,31 @@ describe('Sales Cash, petty cash and handovers', () => {
     const row = report.rows.find((r) => r.date === today())!;
     expect(row.handedOver).toBe(585000);
     expect(row['handedOver:warn']).toBe('₱350.00 handed over; ₱400.00 was in the shop. Reason: Kept 50 for change');
-    // Short adds up only the short one (the full handover earlier that day counts nothing), in red with the same reason.
-    expect(row.short).toBe(5000);
-    expect(row['short:warn']).toBe(row['handedOver:warn']);
+    // Nothing was left to hand over from the day before, so nothing is Short.
+    expect(row.short).toBeNull();
+    expect(row['short:warn']).toBeUndefined();
+  });
+
+  it('shows as Short the previous day’s Cash to hand over less the day’s Handed over', async () => {
+    const desk = await loggedIn('receptionist');
+    const admin = await loggedIn('super_admin');
+    await admin.post('/cash/opening', { amount: 500000 });
+    // The opening count was yesterday's, so ₱5,000 was left to hand over at its end.
+    const d = new Date(`${today()}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    const yesterday = d.toISOString().slice(0, 10);
+    await env.DB.prepare(`UPDATE cash_transfers SET business_day = ?, created_at = ?`).bind(yesterday, `${yesterday}T08:00:00.000Z`).run();
+    expect((await desk.post('/cash/handovers', { amount: 300000, note: 'Rest kept for payroll' })).status).toBe(201);
+
+    const { report } = await json<{ report: { rows: Record<string, string | number | null>[]; totals: Record<string, string | number | null> } }>(
+      await desk.get(`/reports/daily-sales?from=${yesterday}&to=${today()}`),
+    );
+    const before = report.rows.find((r) => r.date === yesterday)!;
+    const row = report.rows.find((r) => r.date === today())!;
+    expect(before).toMatchObject({ handedOver: 0, short: null, toHandOver: 500000 });
+    expect(row).toMatchObject({ handedOver: 300000, short: 200000, toHandOver: 200000 });
+    expect(row['short:warn']).toBe('₱5,000.00 was left to hand over from the day before; ₱3,000.00 handed over.');
+    expect(report.totals.short).toBe(200000);
   });
 
   it('shows each Pay Week on the Cash summary: the Therapists’ and the Receptionist’s', async () => {

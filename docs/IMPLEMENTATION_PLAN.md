@@ -1136,7 +1136,7 @@ Asked 2026-12-08; agreed with the owner:
 
 ## 32. Production refused every read: D1 free-tier daily row limit (`cr-16`)
 
-**Status (2026-12-09): start here.** `cr-15` (§31) is merged and deployed. `cr-16` adds migration `0038_hot_query_indexes`, so the next is 0039, and the Daily sales Short column. Not merged.
+**Status (2026-12-09):** `cr-16` is merged (`main` `525f5a6`) and deployed; CI, Deploy DB and Deploy API succeeded and health reports `0038_hot_query_indexes`. The next migration is 0039. See §33 for what came after.
 
 **Pick up here:** before merging, either the daily limit has reset (00:00 UTC, 08:00 Manila) or the account is on Workers Paid, since the migration itself has to read the tables. After deploy, health should report `0038_hot_query_indexes`; a day later `wrangler d1 insights massage-spa-db --timePeriod 1d --sort-by reads` should show no Front Desk query near the top.
 
@@ -1162,3 +1162,9 @@ About 5.2 million rows on the last day, and rising as bookings and time records 
 **Daily sales: a Short column** (asked 2026-12-09, same branch). After Handed over, **Short** shows how much less was handed over than the cash from sales in the shop at that moment: the same check that turns Handed over red, summed over the day's handovers. It is red too, with the same explanation and reason when pointed at; blank when the full amount was handed over; — before go-live. What was kept back stays in Cash to hand over. It is in the Excel and CSV downloads with its definition. Checked on a scratch copy: a ₱500 handover against ₱1,000 shows Short ₱500.00 in red, Cash to hand over ₱500.00.
 
 **Test fixed alongside:** `bookings.test.ts` "closes as a No-show 15 minutes after its time" failed when run between about 02:00 and 06:00 Manila (on `main` too): a reservation takes the Business Day of its time, and its four-hours-later one fell on tomorrow's, off today's board. The test now puts its three reservations on today's Business Day. 247 API tests pass at any hour.
+
+## 33. Daily sales: Short is the previous day's Cash to hand over less the day's Handed over (`cr-17`)
+
+**Status (2026-12-09): start here.** `cr-16` (§32) is merged and deployed. `cr-17` changes how Short is computed. No migration, so the next is still 0039. Not merged.
+
+1. **Short, redefined** (asked 2026-12-09). The §32 Short compared each handover with the cash in the shop at that moment, which counted yesterday's leftover and stopped at the handover time, so it could not be checked against the rows and a carried shortfall showed again the next day. The owner's rule: **Short = the previous day's Cash to hand over − this day's Handed over.** Blank when nothing was handed over that day, or when at least the previous day's amount was handed over; — before go-live. For the first day of the range, the previous day's amount is the Sales Cash at the start of that day. Red, and pointing at it shows both amounts. Handed over keeps its own red check (less than the shop held at that moment, with the Receptionist's reason). The column definition and the report note say the new rule. Test: an opening count of ₱5,000 moved to yesterday and ₱3,000 handed over today shows Short ₱2,000.00; the single-day short handover now leaves Short blank. 249 API tests pass; typecheck is clean.

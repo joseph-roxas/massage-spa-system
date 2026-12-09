@@ -624,7 +624,7 @@ describe('Sales Cash, petty cash and handovers', () => {
     expect(inShop).toBe(320000);
     expect(report.rows).toEqual([expect.objectContaining({ date: today(), guests: 1, services: 50000, cash: 50000, paidOut: 30000, handedOver: 200000, toHandOver: inShop })]);
     expect(report.totals.toHandOver).toBe(inShop);
-    expect(report.columns.map((c) => c.key)).toEqual(['date', 'guests', 'discounts', 'services', 'vouchers', 'gcash', 'cash', 'paidOut', 'handedOver', 'toHandOver']);
+    expect(report.columns.map((c) => c.key)).toEqual(['date', 'guests', 'discounts', 'services', 'vouchers', 'gcash', 'cash', 'paidOut', 'handedOver', 'short', 'toHandOver']);
     expect(report.columns.every((c) => c.definition)).toBe(true);
   });
 
@@ -654,6 +654,9 @@ describe('Sales Cash, petty cash and handovers', () => {
     const row = report.rows.find((r) => r.date === today())!;
     expect(row.handedOver).toBe(585000);
     expect(row['handedOver:warn']).toBe('₱350.00 handed over; ₱400.00 was in the shop. Reason: Kept 50 for change');
+    // Short adds up only the short one (the full handover earlier that day counts nothing), in red with the same reason.
+    expect(row.short).toBe(5000);
+    expect(row['short:warn']).toBe(row['handedOver:warn']);
   });
 
   it('shows each Pay Week on the Cash summary: the Therapists’ and the Receptionist’s', async () => {

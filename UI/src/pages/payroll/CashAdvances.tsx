@@ -45,7 +45,8 @@ function GiveDialog({ person, onClose }: { person: Balance; onClose: () => void 
         <Field label="Note (optional)">
           <Input value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
-        <Checkbox label="Taken from the cash drawer (counted at Day Close)" checked={fromDrawer} onChange={(e) => setFromDrawer(e.target.checked)} />
+        <Checkbox label="Paid out of the shop’s cash now (counted at Day Close)" checked={fromDrawer} onChange={(e) => setFromDrawer(e.target.checked)} />
+        {!fromDrawer && <p className="text-xs text-stone-500">Only charged to {person.displayName}: the shop’s cash is not touched. Use this when the money already left, e.g. cash missing at a Day Close.</p>}
         {above && canOverride && <Checkbox label="Allow more than the limit" checked={override} onChange={(e) => setOverride(e.target.checked)} />}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
@@ -80,6 +81,43 @@ function OpeningDialog({ person, onClose }: { person: Balance; onClose: () => vo
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={value === null || act.isPending}>Save</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** The Super Admin forgives part or all of what someone owes, with the reason. */
+function WriteOffDialog({ person, onClose }: { person: Balance; onClose: () => void }) {
+  const act = usePayrollAction();
+  const [amount, setAmount] = useState(pesosText(person.balance));
+  const [reason, setReason] = useState('');
+  const value = parsePesos(amount);
+  const tooMuch = value !== null && value > person.balance;
+  return (
+    <Modal title={`Write off CA balance · ${person.displayName}`} onClose={onClose}>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (value !== null) act.mutate({ path: '/cash-advances/write-off', body: { staffId: person.staffId, amount: value, reason } }, { onSuccess: onClose });
+        }}
+      >
+        {act.error && <Alert>{act.error.message}</Alert>}
+        <p className="text-sm text-stone-600">
+          Takes the amount off what {person.displayName} owes ({peso(person.balance)}) without any money coming in. It stays in the history as Written off, with the reason.
+        </p>
+        <Field label="Amount to write off" hint={tooMuch ? 'More than is owed' : undefined}>
+          <Input inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} className="w-36" />
+        </Field>
+        <Field label="Reason">
+          <Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={value === null || value <= 0 || tooMuch || reason.trim().length < 3 || act.isPending}>
+            Write off {value ? peso(value) : ''}
+          </Button>
         </div>
       </form>
     </Modal>
@@ -125,11 +163,12 @@ function RepaymentDialog({ person, onClose }: { person: Balance; onClose: () => 
   );
 }
 
-const ENTRY_LABEL ={ opening: 'Opening balance', advance: 'Cash Advance', repayment: 'Repaid from payroll' } as const;
-type LedgerRow = { id: string; entry: keyof typeof ENTRY_LABEL; amount: number; createdAt: string; cashAdvanceId: string | null };
+const ENTRY_LABEL = { opening: 'Opening balance', advance: 'Cash Advance', repayment: 'Repaid from payroll', write_off: 'Written off' } as const;
+type LedgerRow = { id: string; entry: keyof typeof ENTRY_LABEL; amount: number; createdAt: string; cashAdvanceId: string | null; note: string | null };
 
 function History({ person }: { person: Balance }) {
   const act = usePayrollAction();
+  const canMove = useCan('day.reopen');
   const { data } = useQuery({
     queryKey: ['cash-advances', 'history', person.staffId],
     queryFn: () => api<{ ledger: LedgerRow[]; advances: CashAdvance[] }>(`/cash-advances?staffId=${person.staffId}`),
@@ -149,9 +188,25 @@ function History({ person }: { person: Balance }) {
               <span className="flex-1">
                 {ENTRY_LABEL[l.entry]}
                 {advance?.note && <span className="text-stone-500"> · {advance.note}</span>}
+                {l.note && <span className="text-stone-500"> · {l.note}</span>}
                 {advance?.overrideBy && <Badge tone="amber">Over the limit</Badge>}
+                {advance && <span className="text-xs text-stone-500"> · {advance.cashOutId ? 'paid out of the shop’s cash' : 'not from the shop’s cash'}</span>}
               </span>
-              <span className="tabular-nums">{l.entry === 'repayment' ? `−${peso(l.amount)}` : peso(l.amount)}</span>
+              <span className="tabular-nums">{l.entry === 'repayment' || l.entry === 'write_off' ? `−${peso(l.amount)}` : peso(l.amount)}</span>
+              {advance?.cashOutId && canMove && (
+                <button
+                  type="button"
+                  className="text-xs text-stone-500 underline"
+                  onClick={() => {
+                    const reason = prompt(
+                      `Record this ${peso(advance.amount)} Cash Advance as not paid out of the shop’s cash? Sales Cash goes back up by ${peso(advance.amount)}; what ${person.displayName} owes stays. Give a short reason:`,
+                    );
+                    if (reason && reason.trim().length >= 3) act.mutate({ path: `/cash-advances/${advance.id}/not-from-shop`, body: { reason } });
+                  }}
+                >
+                  Not from the shop’s cash
+                </button>
+              )}
               {advance && advance.businessDay >= today && (
                 <button
                   type="button"
@@ -175,6 +230,7 @@ export function CashAdvances() {
   const [giving, setGiving] = useState<Balance | null>(null);
   const [opening, setOpening] = useState<Balance | null>(null);
   const [repaying, setRepaying] = useState<Balance | null>(null);
+  const [writingOff, setWritingOff] = useState<Balance | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const rows = data?.balances ?? [];
 
@@ -204,6 +260,7 @@ export function CashAdvances() {
                     {open === b.staffId ? '▾' : '▸'} {b.displayName}
                   </button>
                   {b.kind === 'receptionist' && <span className="ml-2 text-xs text-stone-500">Receptionist</span>}
+                  {!b.active && <span className="ml-2 text-xs text-stone-500">Left</span>}
                 </td>
                 <td className={`${td} text-right tabular-nums`}>{b.balance ? peso(b.balance) : '—'}</td>
                 <td className={`${td} text-right tabular-nums`}>
@@ -236,7 +293,12 @@ export function CashAdvances() {
                         Opening balance
                       </button>
                     )}
-                    {b.unreleased ? (
+                    {canOpening && b.balance > 0 && (
+                      <button type="button" className="text-xs text-stone-500 underline" onClick={() => setWritingOff(b)}>
+                        Write off
+                      </button>
+                    )}
+                    {!b.active ? null : b.unreleased ? (
                       <Link to={`/payroll/${b.unreleased.payrollId}`} className="inline-flex h-8 items-center rounded-md border border-amber-300 bg-amber-50 px-3 text-sm font-medium text-amber-900 hover:bg-amber-100">
                         {b.unreleased.left > 0 ? 'Hand over part' : 'Mark paid in full'}
                       </Link>
@@ -262,6 +324,7 @@ export function CashAdvances() {
       {giving && <GiveDialog person={giving} onClose={() => setGiving(null)} />}
       {opening && <OpeningDialog person={opening} onClose={() => setOpening(null)} />}
       {repaying && <RepaymentDialog person={repaying} onClose={() => setRepaying(null)} />}
+      {writingOff && <WriteOffDialog person={writingOff} onClose={() => setWritingOff(null)} />}
     </Card>
   );
 }

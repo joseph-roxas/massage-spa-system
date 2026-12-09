@@ -4,7 +4,7 @@ import { longDate, peso } from '../lib/format';
 import { payWeekEnd, useMyPay, useMyPayslip, type MyPay } from '../lib/payroll';
 import { PayslipSheet } from './payroll/PayslipPage';
 
-const ENTRY_LABEL = { opening: 'Owed before the system', advance: 'Cash Advance', repayment: 'Repaid from payroll' } as const;
+const ENTRY_LABEL = { opening: 'Owed before the system', advance: 'Cash Advance', repayment: 'Repaid from payroll', write_off: 'Written off' } as const;
 
 function CashAdvanceHistory({ ca, repayment }: { ca: NonNullable<MyPay['ca']>; repayment: number }) {
   return (
@@ -42,8 +42,9 @@ function CashAdvanceHistory({ ca, repayment }: { ca: NonNullable<MyPay['ca']>; r
                 <td className={td}>
                   {ENTRY_LABEL[e.entry]}
                   {e.weekStart && <span className="text-stone-500"> · week of {longDate(e.weekStart)}</span>}
+                  {e.note && <span className="text-stone-500"> · {e.note}</span>}
                 </td>
-                <td className={`${td} text-right tabular-nums`}>{e.entry === 'repayment' ? `−${peso(e.amount)}` : peso(e.amount)}</td>
+                <td className={`${td} text-right tabular-nums`}>{e.entry === 'repayment' || e.entry === 'write_off' ? `−${peso(e.amount)}` : peso(e.amount)}</td>
               </tr>
             ))}
           </tbody>

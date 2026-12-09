@@ -141,6 +141,8 @@ export type Balance = {
   displayName: string;
   kind: PayrollKind;
   balance: number;
+  /** False once they have left; listed only while they still owe. */
+  active: boolean;
   /** Therapist: only open while last week's payroll is generated and still a draft. */
   cap?: { week: PayWeek; net: number; taken: number; cap: number; open: boolean; reason: 'not_generated' | 'approved' | null; nextWeek: string | null; nextFrom: string | null };
   /** Therapist: an approved payroll not yet fully released; no Cash Advance until it is. */
@@ -207,9 +209,10 @@ export type MyPay = {
   payslips: { id: string; weekStart: string; net: number; releasedAt: string | null }[];
   pastPayslips: { id: string; weekStart: string; weekEnd: string; paidOn: string | null; net: number }[];
   ca: {
-    entries: { id: string; entry: 'opening' | 'advance' | 'repayment'; amount: number; date: string; weekStart: string | null }[];
+    entries: { id: string; entry: 'opening' | 'advance' | 'repayment' | 'write_off'; amount: number; date: string; weekStart: string | null; note: string | null }[];
     totalTaken: number;
     totalRepaid: number;
+    writtenOff: number;
     balance: number;
   } | null;
 };

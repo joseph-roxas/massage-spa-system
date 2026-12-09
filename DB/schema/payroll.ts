@@ -237,3 +237,22 @@ export const openingBasicPay = sqliteTable(
   },
   (t) => [uniqueIndex('opening_basic_pay_year_staff_idx').on(t.year, t.staffId)],
 );
+
+/**
+ * A Receptionist's day the Super Admin chose not to pay, with the reason: a short clock-in, or the
+ * days after a last working day (Final pay). Its time record stays; the day pays nothing.
+ */
+export const unpaidDays = sqliteTable(
+  'unpaid_days',
+  {
+    id: text('id').primaryKey(),
+    staffId: text('staff_id')
+      .notNull()
+      .references(() => staff.id),
+    day: text('day').notNull(),
+    reason: text('reason').notNull(),
+    createdAt: text('created_at').notNull(),
+    createdBy: text('created_by').references(() => users.id),
+  },
+  (t) => [uniqueIndex('unpaid_days_staff_day_idx').on(t.staffId, t.day)],
+);

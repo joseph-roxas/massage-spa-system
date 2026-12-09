@@ -123,6 +123,8 @@ export type ReceptionistDay = {
   total: number;
   /** Missing on Payrolls made before Payslip lines. */
   dailyRate?: number;
+  /** The Super Admin chose not to pay the day: the reason. */
+  notPaid?: string;
 };
 
 export const DAY_KIND_LABELS: Record<DayKind, string> = {
@@ -193,7 +195,7 @@ export type RecordWeek = { staffId: string; displayName: string; gross: number; 
 export const usePayWeek = (start: string) =>
   useQuery({
     queryKey: ['payroll', 'week', start],
-    queryFn: () => api<{ week: PayWeek; ended: boolean; unclosedDays: string[]; kinds: PayrollKind[]; beforeGoLive: BeforeGoLive[] | null; fromRecords: RecordWeek[]; payrolls: Payroll[] }>(`/payroll/weeks/${start}`),
+    queryFn: () => api<{ week: PayWeek; ended: boolean; unclosedDays: string[]; kinds: PayrollKind[]; beforeGoLive: BeforeGoLive[] | null; fromRecords: RecordWeek[]; finalPay?: { staffId: string; displayName: string; lastWorked: string }[]; payrolls: Payroll[] }>(`/payroll/weeks/${start}`),
     placeholderData: (prev) => prev,
   });
 

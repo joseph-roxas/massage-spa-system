@@ -65,6 +65,7 @@ beforeEach(async () => {
   const w = last();
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM ca_ledger`),
+    env.DB.prepare(`DELETE FROM unpaid_days`),
     env.DB.prepare(`DELETE FROM deduction_ledger`),
     env.DB.prepare(`DELETE FROM past_therapist_weeks`),
     // These tests are about the sums, not the floor or the go-live week.
@@ -543,5 +544,78 @@ describe('Cash Advance corrections', () => {
 
     expect((await admin.post('/cash-advances/write-off', { staffId: r, amount: 300000, reason: 'Left the job' })).status).toBe(201);
     expect(await owes(admin, r)).toBe(0);
+  });
+});
+
+describe('Receptionist days not paid, and Final pay', () => {
+  type Day = { date: string; worked: boolean; total: number; notPaid?: string };
+  const payslip = async (c: Client, id: string) => json<{ payroll: Payroll & { days: Day[] } }>(await c.get(`/payrolls/${id}`));
+
+  it('lets the Super Admin leave a day of a draft unpaid, with the reason, kept when the week is generated again', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const r = await newStaff(admin, { kind: 'receptionist', dailyRate: 69200 });
+    const [, mon, tue] = lastDays();
+    await punched(r, mon!, '14:00', '23:00');
+    await punched(r, tue!, '14:00', '18:00'); // a few hours only
+    await admin.post(`/payroll/weeks/${last().start}/generate`, { kind: 'receptionist' });
+    const p = mine(await weekOf(admin), r);
+    const full = p.gross;
+
+    expect((await desk.send('PUT', `/payrolls/${p.id}/unpaid-days/${tue}`, { reason: 'Came in for an hour only' })).status).toBe(404);
+    expect((await admin.send('PUT', `/payrolls/${p.id}/unpaid-days/${tue}`, { reason: '' })).status).toBe(400);
+    expect((await admin.send('PUT', `/payrolls/${p.id}/unpaid-days/2020-01-01`, { reason: 'Came in for an hour only' })).status).toBe(422);
+    expect((await admin.send('PUT', `/payrolls/${p.id}/unpaid-days/${tue}`, { reason: 'Came in for an hour only' })).status).toBe(200);
+
+    let slip = await payslip(admin, p.id);
+    expect(slip.payroll.gross).toBe(69200);
+    expect(slip.payroll.gross).toBeLessThan(full);
+    expect(slip.payroll.days.find((d) => d.date === tue)).toMatchObject({ worked: false, total: 0, notPaid: 'Came in for an hour only' });
+    // The time record stays.
+    expect((await env.DB.prepare(`SELECT count(*) AS n FROM dtr WHERE staff_id = ?`).bind(r).first<{ n: number }>())!.n).toBe(2);
+
+    await admin.post(`/payroll/weeks/${last().start}/generate`, { kind: 'receptionist' });
+    const again = mine(await weekOf(admin), r);
+    expect(again.gross).toBe(69200);
+
+    expect((await admin.send('DELETE', `/payrolls/${again.id}/unpaid-days/${tue}`)).status).toBe(200);
+    slip = await payslip(admin, again.id);
+    expect(slip.payroll.gross).toBe(full);
+    expect(slip.payroll.days.find((d) => d.date === tue)!.notPaid).toBeUndefined();
+
+    await admin.post(`/payrolls/${again.id}/approve`);
+    expect(await json(await admin.send('PUT', `/payrolls/${again.id}/unpaid-days/${tue}`, { reason: 'Too late' }))).toMatchObject({ error: 'not_draft' });
+  });
+
+  it('pays a Receptionist who has left before the week is over, up to her last working day', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const r = await newStaff(admin, { kind: 'receptionist', dailyRate: 69200 });
+    const week = payWeekOf(businessDayOf(new Date()));
+    await punched(r, week.start, '14:00', '23:00');
+
+    const final = (body: Record<string, unknown>) => admin.post(`/payroll/weeks/${week.start}/final-pay`, { staffId: r, lastDay: week.start, ...body });
+    // Not offered, nor allowed, while she is still active.
+    expect((await json<{ finalPay: unknown[] }>(await admin.get(`/payroll/weeks/${week.start}`))).finalPay).toEqual([]);
+    expect(await json(await final({}))).toMatchObject({ error: 'still_active' });
+    await env.DB.prepare(`UPDATE staff SET active = 0 WHERE id = ?`).bind(r).run();
+
+    expect((await json<{ finalPay: { staffId: string }[] }>(await admin.get(`/payroll/weeks/${week.start}`))).finalPay).toEqual([expect.objectContaining({ staffId: r, lastWorked: week.start })]);
+    expect((await json<{ finalPay?: unknown[] }>(await desk.get(`/payroll/weeks/${week.start}`))).finalPay ?? []).toEqual([]);
+    expect((await desk.post(`/payroll/weeks/${week.start}/final-pay`, { staffId: r, lastDay: week.start })).status).toBe(403);
+    expect((await final({ lastDay: week.end })).status).toBe(week.end > businessDayOf(new Date()) ? 422 : 201);
+    // Normal generation still waits for the week to end.
+    expect(await json(await admin.post(`/payroll/weeks/${week.start}/generate`, { kind: 'receptionist' }))).toMatchObject({ error: 'week_not_over' });
+
+    const res = await final({});
+    expect(res.status).toBe(201);
+    const { id } = await json<{ id: string }>(res);
+    const slip = await payslip(admin, id);
+    expect(slip.payroll).toMatchObject({ status: 'draft', gross: 69200 * 1.3 });
+    expect(slip.payroll.days.filter((d) => d.notPaid === 'After the last working day')).toHaveLength(6);
+
+    expect((await admin.post(`/payrolls/${id}/approve`)).status).toBe(200);
+    expect((await json<{ finalPay: unknown[] }>(await admin.get(`/payroll/weeks/${week.start}`))).finalPay).toEqual([]);
+    expect(await json(await final({}))).toMatchObject({ error: 'not_draft' });
   });
 });

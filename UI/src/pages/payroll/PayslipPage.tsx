@@ -199,7 +199,7 @@ function TherapistDays({ days }: { days: TherapistDay[] }) {
 
 const mins = (m: number) => (m ? `${m} min` : '—');
 
-function ReceptionistDays({ days }: { days: ReceptionistDay[] }) {
+function ReceptionistDays({ days, dayAction }: { days: ReceptionistDay[]; dayAction?: (d: ReceptionistDay) => ReactNode }) {
   return (
     <table className="w-full">
       <thead>
@@ -209,6 +209,7 @@ function ReceptionistDays({ days }: { days: ReceptionistDay[] }) {
           <th className={`${th} text-right`}>Late / Undertime</th>
           <th className={`${th} text-right`}>Overtime</th>
           <th className={`${th} text-right`}>Pay</th>
+          {dayAction && <th className={`${th} print:hidden`} />}
         </tr>
       </thead>
       <tbody className="divide-y divide-stone-100">
@@ -216,11 +217,16 @@ function ReceptionistDays({ days }: { days: ReceptionistDay[] }) {
           <tr key={d.date} className={d.total ? '' : 'text-stone-400'}>
             <td className={td}>{shortDay(d.date)}</td>
             <td className={td}>
-              {[d.kind === 'ordinary' ? null : DAY_KIND_LABELS[d.kind], d.worked ? null : d.holidayPay ? 'not worked, paid' : 'off'].filter(Boolean).join(' · ')}
+              {d.notPaid !== undefined ? (
+                <span className="text-stone-600">Not paid · {d.notPaid}</span>
+              ) : (
+                [d.kind === 'ordinary' ? null : DAY_KIND_LABELS[d.kind], d.worked ? null : d.holidayPay ? 'not worked, paid' : 'off'].filter(Boolean).join(' · ')
+              )}
             </td>
             <td className={`${td} text-right tabular-nums`}>{d.worked ? `${mins(d.lateMin)} / ${mins(d.undertimeMin)}` : ''}</td>
             <td className={`${td} text-right tabular-nums`}>{d.overtimeMin ? `${d.overtimeMin} min · ${peso(d.overtimePay)}` : ''}</td>
             <td className={`${td} text-right tabular-nums`}>{d.total ? peso(d.total) : '—'}</td>
+            {dayAction && <td className={`${td} text-right print:hidden`}>{dayAction(d)}</td>}
           </tr>
         ))}
       </tbody>
@@ -252,7 +258,18 @@ function RepaymentEditor({ payroll, balance }: { payroll: Payroll; balance: numb
 }
 
 /** The printable payslip: coverage, each day, every line and net pay. `children` go under net pay. */
-export function PayslipSheet({ payroll: p, week, children }: { payroll: Payroll & { days: (TherapistDay | ReceptionistDay)[] }; week: PayWeek; children?: ReactNode }) {
+export function PayslipSheet({
+  payroll: p,
+  week,
+  children,
+  dayAction,
+}: {
+  payroll: Payroll & { days: (TherapistDay | ReceptionistDay)[] };
+  week: PayWeek;
+  children?: ReactNode;
+  /** A control for each Receptionist day, e.g. Don't pay this day; not printed. */
+  dayAction?: (d: ReceptionistDay) => ReactNode;
+}) {
   const dailyRate = p.kind === 'receptionist' ? (p.days as ReceptionistDay[]).find((d) => d.dailyRate !== undefined)?.dailyRate : undefined;
   return (
     <section className="space-y-5 rounded-lg border border-stone-200 bg-white p-6 print:border-0 print:p-0">
@@ -277,7 +294,7 @@ export function PayslipSheet({ payroll: p, week, children }: { payroll: Payroll 
         <Badge tone={STATUS_TONE[p.status]}>{STATUS_LABELS[p.status]}</Badge>
       </header>
 
-      {p.kind === 'therapist' ? <TherapistDays days={p.days as TherapistDay[]} /> : <ReceptionistDays days={p.days as ReceptionistDay[]} />}
+      {p.kind === 'therapist' ? <TherapistDays days={p.days as TherapistDay[]} /> : <ReceptionistDays days={p.days as ReceptionistDay[]} dayAction={dayAction} />}
 
       <PayslipLines payroll={p} />
       <div className="ml-auto max-w-sm">
@@ -409,7 +426,32 @@ export function PayslipPage() {
         </section>
       )}
 
-      <PayslipSheet payroll={p} week={week}>
+      <PayslipSheet
+        payroll={p}
+        week={week}
+        dayAction={
+          p.kind === 'receptionist' && p.status === 'draft' && canApprove
+            ? (d) =>
+                d.notPaid !== undefined ? (
+                  <button type="button" className="text-xs text-teal-800 underline" disabled={act.isPending} onClick={() => act.mutate({ path: `/payrolls/${p.id}/unpaid-days/${d.date}`, method: 'DELETE' })}>
+                    Pay this day
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="text-xs text-stone-500 underline"
+                    disabled={act.isPending}
+                    onClick={() => {
+                      const reason = prompt(`Don’t pay ${longDate(d.date)}? Its time record stays; the day pays nothing. Give a short reason:`);
+                      if (reason && reason.trim().length >= 3) act.mutate({ path: `/payrolls/${p.id}/unpaid-days/${d.date}`, method: 'PUT', body: { reason } });
+                    }}
+                  >
+                    Don’t pay this day
+                  </button>
+                )
+            : undefined
+        }
+      >
         {advances.length > 0 && (
           <div className="text-sm">
             <p className="font-medium">Cash Advances deducted</p>

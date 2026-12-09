@@ -274,6 +274,8 @@ export type ReceptionistDay = {
   premium: Centavos;
   lateDeduction: Centavos;
   undertimeDeduction: Centavos;
+  /** Set when the Super Admin chose not to pay the day: the reason. The day then pays nothing. */
+  notPaid?: string;
 };
 
 type Entry = { clockIn: Date; clockOut: Date };
@@ -372,6 +374,29 @@ export function receptionistDay(input: {
     premium,
     lateDeduction,
     undertimeDeduction: (lost - lateDeduction) as Centavos,
+  };
+}
+
+/** A day the Super Admin chose not to pay: nothing earned, not counted as present, no holiday pay. */
+export function unpaidDay(day: ReceptionistDay, reason: string): ReceptionistDay {
+  const zero = 0 as Centavos;
+  return {
+    ...day,
+    worked: false,
+    lateMin: 0,
+    undertimeMin: 0,
+    overtimeMin: 0,
+    paidMin: 0,
+    basic: zero,
+    dayPay: zero,
+    overtimePay: zero,
+    holidayPay: zero,
+    total: zero,
+    fullBasic: zero,
+    premium: zero,
+    lateDeduction: zero,
+    undertimeDeduction: zero,
+    notPaid: reason,
   };
 }
 

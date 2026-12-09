@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { businessDayOf, lastCompletedPayWeek, weekdayOf } from '@spa/domain';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { businessDayOf, daysOf, lastCompletedPayWeek, weekdayOf } from '@spa/domain';
 import { Alert, Badge, Button, Card, Checkbox, Input, td, th } from '../components/ui';
 import { useCan } from '../lib/auth';
 import { longDate, parsePesos, peso, pesosText } from '../lib/format';
@@ -155,6 +155,43 @@ function WeekTable({ kind, start, rows, ready }: { kind: PayrollKind; start: str
   );
 }
 
+/** Final pay for a Receptionist who has left, before the week is over. Shown to the Super Admin only. */
+function FinalPayCard({ person, start, days }: { person: { staffId: string; displayName: string; lastWorked: string }; start: string; days: string[] }) {
+  const act = usePayrollAction();
+  const navigate = useNavigate();
+  // The last clock-in this week, to start with.
+  const [lastDay, setLastDay] = useState(days.includes(person.lastWorked) ? person.lastWorked : (days.at(-1) ?? start));
+  return (
+    <Card title={`Final pay · ${person.displayName}`}>
+      {act.error && <Alert>{act.error.message}</Alert>}
+      <p className="mb-3 text-sm text-stone-600">
+        {person.displayName} has left. This week’s pay can be prepared now, up to the last working day; the days after it are not paid. It is a draft you check and approve as usual.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-sm">
+          <span className="mb-1 block font-medium">Last working day</span>
+          <select className="h-9 rounded-md border border-stone-300 bg-white px-2 text-sm" value={lastDay} onChange={(e) => setLastDay(e.target.value)}>
+            {days.map((d) => (
+              <option key={d} value={d}>
+                {longDate(d)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button
+          disabled={act.isPending}
+          onClick={() =>
+            confirm(`Prepare ${person.displayName}’s final pay up to ${longDate(lastDay)}? The days after it will not be paid.`) &&
+            act.mutate({ path: `/payroll/weeks/${start}/final-pay`, body: { staffId: person.staffId, lastDay } }, { onSuccess: (r) => navigate(`/payroll/${(r as { id: string }).id}`) })
+          }
+        >
+          Prepare final pay
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 /** A week from before go-live: read only, from the owner's records. */
 function RecordWeekTable({ rows }: { rows: RecordWeek[] }) {
   const total = (pick: (r: RecordWeek) => number) => rows.reduce((s, r) => s + pick(r), 0);
@@ -305,6 +342,9 @@ export function PayrollPage() {
           {data && data.ended && data.unclosedDays.length > 0 && (
             <Alert>Close {data.unclosedDays.map(longDate).join(', ')} before generating this week’s payroll.</Alert>
           )}
+          {data?.finalPay?.map((p) => (
+            <FinalPayCard key={p.staffId} person={p} start={data.week.start} days={daysOf(data.week).filter((d) => d <= today)} />
+          ))}
           {data?.beforeGoLive && <BeforeGoLiveCard key={data.week.start} people={data.beforeGoLive} start={data.week.start} />}
           {data && data.fromRecords.length > 0 ? (
             <RecordWeekTable rows={data.fromRecords} />

@@ -4,12 +4,12 @@ import { onBusinessDay } from '@spa/domain';
 import { Alert, Badge, Button, Card, Field, Input, Select, td, th } from '../components/ui';
 import { api } from '../lib/api';
 import { useRooms, useServices } from '../lib/catalogue';
-import { manilaTime } from '../lib/attendance';
+import { manilaTime, useClockStaff } from '../lib/attendance';
 import { longDate, parsePesos, peso, todayManila } from '../lib/format';
 import { TimeInput } from '../components/TimeInput';
 
 type PaymentLine = { id: string; method: string; amount: number; gcashRef: string | null };
-type DayRow = { date: string; closedAt: string | null; expectedCash: number | null; expectedGcash: number | null; countedCash: number | null; variance: number | null };
+type DayRow = { date: string; closedAt: string | null; expectedCash: number | null; expectedGcash: number | null; countedCash: number | null; variance: number | null; closeNote: string | null };
 type Detail = {
   day: DayRow | null;
   services: {
@@ -25,6 +25,9 @@ type Detail = {
     enteredLate: boolean;
     /** An Added Service, which Remove service can take out. */
     addedService: boolean;
+    therapistId: string | null;
+    /** Nothing follows it, so Add a service after this can go here. */
+    last: boolean;
     /** Minutes of added time (Top-ups). */
     addedMin: number;
     sale: { id: string; regularPrice: number; discountType: string; discountAmount: number; amountDue: number; topUpsTotal: number; payments: PaymentLine[] } | null;
@@ -32,7 +35,7 @@ type Detail = {
   voucherSales: { id: string; serviceName: string; buyerName: string | null; qtyPaid: number; qtyFree: number; total: number; createdAt: string; serials: string[]; payments: PaymentLine[] }[];
 };
 type ServiceRow = Detail['services'][number];
-type What = 'start' | 'service' | 'room' | 'added' | 'payment' | 'remove';
+type What = 'start' | 'service' | 'room' | 'added' | 'payment' | 'remove' | 'add';
 
 const DISCOUNT_LABELS: Record<string, string> = { none: 'None', promo: 'Promo', senior: 'Senior Citizen', pwd: 'PWD', voucher: 'Voucher', complimentary: 'Complimentary' };
 const METHOD_LABELS: Record<string, string> = { cash: 'Cash', gcash: 'GCash' };
@@ -94,6 +97,7 @@ export function CorrectSalesPage() {
     added: r.addedMin === 0 ? 'none added' : !r.sale ? 'not checked out' : r.sale.discountType === 'voucher' ? 'paid with a Voucher' : null,
     payment: !r.sale ? 'not checked out' : r.sale.payments.length === 0 ? 'nothing was paid' : null,
     remove: !r.addedService ? 'only an Added Service' : !r.sale ? 'not checked out: the desk can cancel it' : null,
+    add: !r.sale ? 'not checked out' : !r.last ? 'add it after the last service' : null,
   });
 
   const why = (
@@ -174,6 +178,8 @@ export function CorrectSalesPage() {
         );
       case 'payment':
         return <PaymentEditor kind="sale" lines={r.sale!.payments} day={d ?? null} onCancel={close} onSaved={close} />;
+      case 'add':
+        return <AddServiceEditor r={r} day={day} dayRow={d ?? null} onCancel={close} onSaved={close} />;
       case 'remove': {
         const sum = (method: string) => r.sale!.payments.filter((p) => p.method === method).reduce((t, p) => t + p.amount, 0);
         const closed = d?.closedAt && d.expectedCash !== null ? d : null;
@@ -211,7 +217,7 @@ export function CorrectSalesPage() {
         <div>
           <h1 className="text-2xl font-semibold">Correct sales</h1>
           <p className="text-sm text-stone-600">
-            Fix when a service really started, which service or room it was, added time or an Added Service entered by mistake, how a sale was paid, or what was really counted at a Day Close.
+            Fix when a service really started, which service or room it was, added time or an Added Service entered by mistake or forgotten, how a sale was paid, or what was really counted at a Day Close.
           </p>
         </div>
         <Field label="Business Day">
@@ -240,6 +246,11 @@ export function CorrectSalesPage() {
                 </Button>
               )}
             </p>
+            {d.closeNote && (
+              <p className="text-stone-600">
+                <span className="font-medium">Close note:</span> {d.closeNote}
+              </p>
+            )}
             {counting && (
               <form
                 className="flex flex-wrap items-end gap-3"
@@ -320,6 +331,7 @@ export function CorrectSalesPage() {
                             ['room', 'Room'],
                             ['added', 'Added time'],
                             ['payment', 'Payment method'],
+                            ['add', 'Add a service after this'],
                             ['remove', 'Remove service'],
                           ].map(([what, label]) => ({ value: what as What, label: label!, blocked: b[what as What] }))}
                           onPick={(what) => open(r.bookingId, what, r)}
@@ -347,7 +359,9 @@ export function CorrectSalesPage() {
           correct the count if needed. <span className="font-medium">Payment method:</span> Cash or GCash, same amount; the price, Commission and Royalty don’t change, only the day’s expected
           Cash and GCash. A companion who paid for several guests with one GCash transfer: each sale is GCash with that same reference.{' '}
           <span className="font-medium">Remove service:</span> an Added Service entered by mistake comes out whole, added time and all. It counts in no sales, Commission or Royalty, and a closed
-          day’s expected cash drops by what was paid for it; what was counted stays. Refused once that Therapist’s Payroll for the week is approved.
+          day’s expected cash drops by what was paid for it; what was counted stays. Refused once that Therapist’s Payroll for the week is approved.{' '}
+          <span className="font-medium">Add a service after this:</span> an Added Service the desk forgot, after the last service of a paid stay, priced by the checkout rules at its start and paid by
+          the method you pick; a closed day’s expected cash rises by it and what was counted stays. Not if the Therapist or Room was busy then, or the Therapist’s Payroll is approved.
         </p>
       </Card>
 
@@ -441,6 +455,177 @@ function Strip({ title, children, onSubmit, onCancel, pending, disabled, note }:
       </div>
       {note && <p className="mt-2 text-sm text-stone-600">{note}</p>}
     </form>
+  );
+}
+
+const DISCOUNTS = [
+  ['none', 'None (a running Promo applies by itself)'],
+  ['senior', 'Senior Citizen'],
+  ['pwd', 'PWD'],
+  ['complimentary', 'Complimentary'],
+] as const;
+type AddDiscount = (typeof DISCOUNTS)[number][0];
+type AddPreview = {
+  startedAt: string;
+  doneAt: string;
+  therapistName: string;
+  regularPrice: number;
+  discount: { type: string; amount: number };
+  amountDue: number;
+  commissionAmount: number;
+  day: { expectedCash: number; expectedGcash: number; variance: number | null } | null;
+};
+
+/** An Added Service the desk forgot: after the last Service of a paid stay, priced by the checkout rules, paid by the method picked. */
+function AddServiceEditor({ r, day, dayRow, onCancel, onSaved }: { r: ServiceRow; day: string; dayRow: DayRow | null; onCancel: () => void; onSaved: () => void }) {
+  const qc = useQueryClient();
+  const services = useServices();
+  const staff = useClockStaff();
+  const [serviceId, setServiceId] = useState('');
+  const [therapistId, setTherapistId] = useState(r.therapistId ?? '');
+  const [time, setTime] = useState(manilaTime24(r.doneAt));
+  const [discount, setDiscount] = useState<AddDiscount>('none');
+  const [idNumber, setIdNumber] = useState('');
+  const [method, setMethod] = useState('cash');
+  const [gcashRef, setGcashRef] = useState('');
+  const [reason, setReason] = useState('');
+  const statutory = discount === 'senior' || discount === 'pwd' ? discount : null;
+  // The preview is priced before the ID number or reason is typed; saving sends the real ones.
+  const priceBody = {
+    afterBookingId: r.bookingId,
+    serviceId,
+    therapistId: therapistId || undefined,
+    startedAt: time ? onBusinessDay(day, time).toISOString() : undefined,
+    statutory: statutory ? { kind: statutory, idNumber: 'preview' } : null,
+    complimentaryReason: discount === 'complimentary' ? 'preview' : null,
+    method,
+  };
+  const preview = useQuery({
+    queryKey: ['add-service-preview', priceBody],
+    queryFn: () => api<AddPreview>('/sales/add-service', { body: { ...priceBody, preview: true } }),
+    enabled: !!serviceId,
+    retry: false,
+  });
+  const save = useMutation({
+    mutationFn: () =>
+      api('/sales/add-service', {
+        body: {
+          ...priceBody,
+          statutory: statutory ? { kind: statutory, idNumber: idNumber.trim() } : null,
+          complimentaryReason: discount === 'complimentary' ? reason : null,
+          gcashRef: method === 'gcash' ? gcashRef.trim() : null,
+          reason,
+        },
+      }),
+    onSettled: () => {
+      for (const key of ['day-detail', 'front-desk', 'cash', 'close-preview', 'reports', 'dashboard']) qc.invalidateQueries({ queryKey: [key] });
+    },
+    onSuccess: onSaved,
+  });
+  const p = preview.data;
+  const therapists = (staff.data?.staff ?? []).filter((x) => x.kind === 'therapist');
+  const closed = dayRow?.closedAt && dayRow.expectedCash !== null ? dayRow : null;
+  const note = p ? (
+    <>
+      {manilaTime(p.startedAt)}–{manilaTime(p.doneAt)} with {p.therapistName} · {peso(p.amountDue)}
+      {p.discount.amount ? ` after ${DISCOUNT_LABELS[p.discount.type] ?? p.discount.type} −${peso(p.discount.amount)}` : ''} · Commission {peso(p.commissionAmount)}
+      {p.day && closed && (
+        <>
+          {' '}
+          · Expected cash {peso(closed.expectedCash)} → {peso(p.day.expectedCash)}
+          {method === 'gcash' && (
+            <>
+              {' '}
+              · GCash {peso(closed.expectedGcash ?? 0)} → {peso(p.day.expectedGcash)}
+            </>
+          )}{' '}
+          · counted stays {peso(closed.countedCash)}
+          {p.day.variance !== null && <> · variance becomes {varianceText(p.day.variance)}</>}
+        </>
+      )}
+    </>
+  ) : null;
+
+  return (
+    <div className="space-y-2">
+      {(save.error || preview.error) && <Alert>{(save.error ?? preview.error)!.message}</Alert>}
+      <Strip
+        title={`Add a service after ${r.serviceName}`}
+        onSubmit={() => save.mutate()}
+        onCancel={onCancel}
+        pending={save.isPending}
+        disabled={!p || (statutory !== null && idNumber.trim().length < 3) || (method === 'gcash' && !gcashRef.trim())}
+        note={note}
+      >
+        <div className="w-72">
+          <Field label="Service">
+            <Select required value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
+              <option value="">Choose a service…</option>
+              {(services.data?.services ?? [])
+                .filter((x) => x.active)
+                .map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.code} · {x.name}
+                  </option>
+                ))}
+            </Select>
+          </Field>
+        </div>
+        <div className="w-44">
+          <Field label="Therapist">
+            <Select value={therapistId} onChange={(e) => setTherapistId(e.target.value)}>
+              {!therapists.some((t) => t.id === therapistId) && <option value={therapistId}>{r.therapistName}</option>}
+              {therapists.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.displayName}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <Field label="Started">
+          <TimeInput required value={time} onChange={setTime} className="w-60" />
+        </Field>
+        <div className="w-56">
+          <Field label="Discount">
+            <Select value={discount} onChange={(e) => setDiscount(e.target.value as AddDiscount)}>
+              {DISCOUNTS.map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        {statutory && (
+          <Field label="ID number">
+            <div className="w-40">
+              <Input required minLength={3} value={idNumber} onChange={(e) => setIdNumber(e.target.value)} />
+            </div>
+          </Field>
+        )}
+        <div className="w-32">
+          <Field label="Paid by">
+            <Select value={method} onChange={(e) => setMethod(e.target.value)}>
+              <option value="cash">Cash</option>
+              <option value="gcash">GCash</option>
+            </Select>
+          </Field>
+        </div>
+        {method === 'gcash' && (
+          <Field label="GCash reference">
+            <div className="w-44">
+              <Input required maxLength={40} value={gcashRef} onChange={(e) => setGcashRef(e.target.value)} />
+            </div>
+          </Field>
+        )}
+        <Field label="Why">
+          <div className="w-64">
+            <Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </div>
+        </Field>
+      </Strip>
+    </div>
   );
 }
 

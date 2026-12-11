@@ -246,7 +246,8 @@ A Real FOC granted only by the Super Admin, with a reason.
 _Avoid_: Comp, freebie
 
 **Payment Method**:
-How money is received: Cash or GCash.
+How money is received: Cash or GCash. It says nothing of who paid: when a companion pays for several Guests with one GCash transfer, each Sale is GCash with that same reference. A method entered wrongly is put right by the Super Admin under Correct sales (Correct payment method), even on a closed day.
+_Avoid_: Paid by companion (as a method)
 
 **Royalty Gross Sales**:
 For a calendar month: money received for Services after Discounts, less the Owner's Set-aside (never more than a Service paid). Vouchers sold are not counted, and Voucher redemptions and Real FOCs add nothing. The franchisor gets it day by day with each Royalty.

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { onBusinessDay } from '@spa/domain';
 import { Alert, Badge, Button, Card, Field, Input, Select, td, th } from '../components/ui';
@@ -8,8 +8,10 @@ import { manilaTime } from '../lib/attendance';
 import { longDate, parsePesos, peso, todayManila } from '../lib/format';
 import { TimeInput } from '../components/TimeInput';
 
+type PaymentLine = { id: string; method: string; amount: number; gcashRef: string | null };
+type DayRow = { date: string; closedAt: string | null; expectedCash: number | null; expectedGcash: number | null; countedCash: number | null; variance: number | null };
 type Detail = {
-  day: { date: string; closedAt: string | null; expectedCash: number | null; expectedGcash: number | null; countedCash: number | null; variance: number | null } | null;
+  day: DayRow | null;
   services: {
     bookingId: string;
     guestName: string | null;
@@ -23,11 +25,15 @@ type Detail = {
     enteredLate: boolean;
     /** Minutes of added time (Top-ups). */
     addedMin: number;
-    sale: { id: string; regularPrice: number; discountType: string; discountAmount: number; amountDue: number; topUpsTotal: number; payments: { method: string; amount: number }[] } | null;
+    sale: { id: string; regularPrice: number; discountType: string; discountAmount: number; amountDue: number; topUpsTotal: number; payments: PaymentLine[] } | null;
   }[];
+  voucherSales: { id: string; serviceName: string; buyerName: string | null; qtyPaid: number; qtyFree: number; total: number; createdAt: string; serials: string[]; payments: PaymentLine[] }[];
 };
+type ServiceRow = Detail['services'][number];
+type What = 'start' | 'service' | 'room' | 'added' | 'payment';
 
 const DISCOUNT_LABELS: Record<string, string> = { none: 'None', promo: 'Promo', senior: 'Senior Citizen', pwd: 'PWD', voucher: 'Voucher', complimentary: 'Complimentary' };
+const METHOD_LABELS: Record<string, string> = { cash: 'Cash', gcash: 'GCash' };
 
 function yesterday() {
   const d = new Date(`${todayManila()}T00:00:00Z`);
@@ -35,7 +41,12 @@ function yesterday() {
   return d.toISOString().slice(0, 10);
 }
 
-/** Super Admin: fix a finished Service's start time (re-pricing its Sale) or a closed day's cash count, after the fact. */
+/** "₱750.00 Cash", or "₱400.00 Cash + ₱350.00 GCash" for a split payment. */
+function paidText(lines: PaymentLine[]) {
+  return lines.map((p) => `${peso(p.amount)} ${METHOD_LABELS[p.method] ?? p.method}`).join(' + ');
+}
+
+/** Super Admin: fix a finished Service or a Voucher sale after the fact, or a closed day's cash count. */
 export function CorrectSalesPage() {
   const qc = useQueryClient();
   const [day, setDay] = useState(yesterday());
@@ -43,10 +54,10 @@ export function CorrectSalesPage() {
   const act = useMutation({
     mutationFn: (req: { path: string; body: unknown }) => api(req.path, { body: req.body }),
     onSettled: () => {
-      for (const key of ['day-detail', 'front-desk', 'cash', 'close-preview', 'reports', 'dashboard']) qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ['day-detail', 'front-desk', 'cash', 'close-preview', 'reports', 'dashboard', 'voucher-sales']) qc.invalidateQueries({ queryKey: [key] });
     },
   });
-  const [editing, setEditing] = useState<{ id: string; what: 'start' | 'service' | 'room' | 'added' } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; what: What } | null>(null);
   const [removeMin, setRemoveMin] = useState(30);
   const [roomId, setRoomId] = useState('');
   const rooms = useRooms();
@@ -58,47 +69,123 @@ export function CorrectSalesPage() {
   const [counted, setCounted] = useState('');
   const d = detail.data?.day;
   const rows = detail.data?.services ?? [];
+  const soldVouchers = detail.data?.voucherSales ?? [];
 
-  const startEdit = (id: string, startedAt: string) => {
-    setEditing({ id, what: 'start' });
-    setTime(manilaTime24(startedAt));
+  const open = (id: string, what: What, r?: ServiceRow) => {
+    setEditing({ id, what });
     setReason('');
     act.reset();
+    if (!r) return;
+    if (what === 'start') setTime(manilaTime24(r.startedAt));
+    if (what === 'service') setServiceId(r.serviceId);
+    if (what === 'room') setRoomId(r.roomId ? String(r.roomId) : '');
+    if (what === 'added') setRemoveMin(30);
   };
-  const startService = (id: string, current: string) => {
-    setEditing({ id, what: 'service' });
-    setServiceId(current);
-    setReason('');
-    act.reset();
+  const close = () => setEditing(null);
+  const save = (path: string, body: unknown) => act.mutate({ path, body }, { onSuccess: close });
+
+  /** Why each correction can't be made on this row, or null when it can. */
+  const blocks = (r: ServiceRow): Record<What, string | null> => ({
+    start: null,
+    service: !r.sale ? 'not checked out' : r.sale.discountType === 'voucher' ? 'paid with a Voucher: void and check out again' : r.addedMin > 0 ? 'has added time: remove it first' : null,
+    room: null,
+    added: r.addedMin === 0 ? 'none added' : !r.sale ? 'not checked out' : r.sale.discountType === 'voucher' ? 'paid with a Voucher' : null,
+    payment: !r.sale ? 'not checked out' : r.sale.payments.length === 0 ? 'nothing was paid' : null,
+  });
+
+  const why = (
+    <Field label="Why">
+      <div className="w-64">
+        <Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </div>
+    </Field>
+  );
+
+  const serviceEditor = (r: ServiceRow, what: What) => {
+    switch (what) {
+      case 'start':
+        return (
+          <Strip title="Correct start time" onSubmit={() => save('/sales/correct-start', { bookingId: r.bookingId, startedAt: onBusinessDay(day, time).toISOString(), reason })} onCancel={close} pending={act.isPending}>
+            <Field label="Really started">
+              <TimeInput required value={time} onChange={setTime} className="w-60" />
+            </Field>
+            {why}
+          </Strip>
+        );
+      case 'service':
+        return (
+          <Strip title="Correct service" onSubmit={() => save('/sales/correct-service', { bookingId: r.bookingId, serviceId, reason })} onCancel={close} pending={act.isPending} disabled={serviceId === r.serviceId}>
+            <div className="w-72">
+              <Field label="Really served">
+                <Select required value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
+                  {(services.data?.services ?? [])
+                    .filter((s) => s.active || s.id === r.serviceId)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.code} · {s.name}
+                      </option>
+                    ))}
+                </Select>
+              </Field>
+            </div>
+            {why}
+          </Strip>
+        );
+      case 'room':
+        return (
+          <Strip title="Correct room" onSubmit={() => save('/sales/correct-room', { bookingId: r.bookingId, roomId: Number(roomId), reason })} onCancel={close} pending={act.isPending} disabled={!roomId || Number(roomId) === r.roomId}>
+            <div className="w-44">
+              <Field label="Really in">
+                <Select required value={roomId} onChange={(e) => setRoomId(e.target.value)}>
+                  <option value="">Choose a room…</option>
+                  {(rooms.data?.rooms ?? [])
+                    .filter((x) => x.active)
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                </Select>
+              </Field>
+            </div>
+            {why}
+          </Strip>
+        );
+      case 'added':
+        return (
+          <Strip title="Remove added time" onSubmit={() => save('/sales/remove-added-time', { bookingId: r.bookingId, minutes: removeMin, reason })} onCancel={close} pending={act.isPending}>
+            <div className="w-44">
+              <Field label="Remove">
+                <Select required value={removeMin} onChange={(e) => setRemoveMin(Number(e.target.value))}>
+                  {Array.from({ length: r.addedMin / 30 }, (_, i) => (i + 1) * 30).map((m) => (
+                    <option key={m} value={m}>
+                      {hoursText(m)}
+                      {m === r.addedMin ? ' (all of it)' : ''}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            {why}
+          </Strip>
+        );
+      case 'payment':
+        return <PaymentEditor kind="sale" lines={r.sale!.payments} day={d ?? null} onCancel={close} onSaved={close} />;
+    }
   };
-  const startRoom = (id: string, current: number | null) => {
-    setEditing({ id, what: 'room' });
-    setRoomId(current ? String(current) : '');
-    setReason('');
-    act.reset();
-  };
-  const startAdded = (id: string) => {
-    setEditing({ id, what: 'added' });
-    setRemoveMin(30);
-    setReason('');
-    act.reset();
-  };
-  /** Why a sale's added time can't be removed here, or null. */
-  const addedBlock = (r: Detail['services'][number]) => (!r.sale ? 'Not checked out' : r.sale.discountType === 'voucher' ? 'Paid with a Voucher' : null);
-  /** Why a sale's Service can't be corrected here, or null. */
-  const serviceBlock = (r: Detail['services'][number]) =>
-    !r.sale ? 'Not checked out' : r.sale.discountType === 'voucher' ? 'Paid with a Voucher: void and check out again' : r.addedMin > 0 ? 'Has added time: remove it first' : null;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Correct sales</h1>
-          <p className="text-sm text-stone-600">Fix when a service really started, which service or room it was, added time entered by mistake, or what was really counted at a Day Close.</p>
+          <p className="text-sm text-stone-600">
+            Fix when a service really started, which service or room it was, added time entered by mistake, how a sale was paid, or what was really counted at a Day Close.
+          </p>
         </div>
         <Field label="Business Day">
           <div className="w-44">
-            <Input type="date" max={todayManila()} value={day} onChange={(e) => setDay(e.target.value)} />
+            <Input type="date" max={todayManila()} value={day} onChange={(e) => (setDay(e.target.value), close())} />
           </div>
         </Field>
       </div>
@@ -109,12 +196,13 @@ export function CorrectSalesPage() {
           <p className="text-sm text-stone-500">Nothing was recorded on this day.</p>
         ) : !d.closedAt ? (
           <p className="text-sm text-stone-600">
-            <Badge tone="teal">Open</Badge> Not closed yet. A start time can still be corrected; the Day Close will count it.
+            <Badge tone="teal">Open</Badge> Not closed yet. A sale can still be corrected; the Day Close will count it.
           </p>
         ) : (
           <div className="space-y-3 text-sm">
             <p>
-              Expected {peso(d.expectedCash)} cash · counted {peso(d.countedCash)} · {d.variance === 0 ? 'no variance' : d.variance! > 0 ? `over ${peso(d.variance)}` : `short ${peso(-d.variance!)}`}
+              Expected {peso(d.expectedCash)} cash · {peso(d.expectedGcash)} GCash · counted {peso(d.countedCash)} ·{' '}
+              {d.variance === 0 ? 'no variance' : d.variance! > 0 ? `over ${peso(d.variance)}` : `short ${peso(-d.variance!)}`}
               {!counting && (
                 <Button variant="secondary" className="ml-3 h-8 px-3" onClick={() => (setCounting(true), setCounted(String((d.countedCash ?? 0) / 100)), setReason(''), act.reset())}>
                   Correct count
@@ -134,11 +222,7 @@ export function CorrectSalesPage() {
                     <Input required inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} />
                   </div>
                 </Field>
-                <Field label="Why">
-                  <div className="w-72">
-                    <Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} />
-                  </div>
-                </Field>
+                {why}
                 <Button type="submit" disabled={parsePesos(counted) === null || act.isPending}>
                   Save count
                 </Button>
@@ -155,201 +239,247 @@ export function CorrectSalesPage() {
         {rows.length === 0 ? (
           <p className="text-sm text-stone-500">No finished services on this day.</p>
         ) : (
-          <div>
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-stone-200">
-                  <th className={th}>Served</th>
-                  <th className={th}>Guest and service</th>
-                  <th className={th}>Therapist</th>
-                  <th className={th}>Room</th>
-                  <th className={th}>Discount</th>
-                  <th className={`${th} text-right`}>Paid</th>
-                  <th className={th} />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {rows.map((r) => (
-                  <tr key={r.bookingId}>
-                    <td className={`${td} whitespace-nowrap tabular-nums`}>
-                      {manilaTime(r.startedAt)}–{manilaTime(r.doneAt)}
-                      {r.enteredLate && (
-                        <span className="ml-2">
-                          <Badge tone="amber">Entered late</Badge>
-                        </span>
-                      )}
-                    </td>
-                    <td className={td}>
-                      {r.guestName || 'Walk-in guest'} · {r.serviceName}
-                      {r.addedMin > 0 && <span className="text-stone-500"> + {hoursText(r.addedMin)} added</span>}
-                    </td>
-                    <td className={td}>{r.therapistName}</td>
-                    <td className={td}>{r.roomName ?? '—'}</td>
-                    <td className={td}>
-                      {r.sale ? `${DISCOUNT_LABELS[r.sale.discountType] ?? r.sale.discountType}${r.sale.discountAmount ? ` −${peso(r.sale.discountAmount)}` : ''}` : 'Not checked out'}
-                    </td>
-                    <td className={`${td} text-right tabular-nums`}>{r.sale ? peso(r.sale.amountDue) : '—'}</td>
-                    <td className={`${td} text-right`}>
-                      {editing?.id === r.bookingId && editing.what === 'start' ? (
-                        <form
-                          className="flex flex-wrap items-end justify-end gap-2"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            act.mutate(
-                              { path: '/sales/correct-start', body: { bookingId: r.bookingId, startedAt: onBusinessDay(day, time).toISOString(), reason } },
-                              { onSuccess: () => setEditing(null) },
-                            );
-                          }}
-                        >
-                          <Field label="Really started">
-                            <TimeInput required value={time} onChange={setTime} className="w-60" />
-                          </Field>
-                          <Field label="Why">
-                            <div className="w-56">
-                              <Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} />
-                            </div>
-                          </Field>
-                          <Button type="submit" className="h-10" disabled={act.isPending}>
-                            Save
-                          </Button>
-                          <Button type="button" variant="secondary" className="h-10" onClick={() => setEditing(null)}>
-                            Cancel
-                          </Button>
-                        </form>
-                      ) : editing?.id === r.bookingId && editing.what === 'service' ? (
-                        <form
-                          className="flex flex-wrap items-end justify-end gap-2"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            act.mutate({ path: '/sales/correct-service', body: { bookingId: r.bookingId, serviceId, reason } }, { onSuccess: () => setEditing(null) });
-                          }}
-                        >
-                          <div className="w-64">
-                            <Field label="Really served">
-                              <Select required value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
-                                {(services.data?.services ?? [])
-                                  .filter((s) => s.active || s.id === r.serviceId)
-                                  .map((s) => (
-                                    <option key={s.id} value={s.id}>
-                                      {s.code} · {s.name}
-                                    </option>
-                                  ))}
-                              </Select>
-                            </Field>
-                          </div>
-                          <Field label="Why">
-                            <div className="w-56">
-                              <Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} />
-                            </div>
-                          </Field>
-                          <Button type="submit" className="h-10" disabled={act.isPending || serviceId === r.serviceId}>
-                            Save
-                          </Button>
-                          <Button type="button" variant="secondary" className="h-10" onClick={() => setEditing(null)}>
-                            Cancel
-                          </Button>
-                        </form>
-                      ) : editing?.id === r.bookingId && editing.what === 'added' ? (
-                        <form
-                          className="flex flex-wrap items-end justify-end gap-2"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            act.mutate({ path: '/sales/remove-added-time', body: { bookingId: r.bookingId, minutes: removeMin, reason } }, { onSuccess: () => setEditing(null) });
-                          }}
-                        >
-                          <div className="w-44">
-                            <Field label="Remove">
-                              <Select required value={removeMin} onChange={(e) => setRemoveMin(Number(e.target.value))}>
-                                {Array.from({ length: r.addedMin / 30 }, (_, i) => (i + 1) * 30).map((m) => (
-                                  <option key={m} value={m}>
-                                    {hoursText(m)}
-                                    {m === r.addedMin ? ' (all of it)' : ''}
-                                  </option>
-                                ))}
-                              </Select>
-                            </Field>
-                          </div>
-                          <Field label="Why">
-                            <div className="w-56">
-                              <Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} />
-                            </div>
-                          </Field>
-                          <Button type="submit" className="h-10" disabled={act.isPending}>
-                            Save
-                          </Button>
-                          <Button type="button" variant="secondary" className="h-10" onClick={() => setEditing(null)}>
-                            Cancel
-                          </Button>
-                        </form>
-                      ) : editing?.id === r.bookingId && editing.what === 'room' ? (
-                        <form
-                          className="flex flex-wrap items-end justify-end gap-2"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            act.mutate({ path: '/sales/correct-room', body: { bookingId: r.bookingId, roomId: Number(roomId), reason } }, { onSuccess: () => setEditing(null) });
-                          }}
-                        >
-                          <div className="w-40">
-                            <Field label="Really in">
-                              <Select required value={roomId} onChange={(e) => setRoomId(e.target.value)}>
-                                <option value="">Choose a room…</option>
-                                {(rooms.data?.rooms ?? [])
-                                  .filter((x) => x.active)
-                                  .map((x) => (
-                                    <option key={x.id} value={x.id}>
-                                      {x.name}
-                                    </option>
-                                  ))}
-                              </Select>
-                            </Field>
-                          </div>
-                          <Field label="Why">
-                            <div className="w-56">
-                              <Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} />
-                            </div>
-                          </Field>
-                          <Button type="submit" className="h-10" disabled={act.isPending || !roomId || Number(roomId) === r.roomId}>
-                            Save
-                          </Button>
-                          <Button type="button" variant="secondary" className="h-10" onClick={() => setEditing(null)}>
-                            Cancel
-                          </Button>
-                        </form>
-                      ) : (
-                        <span className="inline-flex flex-wrap justify-end gap-2">
-                          <Button variant="secondary" className="h-8 px-3" onClick={() => startEdit(r.bookingId, r.startedAt)}>
-                            Correct start time
-                          </Button>
-                          <Button variant="secondary" className="h-8 px-3" disabled={!!serviceBlock(r)} title={serviceBlock(r) ?? undefined} onClick={() => startService(r.bookingId, r.serviceId)}>
-                            Correct service
-                          </Button>
-                          {r.addedMin > 0 && (
-                            <Button variant="secondary" className="h-8 px-3" disabled={!!addedBlock(r)} title={addedBlock(r) ?? undefined} onClick={() => startAdded(r.bookingId)}>
-                              Remove added time
-                            </Button>
-                          )}
-                          <Button variant="secondary" className="h-8 px-3" onClick={() => startRoom(r.bookingId, r.roomId)}>
-                            Correct room
-                          </Button>
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-stone-200">
+                <th className={th}>Served</th>
+                <th className={th}>Guest and service</th>
+                <th className={th}>Therapist</th>
+                <th className={th}>Room</th>
+                <th className={th}>Discount</th>
+                <th className={`${th} text-right`}>Paid</th>
+                <th className={th} />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {rows.map((r) => {
+                const b = blocks(r);
+                const mine = editing?.id === r.bookingId ? editing.what : null;
+                return (
+                  <Fragment key={r.bookingId}>
+                    <tr className={mine ? 'bg-teal-50/60' : undefined}>
+                      <td className={`${td} whitespace-nowrap tabular-nums`}>
+                        {manilaTime(r.startedAt)}–{manilaTime(r.doneAt)}
+                        {r.enteredLate && (
+                          <span className="ml-2">
+                            <Badge tone="amber">Entered late</Badge>
+                          </span>
+                        )}
+                      </td>
+                      <td className={td}>
+                        {r.guestName || 'Walk-in guest'} · {r.serviceName}
+                        {r.addedMin > 0 && <span className="text-stone-500"> + {hoursText(r.addedMin)} added</span>}
+                      </td>
+                      <td className={td}>{r.therapistName}</td>
+                      <td className={td}>{r.roomName ?? '—'}</td>
+                      <td className={td}>
+                        {r.sale ? `${DISCOUNT_LABELS[r.sale.discountType] ?? r.sale.discountType}${r.sale.discountAmount ? ` −${peso(r.sale.discountAmount)}` : ''}` : 'Not checked out'}
+                      </td>
+                      <td className={`${td} text-right tabular-nums`}>{r.sale ? (r.sale.payments.length ? paidText(r.sale.payments) : peso(r.sale.amountDue)) : '—'}</td>
+                      <td className={`${td} text-right`}>
+                        <CorrectMenu
+                          options={[
+                            ['start', 'Start time'],
+                            ['service', 'Service'],
+                            ['room', 'Room'],
+                            ['added', 'Added time'],
+                            ['payment', 'Payment method'],
+                          ].map(([what, label]) => ({ value: what as What, label: label!, blocked: b[what as What] }))}
+                          onPick={(what) => open(r.bookingId, what, r)}
+                        />
+                      </td>
+                    </tr>
+                    {mine && (
+                      <tr className="bg-teal-50/60">
+                        <td colSpan={7} className="px-3 pb-4">
+                          {serviceEditor(r, mine)}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
         )}
         <p className="mt-3 text-xs text-stone-500">
           <span className="font-medium">Start time:</span> the service keeps its length. A sale with no discount or a Promo is priced again by the checkout rules, so Happy Hours applies if the real
           time qualifies. Commission doesn’t change. <span className="font-medium">Service:</span> same start, the new service’s length and price; Senior, PWD and Complimentary are kept, a Promo is
-          checked again, and the Commission follows the new service. <span className="font-medium">Added time:</span> the latest added time comes off, the end time comes back if it
-          ran past, and the sale and Commission are priced again for what is left. Each way the difference comes off the cash payment, and a closed day’s expected cash follows; what was
-          counted stays, so correct the count if needed.
+          checked again, and the Commission follows the new service. <span className="font-medium">Added time:</span> the latest added time comes off, the end time comes back if it ran past, and
+          the sale and Commission are priced again for what is left. Each way the difference comes off the cash payment, and a closed day’s expected cash follows; what was counted stays, so
+          correct the count if needed. <span className="font-medium">Payment method:</span> Cash or GCash, same amount; the price, Commission and Royalty don’t change, only the day’s expected
+          Cash and GCash. A companion who paid for several guests with one GCash transfer: each sale is GCash with that same reference.
         </p>
+      </Card>
+
+      <Card title={`Vouchers sold (${soldVouchers.length})`}>
+        {soldVouchers.length === 0 ? (
+          <p className="text-sm text-stone-500">No Vouchers sold on this day.</p>
+        ) : (
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-stone-200">
+                <th className={th}>Sold</th>
+                <th className={th}>Buyer and service</th>
+                <th className={th}>Cards</th>
+                <th className={`${th} text-right`}>Paid</th>
+                <th className={th} />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {soldVouchers.map((v) => {
+                const mine = editing?.id === v.id ? editing.what : null;
+                return (
+                  <Fragment key={v.id}>
+                    <tr className={mine ? 'bg-teal-50/60' : undefined}>
+                      <td className={`${td} whitespace-nowrap tabular-nums`}>{manilaTime(v.createdAt)}</td>
+                      <td className={td}>
+                        {v.buyerName || 'Walk-in buyer'} · {v.serviceName}
+                        <span className="text-stone-500">
+                          {' '}
+                          × {v.qtyPaid}
+                          {v.qtyFree ? ` + ${v.qtyFree} free` : ''}
+                        </span>
+                      </td>
+                      <td className={`${td} tabular-nums`}>{serialRange(v.serials)}</td>
+                      <td className={`${td} text-right tabular-nums`}>{v.payments.length ? paidText(v.payments) : peso(v.total)}</td>
+                      <td className={`${td} text-right`}>
+                        <CorrectMenu options={[{ value: 'payment', label: 'Payment method', blocked: v.payments.length ? null : 'nothing was paid' }]} onPick={(what) => open(v.id, what)} />
+                      </td>
+                    </tr>
+                    {mine === 'payment' && (
+                      <tr className="bg-teal-50/60">
+                        <td colSpan={5} className="px-3 pb-4">
+                          <PaymentEditor kind="voucher_sale" lines={v.payments} day={d ?? null} onCancel={close} onSaved={close} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </Card>
     </div>
   );
+}
+
+/** One "Correct…" dropdown per row: picking a correction opens it under the row. One that can't be made is greyed, with the reason. */
+function CorrectMenu<T extends string>({ options, onPick }: { options: { value: T; label: string; blocked: string | null }[]; onPick: (value: T) => void }) {
+  return (
+    <Select aria-label="Correct" className="h-8 w-48 px-2" value="" onChange={(e) => e.target.value && onPick(e.target.value as T)}>
+      <option value="">Correct…</option>
+      {options.map((o) => (
+        <option key={o.value} value={o.value} disabled={!!o.blocked}>
+          {o.label}
+          {o.blocked ? ` (${o.blocked})` : ''}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+/** The full-width box under a row where one correction is made. */
+function Strip({ title, children, onSubmit, onCancel, pending, disabled, note }: { title: string; children: ReactNode; onSubmit: () => void; onCancel: () => void; pending: boolean; disabled?: boolean; note?: ReactNode }) {
+  return (
+    <form
+      className="rounded-md border border-teal-200 bg-white p-3"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        onSubmit();
+      }}
+    >
+      <p className="mb-2 text-sm font-semibold text-stone-800">{title}</p>
+      <div className="flex flex-wrap items-end gap-3">
+        {children}
+        <Button type="submit" disabled={pending || disabled}>
+          Save
+        </Button>
+        <Button type="button" variant="secondary" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+      {note && <p className="mt-2 text-sm text-stone-600">{note}</p>}
+    </form>
+  );
+}
+
+/** Cash or GCash for each payment line of one sale; GCash needs its reference. Shows what a closed day's figures become. */
+function PaymentEditor({ kind, lines, day, onCancel, onSaved }: { kind: 'sale' | 'voucher_sale'; lines: PaymentLine[]; day: DayRow | null; onCancel: () => void; onSaved: () => void }) {
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState(() => lines.map((p) => ({ method: p.method, gcashRef: p.gcashRef ?? '' })));
+  const [reason, setReason] = useState('');
+  const changed = lines.map((p, i) => ({ line: p, next: draft[i]! })).filter(({ line, next }) => next.method !== line.method || (next.method === 'gcash' && next.gcashRef.trim() !== (line.gcashRef ?? '')));
+  const missingRef = changed.some(({ next }) => next.method === 'gcash' && !next.gcashRef.trim());
+  const save = useMutation({
+    // One line at a time, so a refusal names the line it was about.
+    mutationFn: async () => {
+      for (const { line, next } of changed) {
+        await api('/sales/correct-payment', { body: { kind, paymentId: line.id, method: next.method, gcashRef: next.method === 'gcash' ? next.gcashRef.trim() : null, reason } });
+      }
+    },
+    onSettled: () => {
+      for (const key of ['day-detail', 'front-desk', 'cash', 'close-preview', 'reports', 'dashboard', 'voucher-sales']) qc.invalidateQueries({ queryKey: [key] });
+    },
+    onSuccess: onSaved,
+  });
+  // Cash that moves into (+) or out of (−) the day's expected cash.
+  const toCash = changed.reduce((s, { line, next }) => (next.method === line.method ? s : s + (next.method === 'cash' ? line.amount : -line.amount)), 0);
+  const note =
+    toCash === 0 ? null : day?.closedAt && day.expectedCash !== null ? (
+      <>
+        Expected cash {peso(day.expectedCash)} → {peso(day.expectedCash + toCash)} · GCash {peso(day.expectedGcash ?? 0)} → {peso((day.expectedGcash ?? 0) - toCash)} · counted stays {peso(day.countedCash)}
+        {day.countedCash !== null && <> · variance becomes {varianceText(day.countedCash - (day.expectedCash + toCash))}</>}
+      </>
+    ) : (
+      <>The Day Close will count {peso(Math.abs(toCash))} {toCash > 0 ? 'more' : 'less'} cash and the same amount {toCash > 0 ? 'less' : 'more'} in GCash.</>
+    );
+
+  return (
+    <div className="space-y-2">
+      {save.error && <Alert>{save.error.message}</Alert>}
+      <Strip title="Correct payment method" onSubmit={() => save.mutate()} onCancel={onCancel} pending={save.isPending} disabled={changed.length === 0 || missingRef} note={note}>
+        {lines.map((p, i) => (
+          <div key={p.id} className="flex items-end gap-2">
+            <div className="w-40">
+              <Field label={`${peso(p.amount)} paid by`}>
+                <Select value={draft[i]!.method} onChange={(e) => setDraft((x) => x.map((v, j) => (j === i ? { ...v, method: e.target.value } : v)))}>
+                  <option value="cash">Cash</option>
+                  <option value="gcash">GCash</option>
+                </Select>
+              </Field>
+            </div>
+            {draft[i]!.method === 'gcash' && (
+              <Field label="GCash reference">
+                <div className="w-44">
+                  <Input required maxLength={40} value={draft[i]!.gcashRef} onChange={(e) => setDraft((x) => x.map((v, j) => (j === i ? { ...v, gcashRef: e.target.value } : v)))} />
+                </div>
+              </Field>
+            )}
+          </div>
+        ))}
+        <Field label="Why">
+          <div className="w-64">
+            <Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </div>
+        </Field>
+      </Strip>
+    </div>
+  );
+}
+
+function varianceText(v: number) {
+  return v === 0 ? 'none' : v > 0 ? `over ${peso(v)}` : `short ${peso(-v)}`;
+}
+
+/** NTL-SM-0271 … NTL-SM-0276 as "NTL-SM-0271 to 0276"; a single card as itself. */
+function serialRange(serials: string[]) {
+  if (serials.length === 0) return '—';
+  if (serials.length === 1) return serials[0];
+  const last = serials[serials.length - 1]!;
+  const tail = last.match(/(\d+)$/)?.[1];
+  return `${serials[0]} to ${tail ?? last}`;
 }
 
 /** 30 → "30 min", 60 → "1 hr", 90 → "1 hr 30 min". */

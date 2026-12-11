@@ -916,3 +916,70 @@ describe('Correcting a room', () => {
     expect(audit?.reason).toBe(body.reason);
   });
 });
+
+describe('Correcting a payment method', () => {
+  type Line = { id: string; method: string; amount: number; gcashRef: string | null };
+  type Detail = {
+    day: { expectedCash: number; expectedGcash: number; countedCash: number; variance: number };
+    services: { bookingId: string; sale: { payments: Line[] } | null }[];
+    voucherSales: { id: string; serials: string[]; total: number; payments: Line[] }[];
+  };
+
+  it('moves a closed day’s Cash to GCash when a sale was entered as the wrong method; Commission stays', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const t = await therapist(admin);
+    const d = new Date(`${today()}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 2);
+    const day = d.toISOString().slice(0, 10);
+    const at = (hhmm: string) => new Date(`${day}T${hhmm}:00+08:00`).toISOString();
+    const [bookingId, saleId, paymentId] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    // ₱750 paid by the companion's GCash but entered as cash: the count came up ₱750 short.
+    await env.DB.batch([
+      env.DB.prepare(`INSERT OR REPLACE INTO business_days (date, opened_at, closed_at, expected_cash, expected_gcash, counted_cash, variance) VALUES (?, ?, ?, 75000, 0, 0, -75000)`).bind(day, at('14:00'), at('23:30')),
+      env.DB.prepare(`INSERT INTO bookings (id, business_day, kind, status, service_id, duration_min, therapist_id, room_id, started_at, done_at, created_at) VALUES (?, ?, 'walk_in', 'done', 'swedish-60', 60, ?, 1, ?, ?, ?)`).bind(bookingId, day, t, at('19:00'), at('20:00'), at('19:00')),
+      env.DB.prepare(`INSERT INTO sales (id, booking_id, business_day, service_id, therapist_id, regular_price, discount_type, service_amount, amount_due, commission_bp, commission_amount, created_at) VALUES (?, ?, ?, 'swedish-60', ?, 75000, 'none', 75000, 75000, 3000, 22500, ?)`).bind(saleId, bookingId, day, t, at('20:00')),
+      env.DB.prepare(`INSERT INTO payments (id, sale_id, business_day, method, amount, created_at) VALUES (?, ?, ?, 'cash', 75000, ?)`).bind(paymentId, saleId, day, at('20:00')),
+    ]);
+    const body = { kind: 'sale', paymentId, method: 'gcash', gcashRef: '1029 384 756', reason: 'Companion paid both by GCash' };
+
+    expect((await desk.post('/sales/correct-payment', body)).status).toBe(403);
+    expect((await admin.post('/sales/correct-payment', { ...body, gcashRef: ' ' })).status).toBe(400);
+    expect((await admin.post('/sales/correct-payment', { ...body, method: 'cash', gcashRef: null })).status).toBe(400); // already cash
+    expect((await admin.post('/sales/correct-payment', body)).status).toBe(200);
+
+    let detail = await (await admin.get(`/sales/day-detail?day=${day}`)).json<Detail>();
+    expect(detail.day).toMatchObject({ expectedCash: 0, expectedGcash: 75000, countedCash: 0, variance: 0 });
+    expect(detail.services.find((s) => s.bookingId === bookingId)?.sale?.payments).toEqual([{ id: paymentId, method: 'gcash', amount: 75000, gcashRef: '1029 384 756' }]);
+    const sale = await env.DB.prepare(`SELECT amount_due, commission_amount FROM sales WHERE id = ?`).bind(saleId).first();
+    expect(sale).toEqual({ amount_due: 75000, commission_amount: 22500 });
+    const audit = await env.DB.prepare(`SELECT reason, before_json FROM audit_log WHERE action = 'payment.correct_method' AND entity_id = ?`).bind(paymentId).first<{ reason: string; before_json: string }>();
+    expect(audit?.reason).toBe(body.reason);
+    expect(JSON.parse(audit!.before_json)).toEqual({ method: 'cash', gcashRef: null });
+
+    // And back to cash: the reference goes, the count moves back.
+    expect((await admin.post('/sales/correct-payment', { ...body, method: 'cash', gcashRef: 'ignored', reason: 'Was cash after all' })).status).toBe(200);
+    detail = await (await admin.get(`/sales/day-detail?day=${day}`)).json<Detail>();
+    expect(detail.day).toMatchObject({ expectedCash: 75000, expectedGcash: 0, variance: -75000 });
+    expect(detail.services.find((s) => s.bookingId === bookingId)?.sale?.payments[0]).toMatchObject({ method: 'cash', gcashRef: null });
+  });
+
+  it('corrects a Voucher sale’s payment, which the open day’s Day Close then counts as GCash', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const cards = await cardsAtShop(admin, desk, 'thai-60', 11, 11);
+    const { id } = await json<Issued>(await sell(desk, 'thai-60', 1, cards, cash(50000)));
+
+    const detail = await (await admin.get(`/sales/day-detail?day=${today()}`)).json<Detail>();
+    const sold = detail.voucherSales.find((v) => v.id === id)!;
+    expect(sold).toMatchObject({ serials: cards, total: 50000, payments: [{ method: 'cash', amount: 50000, gcashRef: null }] });
+    const body = { kind: 'voucher_sale', paymentId: sold.payments[0]!.id, method: 'gcash', gcashRef: 'V77', reason: 'Paid by GCash' };
+    expect((await admin.post('/sales/correct-payment', { ...body, kind: 'sale' })).status).toBe(404);
+    expect((await admin.post('/sales/correct-payment', body)).status).toBe(200);
+
+    const p = await json<Preview>(await desk.get(`/days/${today()}/close-preview`));
+    expect(p.totals).toMatchObject({ cashIn: 0, gcashIn: 50000 });
+    const audit = await env.DB.prepare(`SELECT reason FROM audit_log WHERE action = 'voucher_payment.correct_method' AND entity_id = ?`).bind(body.paymentId).first<{ reason: string }>();
+    expect(audit?.reason).toBe('Paid by GCash');
+  });
+});

@@ -28,7 +28,26 @@ import {
   type Quote,
   type TopUpPart,
 } from '@spa/domain';
-import { bookings, bookingTopUps, businessDays, commissionRates, holidays, PAYMENT_METHODS, payments, payrolls, promos, rooms, sales, servicePrices, serviceSetAsides, services, staff, vouchers, voucherSales } from '@spa/db';
+import {
+  bookings,
+  bookingTopUps,
+  businessDays,
+  commissionRates,
+  holidays,
+  PAYMENT_METHODS,
+  payments,
+  payrolls,
+  promos,
+  rooms,
+  sales,
+  servicePrices,
+  serviceSetAsides,
+  services,
+  staff,
+  voucherPayments,
+  vouchers,
+  voucherSales,
+} from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { openDayFor, requireOpenDay } from '../lib/business-days';
@@ -433,7 +452,7 @@ export const salesRoutes = new Hono<AuthedEnv>()
   .get('/day-detail', requireCapability('day.reopen'), zValidator('query', z.object({ day: isoDate }), invalidInput), async (c) => {
     const db = c.var.db;
     const { day } = c.req.valid('query');
-    const [rows, daySales, pays, dayRow, added] = await Promise.all([
+    const [rows, daySales, pays, dayRow, added, soldVouchers, voucherPays] = await Promise.all([
       db
         .select({ booking: bookings, serviceName: services.name, therapistName: staff.displayName, roomName: rooms.name })
         .from(bookings)
@@ -450,9 +469,35 @@ export const salesRoutes = new Hono<AuthedEnv>()
         .from(bookingTopUps)
         .innerJoin(bookings, eq(bookings.id, bookingTopUps.bookingId))
         .where(eq(bookings.businessDay, day)),
+      db
+        .select({ sale: voucherSales, serviceName: services.name })
+        .from(voucherSales)
+        .innerJoin(services, eq(services.id, voucherSales.serviceId))
+        .where(and(eq(voucherSales.businessDay, day), eq(voucherSales.status, 'paid')))
+        .orderBy(asc(voucherSales.createdAt)),
+      db.select().from(voucherPayments).where(eq(voucherPayments.businessDay, day)),
     ]);
+    const cards = soldVouchers.length
+      ? await db
+          .select({ serial: vouchers.serial, voucherSaleId: vouchers.voucherSaleId })
+          .from(vouchers)
+          .where(inArray(vouchers.voucherSaleId, soldVouchers.map((v) => v.sale.id)))
+          .orderBy(asc(vouchers.serial))
+      : [];
+    const paymentLine = (p: { id: string; method: string; amount: number; gcashRef: string | null }) => ({ id: p.id, method: p.method, amount: p.amount, gcashRef: p.gcashRef });
     return c.json({
       day: dayRow ?? null,
+      voucherSales: soldVouchers.map(({ sale: v, serviceName }) => ({
+        id: v.id,
+        serviceName,
+        buyerName: v.buyerName,
+        qtyPaid: v.qtyPaid,
+        qtyFree: v.qtyFree,
+        total: v.total,
+        createdAt: v.createdAt,
+        serials: cards.filter((x) => x.voucherSaleId === v.id).map((x) => x.serial),
+        payments: voucherPays.filter((p) => p.voucherSaleId === v.id).map(paymentLine),
+      })),
       services: rows.map(({ booking: b, serviceName, therapistName, roomName }) => {
         const sale = daySales.find((s) => s.bookingId === b.id) ?? null;
         return {
@@ -474,7 +519,7 @@ export const salesRoutes = new Hono<AuthedEnv>()
             discountAmount: sale.discountAmount,
             amountDue: sale.amountDue,
             topUpsTotal: sale.topUpsTotal,
-            payments: pays.filter((p) => p.saleId === sale.id).map((p) => ({ method: p.method, amount: p.amount })),
+            payments: pays.filter((p) => p.saleId === sale.id).map(paymentLine),
           },
         };
       }),
@@ -759,6 +804,78 @@ export const salesRoutes = new Hono<AuthedEnv>()
         auditInsert(db, { actorUserId: c.var.user.id, action: 'booking.correct_room', entity: 'booking', entityId: booking.id, before: { roomId: booking.roomId, flexMode: booking.flexMode }, after: { roomId: room.id, flexMode }, reason: input.reason }),
       ]);
       return c.json({ ok: true, roomId: room.id });
+    },
+  )
+
+  /**
+   * Super Admin: a payment line entered as the wrong Payment Method (Cash for GCash, or back), on a Service sale
+   * or a Voucher sale. The amount stays; GCash needs its reference. Works on a closed day: its expected Cash and
+   * GCash and its variance follow, what was counted stays. Commission and Royalty don't change, so an approved
+   * Payroll doesn't block it.
+   */
+  .post(
+    '/correct-payment',
+    requireCapability('day.reopen'),
+    zValidator(
+      'json',
+      z.object({
+        kind: z.enum(['sale', 'voucher_sale']),
+        paymentId: z.string().min(1),
+        method: z.enum(PAYMENT_METHODS),
+        gcashRef: z.string().trim().max(40).nullish(),
+        reason: z.string().trim().min(3, 'Give a short reason.').max(300),
+      }),
+      invalidInput,
+    ),
+    async (c) => {
+      const db = c.var.db;
+      const input = c.req.valid('json');
+      const gcashRef = input.method === 'gcash' ? input.gcashRef?.trim() || null : null;
+      if (input.method === 'gcash' && !gcashRef) return fail(c, 400, 'gcash_ref_required', 'Enter the GCash reference number.');
+      const line =
+        input.kind === 'sale'
+          ? await db
+              .select({ id: payments.id, businessDay: payments.businessDay, method: payments.method, amount: payments.amount, gcashRef: payments.gcashRef, status: sales.status })
+              .from(payments)
+              .innerJoin(sales, eq(sales.id, payments.saleId))
+              .where(eq(payments.id, input.paymentId))
+              .get()
+          : await db
+              .select({ id: voucherPayments.id, businessDay: voucherPayments.businessDay, method: voucherPayments.method, amount: voucherPayments.amount, gcashRef: voucherPayments.gcashRef, status: voucherSales.status })
+              .from(voucherPayments)
+              .innerJoin(voucherSales, eq(voucherSales.id, voucherPayments.voucherSaleId))
+              .where(eq(voucherPayments.id, input.paymentId))
+              .get();
+      if (!line || line.status !== 'paid') return fail(c, 404, 'not_found', 'Payment not found.');
+      if (line.method === input.method && line.gcashRef === gcashRef) return fail(c, 400, 'unchanged', 'That is already how it was paid.');
+      const table = input.kind === 'sale' ? payments : voucherPayments;
+      const statements = [
+        db.update(table).set({ method: input.method, gcashRef }).where(eq(table.id, line.id)),
+        auditInsert(db, {
+          actorUserId: c.var.user.id,
+          action: input.kind === 'sale' ? 'payment.correct_method' : 'voucher_payment.correct_method',
+          entity: input.kind === 'sale' ? 'payment' : 'voucher_payment',
+          entityId: line.id,
+          before: { method: line.method, gcashRef: line.gcashRef },
+          after: { method: input.method, gcashRef },
+          reason: input.reason,
+        }),
+      ];
+      // Only a change of method moves money between the Cash and GCash counts; a new reference alone doesn't.
+      const dayRow = await db.select().from(businessDays).where(eq(businessDays.date, line.businessDay)).get();
+      if (line.method !== input.method && dayRow?.closedAt && dayRow.expectedCash !== null) {
+        const toCash = input.method === 'cash' ? line.amount : -line.amount;
+        const expectedCash = dayRow.expectedCash + toCash;
+        const expectedGcash = (dayRow.expectedGcash ?? 0) - toCash;
+        statements.push(
+          db
+            .update(businessDays)
+            .set({ expectedCash, expectedGcash, variance: dayRow.countedCash === null ? dayRow.variance : dayRow.countedCash - expectedCash })
+            .where(eq(businessDays.date, dayRow.date)) as never,
+        );
+      }
+      await db.batch(statements as never);
+      return c.json({ ok: true });
     },
   )
 

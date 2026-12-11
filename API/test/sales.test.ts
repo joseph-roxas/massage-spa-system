@@ -624,7 +624,7 @@ describe('Sales Cash, petty cash and handovers', () => {
     expect(inShop).toBe(320000);
     expect(report.rows).toEqual([expect.objectContaining({ date: today(), guests: 1, services: 50000, cash: 50000, paidOut: 30000, handedOver: 200000, toHandOver: inShop })]);
     expect(report.totals.toHandOver).toBe(inShop);
-    expect(report.columns.map((c) => c.key)).toEqual(['date', 'guests', 'discounts', 'services', 'vouchers', 'gcash', 'cash', 'paidOut', 'handedOver', 'short', 'toHandOver']);
+    expect(report.columns.map((c) => c.key)).toEqual(['date', 'guests', 'discounts', 'services', 'vouchers', 'gcash', 'cash', 'paidOut', 'handedOver', 'short', 'toHandOver', 'closeNote']);
     expect(report.columns.every((c) => c.definition)).toBe(true);
   });
 
@@ -964,6 +964,65 @@ describe('An Added Service entered by mistake', () => {
     expect(entries.map((e) => [e.id, e.ranMin >= 30])).toEqual(expect.arrayContaining([[second, true], [third, false]]));
     expect((await admin.post('/bookings/cancelled-added/checked', { ids: entries.map((e) => e.id) })).status).toBe(200);
     expect(await cancelledItem(admin)).toBeUndefined();
+  });
+});
+
+describe('A forgotten Added Service', () => {
+  it('is added by the Super Admin after the last service of a paid stay, even on a closed day', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const t = await therapist(admin);
+    const other = await therapist(admin);
+    const d = new Date(`${today()}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    const day = d.toISOString().slice(0, 10);
+    const at = (hhmm: string) => new Date(`${day}T${hhmm}:00+08:00`).toISOString();
+    const [first, firstSale, otherGuest] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    // A C1 (₱700) paid in cash; the Guest also had 30 minutes of Back Massage (₱250) that was never recorded, so the day closed ₱250 over.
+    await env.DB.batch([
+      env.DB.prepare(`INSERT OR REPLACE INTO business_days (date, opened_at, closed_at, expected_cash, expected_gcash, counted_cash, variance, close_note) VALUES (?, ?, ?, 70000, 0, 95000, 25000, 'Over by the back massage')`).bind(day, at('14:00'), at('23:30')),
+      env.DB.prepare(`INSERT INTO bookings (id, business_day, kind, status, service_id, duration_min, therapist_id, room_id, guest_name, started_at, done_at, created_at) VALUES (?, ?, 'walk_in', 'done', 'c1', 90, ?, 3, 'Guest A', ?, ?, ?)`).bind(first, day, t, at('18:16'), at('19:46'), at('18:16')),
+      env.DB.prepare(`INSERT INTO sales (id, booking_id, business_day, service_id, therapist_id, regular_price, discount_type, service_amount, amount_due, commission_bp, commission_amount, created_at) VALUES (?, ?, ?, 'c1', ?, 70000, 'none', 70000, 70000, 3000, 21000, ?)`).bind(firstSale, first, day, t, at('19:50')),
+      env.DB.prepare(`INSERT INTO payments (id, sale_id, business_day, method, amount, created_at) VALUES (?, ?, ?, 'cash', 70000, ?)`).bind(crypto.randomUUID(), firstSale, day, at('19:50')),
+      // Another Guest in Room 3 from 8:00 PM.
+      env.DB.prepare(`INSERT INTO bookings (id, business_day, kind, status, service_id, duration_min, therapist_id, room_id, guest_name, started_at, done_at, created_at) VALUES (?, ?, 'walk_in', 'done', 'swedish-60', 60, ?, 3, 'Guest B', ?, ?, ?)`).bind(otherGuest, day, other, at('20:30'), at('21:30'), at('20:30')),
+    ]);
+    const body = { afterBookingId: first, serviceId: 'back-30', reason: 'Desk forgot her 30 minutes' };
+
+    expect((await desk.post('/sales/add-service', body)).status).toBe(403);
+    // Room 3 had the other Guest at 8:30 PM.
+    expect(await json(await admin.post('/sales/add-service', { ...body, startedAt: at('20:20') }))).toMatchObject({ error: 'busy' });
+    // A preview writes nothing and shows what the day becomes.
+    const preview = await json<{ amountDue: number; startedAt: string; day: { expectedCash: number; variance: number } }>(await admin.post('/sales/add-service', { ...body, preview: true }));
+    expect(preview).toMatchObject({ amountDue: 25000, startedAt: at('19:46'), day: { expectedCash: 95000, variance: 0 } });
+    expect((await admin.post('/sales/add-service', { ...body, reason: '' })).status).toBe(400);
+
+    const res = await admin.post('/sales/add-service', body);
+    expect(res.status).toBe(201);
+    const { bookingId, saleId } = await json<{ bookingId: string; saleId: string }>(res);
+    const b = await env.DB.prepare(`SELECT status, parent_booking_id, service_id, therapist_id, room_id, guest_name, started_at, done_at FROM bookings WHERE id = ?`).bind(bookingId).first();
+    expect(b).toEqual({ status: 'done', parent_booking_id: first, service_id: 'back-30', therapist_id: t, room_id: 3, guest_name: 'Guest A', started_at: at('19:46'), done_at: at('20:16') });
+    const sale = await env.DB.prepare(`SELECT status, amount_due, commission_amount FROM sales WHERE id = ?`).bind(saleId).first<{ status: string; amount_due: number; commission_amount: number }>();
+    expect(sale).toMatchObject({ status: 'paid', amount_due: 25000 });
+    expect(sale!.commission_amount).toBeGreaterThan(0);
+    const pay = await env.DB.prepare(`SELECT method, amount FROM payments WHERE sale_id = ?`).bind(saleId).first();
+    expect(pay).toEqual({ method: 'cash', amount: 25000 });
+    // Expected ₱250 more; the count stays, so the day is no longer over.
+    const closed = await env.DB.prepare(`SELECT expected_cash, counted_cash, variance FROM business_days WHERE date = ?`).bind(day).first();
+    expect(closed).toEqual({ expected_cash: 95000, counted_cash: 95000, variance: 0 });
+
+    // It now ends the stay: it shows as an Added Service, and nothing more goes after the C1.
+    type Detail = { day: { closeNote: string | null }; services: { bookingId: string; addedService: boolean; last: boolean }[] };
+    const detail = await json<Detail>(await admin.get(`/sales/day-detail?day=${day}`));
+    expect(detail.day.closeNote).toBe('Over by the back massage');
+    expect(detail.services.filter((s) => s.bookingId !== otherGuest).map((s) => [s.bookingId, s.addedService, s.last])).toEqual([
+      [first, false, false],
+      [bookingId, true, true],
+    ]);
+    expect(await json(await admin.post('/sales/add-service', body))).toMatchObject({ error: 'not_last' });
+    // The Daily sales report shows the close note.
+    const { report } = await json<{ report: { rows: { date: string; closeNote: string | null }[] } }>(await admin.get(`/reports/daily-sales?from=${day}&to=${day}`));
+    expect(report.rows.find((r) => r.date === day)?.closeNote).toBe('Over by the back massage');
   });
 });
 

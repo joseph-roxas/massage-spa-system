@@ -12,12 +12,14 @@ import {
   bundleUse,
   compactSerial,
   effectiveOn,
+  flexModeFor,
   paymentProblem,
   payWeekOf,
   promoProblem,
   quoteSale,
   redemptionIsFree,
   redemptionProblem,
+  roomFits,
   splitPayments,
   stayOf,
   toManila,
@@ -346,7 +348,7 @@ async function shiftPayment(c: Context<AuthedEnv>, sale: typeof sales.$inferSele
 }
 
 /** A correction that changes Commission is refused once that Therapist's Payroll for the week is approved. */
-async function payrollLocked(c: Context<AuthedEnv>, sale: typeof sales.$inferSelect) {
+async function payrollLocked(c: Context<AuthedEnv>, sale: Pick<typeof sales.$inferSelect, 'businessDay' | 'therapistId'>) {
   const week = payWeekOf(sale.businessDay, 'therapist').start;
   const fixed = await c.var.db
     .select({ id: payrolls.id })
@@ -513,6 +515,9 @@ export const salesRoutes = new Hono<AuthedEnv>()
           enteredLate: b.enteredLate,
           /** An Added Service, which Remove service can take out. */
           addedService: !!b.parentBookingId,
+          therapistId: b.therapistId,
+          /** Nothing follows it, so Add a service after this can go here. */
+          last: !rows.some((x) => x.booking.parentBookingId === b.id),
           addedMin: added.filter((a) => a.bookingId === b.id).reduce((s, a) => s + a.minutes, 0),
           sale: sale && {
             id: sale.id,
@@ -829,6 +834,136 @@ export const salesRoutes = new Hono<AuthedEnv>()
       }
       await db.batch(statements as never);
       return c.json({ ok: true, amountRemoved: sale.amountDue });
+    },
+  )
+
+  /**
+   * Super Admin: an Added Service the desk forgot to record, added after the last Service of a paid stay (Add a
+   * service after this). Same Room, by default the same Therapist, starting when that Service ended. Priced and
+   * commissioned by the checkout rules at its start, and paid by the method given. Works on a closed day: its
+   * expected Cash and GCash and the variance follow, what was counted stays. With `preview`, nothing is written.
+   */
+  .post(
+    '/add-service',
+    requireCapability('day.reopen'),
+    zValidator(
+      'json',
+      z.object({
+        afterBookingId: z.string().min(1),
+        serviceId: z.string().min(1),
+        therapistId: z.string().min(1).optional(),
+        startedAt: z.iso
+          .datetime({ offset: true })
+          .transform((s) => new Date(s).toISOString())
+          .optional(),
+        statutory: checkout.shape.statutory,
+        complimentaryReason: checkout.shape.complimentaryReason,
+        method: z.enum(PAYMENT_METHODS).default('cash'),
+        gcashRef: z.string().trim().max(40).nullish(),
+        reason: z.string().trim().max(300).default(''),
+        preview: z.boolean().default(false),
+      }),
+      invalidInput,
+    ),
+    async (c) => {
+      const db = c.var.db;
+      const input = c.req.valid('json');
+      if (!input.preview && input.reason.length < 3) return fail(c, 400, 'invalid_input', 'Give a short reason.');
+      const after = await db.select().from(bookings).where(eq(bookings.id, input.afterBookingId)).get();
+      if (!after || after.status !== 'done' || !after.doneAt || !after.roomId || !after.therapistId) return fail(c, 409, 'not_done', 'A service can only be added after a finished one.');
+      const [afterSale, next, service, room] = await Promise.all([
+        db.select({ id: sales.id }).from(sales).where(and(eq(sales.bookingId, after.id), eq(sales.status, 'paid'))).get(),
+        db.select({ id: bookings.id }).from(bookings).where(and(eq(bookings.parentBookingId, after.id), inArray(bookings.status, ['scheduled', 'waiting', 'in_service', 'done']))).get(),
+        db.select().from(services).where(eq(services.id, input.serviceId)).get(),
+        db.select().from(rooms).where(eq(rooms.id, after.roomId)).get(),
+      ]);
+      if (!afterSale) return fail(c, 409, 'not_paid', 'This service has not been checked out yet. Add the service at the desk instead.');
+      if (next) return fail(c, 409, 'not_last', 'Another service follows this one. Add it after the last service of the stay.');
+      if (!service || !service.active) return fail(c, 400, 'unknown_service', 'Pick a service that is offered.');
+      const therapistId = input.therapistId ?? after.therapistId;
+      const therapist = await db.select().from(staff).where(eq(staff.id, therapistId)).get();
+      if (!therapist || therapist.kind !== 'therapist') return fail(c, 400, 'unknown_therapist', 'Pick a therapist.');
+      const flexMode = room ? flexModeFor(room, after.flexMode, service) : after.flexMode;
+      if (!room || !roomFits({ ...room, active: true }, service, flexMode)) return fail(c, 400, 'room_unsuitable', 'That service can’t be done in this room.');
+
+      const startedAt = input.startedAt ?? after.doneAt;
+      const doneAt = addMinutes(startedAt, service.durationMin);
+      if (businessDayOf(new Date(startedAt)) !== after.businessDay) return fail(c, 400, 'other_day', 'The service must start on the same Business Day.');
+      if (startedAt < after.startedAt!) return fail(c, 400, 'too_early', 'It must start after the service it follows started.');
+      if (doneAt > nowIso()) return fail(c, 400, 'in_future', 'With that start, the service would end later than now.');
+      // Nobody else in the Room, and the Therapist with no other Guest, at the time.
+      const span = { start: startedAt, end: doneAt };
+      const sameDay = await db.select().from(bookings).where(and(eq(bookings.businessDay, after.businessDay), inArray(bookings.status, ['in_service', 'done'])));
+      const busy = sameDay.find(
+        (b) => b.startedAt && (b.roomId === room.id || b.therapistId === therapistId) && overlaps(span, { start: b.startedAt, end: b.doneAt ?? nowIso() }),
+      );
+      if (busy) {
+        const who = busy.therapistId === therapistId ? `${therapist.displayName} was with another guest then` : `${room.name} had another guest then`;
+        return fail(c, 409, 'busy', `${who} (${busy.guestName || 'a walk-in guest'}).`);
+      }
+      const locked = await payrollLocked(c, { businessDay: after.businessDay, therapistId });
+      if (locked) return locked;
+
+      const now = nowIso();
+      const row: typeof bookings.$inferInsert & typeof bookings.$inferSelect = {
+        ...after,
+        id: crypto.randomUUID(),
+        serviceId: service.id,
+        durationMin: service.durationMin,
+        scheduledAt: startedAt,
+        // The same Therapist keeps the Guest as they were (requested or not); another one took them as a Rotation turn.
+        requestedTherapistId: therapistId === after.therapistId ? after.requestedTherapistId : null,
+        therapistId,
+        flexMode,
+        parentBookingId: after.id,
+        overrideReason: null,
+        notes: null,
+        startedAt,
+        doneAt,
+        cancelReason: null,
+        enteredLate: false,
+        lateCheckedAt: null,
+        cancelCheckedAt: null,
+        createdAt: now,
+        createdBy: c.var.user.id,
+      };
+      const item = { bookingId: row.id, statutory: input.statutory, promoId: undefined, complimentaryReason: input.complimentaryReason, voucherSerial: null };
+      const priced = await price(
+        c,
+        { bookingId: row.id, statutory: input.statutory?.kind ?? null, promoId: undefined, complimentary: !!input.complimentaryReason, voucherSerial: null },
+        { booking: row, saleId: '', topUpPrices: [] },
+      );
+      if (priced instanceof Response) return priced;
+      const q = priced.quote;
+      const gcashRef = input.method === 'gcash' ? input.gcashRef?.trim() || null : null;
+      if (!input.preview && input.method === 'gcash' && q.amountDue > 0 && !gcashRef) return fail(c, 400, 'gcash_ref_required', 'Enter the GCash reference number.');
+
+      const dayRow = await db.select().from(businessDays).where(eq(businessDays.date, after.businessDay)).get();
+      const closed = dayRow?.closedAt && dayRow.expectedCash !== null ? dayRow : null;
+      const expectedCash = closed ? closed.expectedCash! + (input.method === 'cash' ? q.amountDue : 0) : null;
+      const expectedGcash = closed ? (closed.expectedGcash ?? 0) + (input.method === 'gcash' ? q.amountDue : 0) : null;
+      const dayAfter = closed ? { expectedCash, expectedGcash, variance: closed.countedCash === null ? closed.variance : closed.countedCash - expectedCash! } : null;
+      const summary = { startedAt, doneAt, therapistName: therapist.displayName, regularPrice: q.regularPrice, discount: q.discount, amountDue: q.amountDue, commissionAmount: priced.commission.amount, day: dayAfter };
+      if (input.preview) return c.json(summary);
+
+      const lines = q.amountDue > 0 ? [{ method: input.method, amount: q.amountDue as Centavos, gcashRef }] : [];
+      const written = saleStatements(c, item, priced, lines, null, now);
+      const statements = [
+        db.insert(bookings).values(row),
+        ...written.statements,
+        ...(closed && dayAfter ? [db.update(businessDays).set(dayAfter).where(eq(businessDays.date, closed.date))] : []),
+        auditInsert(db, {
+          actorUserId: c.var.user.id,
+          action: 'sale.add_service',
+          entity: 'sale',
+          entityId: written.id,
+          before: { afterBookingId: after.id, day: closed ? { expectedCash: closed.expectedCash, expectedGcash: closed.expectedGcash, variance: closed.variance } : null },
+          after: { bookingId: row.id, serviceId: service.id, therapistId, ...summary, method: input.method },
+          reason: input.reason,
+        }),
+      ];
+      await db.batch(statements as never);
+      return c.json({ ok: true, bookingId: row.id, saleId: written.id, ...summary }, 201);
     },
   )
 

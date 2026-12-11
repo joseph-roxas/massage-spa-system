@@ -157,7 +157,7 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
       .where(and(gte(cashTransfers.businessDay, r.from), lte(cashTransfers.businessDay, r.to)))
       .orderBy(asc(cashTransfers.createdAt)),
     db
-      .select({ day: businessDays.date, counted: businessDays.countedCash })
+      .select({ day: businessDays.date, counted: businessDays.countedCash, note: businessDays.closeNote })
       .from(businessDays)
       .where(and(isNotNull(businessDays.closedAt), isNotNull(businessDays.countedCash), gte(businessDays.date, r.from), lte(businessDays.date, r.to))),
     pastDays(db, r),
@@ -185,6 +185,7 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
       'money',
       'Cash from sales still in the shop when the day closed, waiting to be given to the owner. It is the previous day’s amount, plus Cash in, minus Paid out of cash and Handed over. If the closing count was more or less than expected, the counted amount is used.',
     ),
+    col('closeNote', 'Close note', 'text', 'What the desk wrote when closing the day, e.g. why the count was over or short.'),
   ];
   const days = new Map<string, Row>();
   const base = (day: string): Row => ({ date: day });
@@ -197,7 +198,10 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
     else if (x.kind === 'handover') into(days, x.day, base(x.day), { handedOver: x.amount });
     else if (!days.has(x.day)) days.set(x.day, base(x.day));
   }
-  for (const x of closes) if (!days.has(x.day)) days.set(x.day, base(x.day));
+  for (const x of closes) {
+    if (!days.has(x.day)) days.set(x.day, base(x.day));
+    if (x.note) days.get(x.day)!.closeNote = x.note;
+  }
 
   // The running count needs every day in order, including ones with nothing but a count.
   const running = salesCashAtCloses(

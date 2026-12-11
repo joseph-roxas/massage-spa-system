@@ -860,6 +860,113 @@ describe('Removing added time', () => {
   });
 });
 
+describe('An Added Service entered by mistake', () => {
+  type Board = { rotation: { staffId: string; status: string }[]; bookings: { id: string; status: string }[] };
+  type Attention = { items: { key: string; tone: string; title: string }[] };
+  const board = async (c: Client) => json<Board>(await c.get('/front-desk'));
+  const cancelledItem = async (admin: Client) => (await json<Attention>(await admin.get('/attention'))).items.find((i) => i.key === 'cancelled-added');
+
+  it('is removed by the Super Admin once paid, even on a closed day, and counts nowhere', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const t = await therapist(admin);
+    const d = new Date(`${today()}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    const day = d.toISOString().slice(0, 10);
+    const at = (hhmm: string) => new Date(`${day}T${hhmm}:00+08:00`).toISOString();
+    const [first, added, firstSale, addedSale] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    // A Swedish (₱500) with a 2-hour Swedish (₱1,000) added by mistake; the Guest paid ₱500 and the day closed ₱1,000 short.
+    const booking = (id: string, parent: string | null, from: string, to: string, min: number) =>
+      env.DB.prepare(`INSERT INTO bookings (id, business_day, kind, status, parent_booking_id, service_id, duration_min, therapist_id, room_id, started_at, done_at, created_at) VALUES (?, ?, 'walk_in', 'done', ?, 'swedish-60', ?, ?, 1, ?, ?, ?)`).bind(
+        id, day, parent, min, t, at(from), at(to), at(from),
+      );
+    const sale = (id: string, bookingId: string, amount: number) =>
+      env.DB.prepare(`INSERT INTO sales (id, booking_id, business_day, service_id, therapist_id, regular_price, discount_type, service_amount, amount_due, commission_bp, commission_amount, created_at) VALUES (?, ?, ?, 'swedish-60', ?, ?, 'none', ?, ?, 3000, ?, ?)`).bind(
+        id, bookingId, day, t, amount, amount, amount, amount * 0.3, at('22:00'),
+      );
+    const paid = (saleId: string, amount: number) => env.DB.prepare(`INSERT INTO payments (id, sale_id, business_day, method, amount, created_at) VALUES (?, ?, ?, 'cash', ?, ?)`).bind(crypto.randomUUID(), saleId, day, amount, at('22:00'));
+    await env.DB.batch([
+      env.DB.prepare(`INSERT OR REPLACE INTO business_days (date, opened_at, closed_at, expected_cash, expected_gcash, counted_cash, variance) VALUES (?, ?, ?, 150000, 0, 50000, -100000)`).bind(day, at('14:00'), at('23:30')),
+      booking(first, null, '19:00', '20:00', 60),
+      booking(added, first, '20:00', '22:00', 120),
+      sale(firstSale, first, 50000),
+      sale(addedSale, added, 100000),
+      paid(firstSale, 50000),
+      paid(addedSale, 100000),
+    ]);
+    type Detail = { services: { bookingId: string; addedService: boolean }[] };
+    const detail = await (await admin.get(`/sales/day-detail?day=${day}`)).json<Detail>();
+    expect(detail.services.map((s) => [s.bookingId, s.addedService])).toEqual([[first, false], [added, true]]);
+    const body = { bookingId: added, reason: 'Added to the wrong guest' };
+
+    expect((await desk.post('/sales/remove-service', body)).status).toBe(403);
+    // Paid, so the desk can't cancel it.
+    expect((await desk.post(`/bookings/${added}/cancel`, { reason: 'Wrong guest' })).status).toBe(409);
+    // The Guest's first service stays.
+    expect((await admin.post('/sales/remove-service', { ...body, bookingId: first })).status).toBe(409);
+    expect((await admin.post('/sales/remove-service', body)).status).toBe(200);
+
+    const s = await env.DB.prepare(`SELECT status, void_reason FROM sales WHERE id = ?`).bind(addedSale).first();
+    expect(s).toEqual({ status: 'voided', void_reason: body.reason });
+    const b = await env.DB.prepare(`SELECT status, started_at, done_at FROM bookings WHERE id = ?`).bind(added).first();
+    expect(b).toEqual({ status: 'cancelled', started_at: at('20:00'), done_at: at('22:00') });
+    // Expected ₱1,000 less; the ₱500 counted stays, so the day is no longer short.
+    const closed = await env.DB.prepare(`SELECT expected_cash, counted_cash, variance FROM business_days WHERE date = ?`).bind(day).first();
+    expect(closed).toEqual({ expected_cash: 50000, counted_cash: 50000, variance: 0 });
+    // The day's sales show only the real service.
+    const { sales } = await json<{ sales: { id: string; status: string }[] }>(await admin.get(`/sales?day=${day}`));
+    expect(sales.filter((x) => x.status === 'paid').map((x) => x.id)).toEqual([firstSale]);
+    const audit = await env.DB.prepare(`SELECT reason FROM audit_log WHERE action = 'sale.remove_service' AND entity_id = ?`).bind(addedSale).first<{ reason: string }>();
+    expect(audit?.reason).toBe(body.reason);
+    // The Super Admin did it, so nothing waits on Needs Attention; and it can't be removed twice.
+    expect(await cancelledItem(admin)).toBeUndefined();
+    expect((await admin.post('/sales/remove-service', body)).status).toBe(409);
+  });
+
+  it('can be cancelled by the desk before payment, the last one first, and waits on Needs Attention', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const t = await therapist(admin);
+    const other = await therapist(admin);
+    const { id: first } = await json<{ id: string }>(await desk.post('/bookings', { kind: 'walk_in', serviceId: 'swedish-60' }));
+    const s = await json<{ therapist: { staffId: string } | null; room: { roomId: number; flexMode: string | null } }>(await desk.get(`/bookings/${first}/suggest`));
+    await desk.post(`/bookings/${first}/start`, { therapistId: t, roomId: s.room.roomId, flexMode: s.room.flexMode, overrideReason: s.therapist?.staffId === t ? undefined : 'test' });
+    const { id: second } = await json<{ id: string }>(await desk.post(`/bookings/${first}/add-service`, { serviceId: 'swedish-60' }));
+    expect(await json(await desk.post(`/bookings/${first}/done`))).toMatchObject({ startedNext: second });
+    const { id: third } = await json<{ id: string }>(await desk.post(`/bookings/${second}/add-service`, { serviceId: 'foot-30' }));
+
+    // The first, already done, is not an Added Service.
+    expect((await desk.post(`/bookings/${first}/cancel`, { reason: 'Wrong guest' })).status).toBe(409);
+    // The last one first.
+    expect(await json(await desk.post(`/bookings/${second}/cancel`, { reason: 'Wrong guest' }))).toMatchObject({ error: 'service_after' });
+    expect((await desk.post(`/bookings/${third}/cancel`, { reason: 'Guest changed their mind' })).status).toBe(200);
+    expect(await cancelledItem(admin)).toMatchObject({ tone: 'normal' });
+
+    // Under way for 30 minutes: past the free minutes, so it reaches the Super Admin in red.
+    await env.DB.prepare(`UPDATE bookings SET started_at = ? WHERE id = ?`).bind(new Date(Date.now() - 30 * 60_000).toISOString(), second).run();
+    expect((await desk.post(`/bookings/${second}/cancel`, { reason: 'Entered by mistake' })).status).toBe(200);
+    // Had the first ended before anyone clocked in, only the cancelled one keeps the therapist at the back.
+    const early = new Date(Date.now() - 3 * 3600_000).toISOString();
+    await env.DB.prepare(`UPDATE bookings SET started_at = ?, done_at = ? WHERE id = ?`).bind(early, early, first).run();
+    const b = await board(desk);
+    expect(b.bookings.find((x) => x.id === second)?.status).toBe('cancelled');
+    // The therapist is free again, behind the other one: the Rotation place it cost stays.
+    expect(b.rotation.find((r) => r.staffId === t)?.status).toBe('free');
+    expect(b.rotation.map((r) => r.staffId)).toEqual([other, t]);
+
+    // The stay checks out without it.
+    const q = await json<Quote>(await desk.post('/sales/quote', { bookingId: first }));
+    expect((await desk.post('/sales/stay', { items: [{ bookingId: first }], payments: cash(q.amountDue) })).status).toBe(201);
+
+    expect(await cancelledItem(admin)).toMatchObject({ tone: 'urgent', title: '2 added services cancelled by the desk' });
+    expect((await desk.get('/bookings/cancelled-added')).status).toBe(403);
+    const { entries } = await json<{ entries: { id: string; ranMin: number; cancelReason: string }[] }>(await admin.get('/bookings/cancelled-added'));
+    expect(entries.map((e) => [e.id, e.ranMin >= 30])).toEqual(expect.arrayContaining([[second, true], [third, false]]));
+    expect((await admin.post('/bookings/cancelled-added/checked', { ids: entries.map((e) => e.id) })).status).toBe(200);
+    expect(await cancelledItem(admin)).toBeUndefined();
+  });
+});
+
 describe('Laundry Breakdown', () => {
   it('records Laundry day by day and pays their total from Sales Cash', async () => {
     const desk = await loggedIn('receptionist');

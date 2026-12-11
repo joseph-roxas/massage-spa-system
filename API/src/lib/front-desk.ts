@@ -94,7 +94,8 @@ export async function frontDeskState(db: DrizzleD1Database, day: string, now: st
   ]);
 
   const turns: ServiceTurn[] = dayBookings
-    .filter((b) => b.therapistId && b.startedAt && (b.status === 'in_service' || b.status === 'done'))
+    // An Added Service cancelled after it started keeps its times, so the Rotation place it cost stays.
+    .filter((b) => b.therapistId && b.startedAt && (b.status === 'in_service' || b.status === 'done' || (b.status === 'cancelled' && b.doneAt)))
     .map((b) => ({
       staffId: b.therapistId!,
       requested: b.requestedTherapistId === b.therapistId,

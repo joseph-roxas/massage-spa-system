@@ -104,7 +104,19 @@ export const useQuotes = (choices: PriceChoice[]) =>
     })),
   });
 
-export type StayBooking = { id: string; status: string; serviceId: string; serviceName: string; durationMin: number; therapistName: string | null; startedAt: string | null; paid: boolean };
+export type StayBooking = {
+  id: string;
+  status: string;
+  serviceId: string;
+  serviceName: string;
+  durationMin: number;
+  therapistName: string | null;
+  startedAt: string | null;
+  doneAt: string | null;
+  /** An Added Service, which the desk can cancel before payment. */
+  addedService: boolean;
+  paid: boolean;
+};
 
 /** A Booking and its Added Services, checked out together. */
 export const useStay = (bookingId: string) =>

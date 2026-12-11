@@ -8,6 +8,7 @@ import { duration, longDate, peso } from '../lib/format';
 import { guestLabel, isNamedReservation, useBoard, useDeskAction, useReliefOwed, type Board, type Booking } from '../lib/front-desk';
 import { useDayAction } from '../lib/sales';
 import { AddOnCallDialog } from './front-desk/AddOnCallDialog';
+import { CancelAddedDialog } from './front-desk/CancelAddedDialog';
 import { AddServiceDialog } from './front-desk/AddServiceDialog';
 import { CheckoutDialog } from './front-desk/CheckoutDialog';
 import { CashReminder, HandoverDialog, TopUpDialog } from './front-desk/CashDialogs';
@@ -35,7 +36,7 @@ function minutesLeft(endsAt: string, now: number): number {
 
 const tileButton = 'truncate rounded border border-teal-700 px-1 py-1 text-xs font-medium text-teal-800 hover:bg-white';
 
-type RoomAction = 'top-up' | 'service-choice' | 'change-service' | 'therapist';
+type RoomAction = 'top-up' | 'service-choice' | 'change-service' | 'therapist' | 'cancel-added';
 
 function RoomTile({
   room,
@@ -102,6 +103,12 @@ function RoomTile({
         <button type="button" className="col-span-2 truncate rounded bg-teal-700 px-2 py-1 text-xs font-medium text-white hover:bg-teal-800" onClick={() => onDone(b)}>
           Done · {b.therapistName}
         </button>
+        {/* An Added Service can be called off before it is paid; the last one first. */}
+        {b.parentBookingId && !next && (
+          <button type="button" className="col-span-2 text-xs text-stone-500 underline" onClick={() => onChange(b, 'cancel-added')}>
+            Cancel added service
+          </button>
+        )}
       </div>
     </div>
   );
@@ -528,6 +535,7 @@ function FrontDeskBoard() {
         />
       )}
       {actedOn && roomAction?.what === 'change-service' && <ChangeServiceDialog booking={actedOn} onClose={() => setRoomAction(null)} />}
+      {actedOn && roomAction?.what === 'cancel-added' && <CancelAddedDialog booking={actedOn} onClose={() => setRoomAction(null)} />}
       {actedOn && roomAction?.what === 'therapist' && <ChangeTherapistDialog booking={actedOn} currentName={actedOn.therapistName} board={board} onClose={() => setRoomAction(null)} />}
       {changingBooking && changing && <ReservationDialog booking={changingBooking} mode={changing.mode} onClose={() => setChanging(null)} />}
       {finishingBooking && (

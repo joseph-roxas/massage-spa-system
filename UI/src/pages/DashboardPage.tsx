@@ -5,6 +5,7 @@ import { useDashboard, type Dashboard } from '../lib/dashboard';
 import { longDate, percent, peso, todayManila } from '../lib/format';
 import { Columns, monthName, Ranking, SalesExpensesChart } from './dashboard/Charts';
 import { NeedsAttention } from './front-desk/CashDialogs';
+import { CancelledAddedServices } from './dashboard/CancelledAddedServices';
 import { LateEntries } from './dashboard/LateEntries';
 
 /** The first year with records: the 2026 workbooks uploaded at Go-live. */
@@ -240,6 +241,7 @@ export function DashboardPage() {
       </div>
       <NeedsAttention enabled />
       <LateEntries />
+      <CancelledAddedServices />
       {error && <Alert>{error.message}</Alert>}
       {isPending && <p className="text-sm text-stone-500">Loading…</p>}
       {data && <Body d={data} />}

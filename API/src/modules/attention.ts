@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { and, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { businessDayOf, certificateStatus, previousQuarter, quarterOf } from '@spa/domain';
+import { ADDED_SERVICE_FREE_CANCEL_MIN, businessDayOf, certificateStatus, previousQuarter, quarterOf } from '@spa/domain';
 import { bookings, cashTransfers, certificates, expenses, payrolls, staff, takeoutRequests, turnovers } from '@spa/db';
 import { dtrToReviewCount } from './attendance';
 import { handoverState } from '../lib/sales-cash';
@@ -9,6 +9,7 @@ import { requireAuth, requireCapability } from '../auth/middleware';
 import { quarterStatus } from './finance';
 import { refundStatus } from '../lib/refund';
 import { goLiveDate } from '../lib/pay-rules';
+import { ranMinutes } from './bookings';
 
 export type AttentionItem = {
   key: string;
@@ -35,7 +36,7 @@ const shortDate = (d: string) => new Date(`${d}T00:00:00+08:00`).toLocaleDateStr
 export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAuth, requireCapability('settings.manage'), async (c) => {
   const db = c.var.db;
   const today = businessDayOf(new Date());
-  const [requests, shortfalls, handovers, people, certs, drafts, tax, dtrToReview, cash, late, refund, draftPayrolls, goLive] = await Promise.all([
+  const [requests, shortfalls, handovers, people, certs, drafts, tax, dtrToReview, cash, late, refund, draftPayrolls, goLive, cancelled] = await Promise.all([
     db.select({ id: takeoutRequests.id, level: takeoutRequests.level }).from(takeoutRequests).where(isNull(takeoutRequests.resolvedAt)),
     db
       .select({ id: turnovers.id })
@@ -52,6 +53,10 @@ export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAu
     refundStatus(db, today),
     db.select({ weekStart: payrolls.weekStart, kind: payrolls.kind }).from(payrolls).where(eq(payrolls.status, 'draft')),
     goLiveDate(db),
+    db
+      .select({ startedAt: bookings.startedAt, doneAt: bookings.doneAt })
+      .from(bookings)
+      .where(and(eq(bookings.status, 'cancelled'), isNull(bookings.cancelCheckedAt), isNotNull(bookings.parentBookingId))),
   ]);
 
   const items: AttentionItem[] = [];
@@ -186,6 +191,17 @@ export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAu
   const lateEntries = Number(late?.n ?? 0);
   if (lateEntries) {
     items.push({ key: 'late-entries', tone: 'normal', title: `${plural(lateEntries, 'guest')} entered late`, detail: 'Recorded after the Therapist started; check the times', link: '/' });
+  }
+  if (cancelled.length) {
+    // Past the free minutes, a cancel is only for a Service entered by mistake: ask the Therapist.
+    const long = cancelled.filter((b) => ranMinutes(b) > ADDED_SERVICE_FREE_CANCEL_MIN).length;
+    items.push({
+      key: 'cancelled-added',
+      tone: long ? 'urgent' : 'normal',
+      title: `${plural(cancelled.length, 'added service')} cancelled by the desk`,
+      detail: long ? `${long} had run over ${ADDED_SERVICE_FREE_CANCEL_MIN} minutes; check with the Therapist` : 'Not charged; check the reasons',
+      link: '/',
+    });
   }
   if (pending) items.push({ key: 'expense-drafts', tone: 'normal', title: `${plural(pending, 'expense')} to confirm`, detail: 'Royalty, employer contributions and recurring bills', link: '/expenses' });
 

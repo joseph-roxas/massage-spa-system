@@ -85,6 +85,12 @@ const addServiceBody = z.object({
 
 const reasonBody = z.object({ reason: z.string().trim().min(3, 'Give a short reason.').max(300), guestAsked: z.boolean().optional() });
 
+/** Whole minutes a cancelled Service had run: 0 if it never started. */
+export function ranMinutes(b: { startedAt: string | null; doneAt: string | null }): number {
+  if (!b.startedAt || !b.doneAt) return 0;
+  return Math.max(0, Math.floor((new Date(b.doneAt).getTime() - new Date(b.startedAt).getTime()) / 60_000));
+}
+
 function isUniqueViolation(err: unknown): boolean {
   return err instanceof Error && /UNIQUE constraint failed/i.test(`${err.message} ${String(err.cause ?? '')}`);
 }
@@ -399,6 +405,34 @@ export const bookingRoutes = new Hono<AuthedEnv>()
     return c.json({ ok: true });
   })
 
+  /** Added Services the desk cancelled that the Super Admin has not checked yet, newest first, with how long each had run. */
+  .get('/bookings/cancelled-added', requireCapability('settings.manage'), async (c) => {
+    const rows = await c.var.db
+      .select({
+        id: bookings.id,
+        businessDay: bookings.businessDay,
+        guestName: bookings.guestName,
+        serviceName: services.name,
+        therapistName: staff.displayName,
+        startedAt: bookings.startedAt,
+        doneAt: bookings.doneAt,
+        cancelReason: bookings.cancelReason,
+      })
+      .from(bookings)
+      .innerJoin(services, eq(services.id, bookings.serviceId))
+      .leftJoin(staff, eq(staff.id, bookings.therapistId))
+      .where(and(eq(bookings.status, 'cancelled'), isNull(bookings.cancelCheckedAt), isNotNull(bookings.parentBookingId)))
+      .orderBy(desc(bookings.createdAt))
+      .limit(200);
+    return c.json({ entries: rows.map((r) => ({ ...r, ranMin: ranMinutes(r) })) });
+  })
+
+  .post('/bookings/cancelled-added/checked', requireCapability('settings.manage'), zValidator('json', z.object({ ids: z.array(z.string().min(1)).min(1).max(200) }), invalidInput), async (c) => {
+    const { ids } = c.req.valid('json');
+    await c.var.db.update(bookings).set({ cancelCheckedAt: nowIso() }).where(and(inArray(bookings.id, ids), eq(bookings.status, 'cancelled')));
+    return c.json({ ok: true });
+  })
+
   .patch('/bookings/:id', zValidator('json', editBooking, invalidInput), async (c) => {
     const db = c.var.db;
     const booking = await loadBooking(c);
@@ -696,6 +730,8 @@ export const bookingRoutes = new Hono<AuthedEnv>()
         durationMin: b.durationMin,
         therapistName: people.find((p) => p.id === b.therapistId)?.displayName ?? null,
         startedAt: b.startedAt,
+        doneAt: b.doneAt,
+        addedService: !!b.parentBookingId,
         paid: paidIds.has(b.id),
       })),
     });
@@ -714,18 +750,36 @@ export const bookingRoutes = new Hono<AuthedEnv>()
   .post('/bookings/:id/cancel', zValidator('json', reasonBody, invalidInput), async (c) => {
     const booking = await loadBooking(c);
     if (!booking) return fail(c, 404, 'not_found', 'Booking not found.');
-    if (booking.status !== 'scheduled' && booking.status !== 'waiting') {
+    const db = c.var.db;
+    const added = !!booking.parentBookingId;
+    // An Added Service can be called off until it is paid, even under way or done; anything else only before it starts.
+    const started = booking.status === 'in_service' || booking.status === 'done';
+    if (!(booking.status === 'scheduled' || booking.status === 'waiting' || (added && started))) {
       return fail(c, 409, 'started', 'Only bookings that have not started can be cancelled.');
+    }
+    if (added) {
+      const [paid, after] = await Promise.all([
+        db.select({ id: sales.id }).from(sales).where(and(eq(sales.bookingId, booking.id), eq(sales.status, 'paid'))).get(),
+        db.select({ id: bookings.id }).from(bookings).where(and(eq(bookings.parentBookingId, booking.id), inArray(bookings.status, ['scheduled', 'waiting', 'in_service', 'done']))).get(),
+      ]);
+      if (paid) return fail(c, 409, 'already_paid', 'This service is already paid. The Super Admin can remove it under Correct sales.');
+      if (after) return fail(c, 409, 'service_after', 'Another service follows this one. Cancel the service after it first.');
     }
     const { reason, guestAsked } = c.req.valid('json');
     if (isNamedReservation(booking)) {
       const refused = reservationChangeRefused(c, reason, guestAsked);
       if (refused) return refused;
     }
-    const db = c.var.db;
+    const now = nowIso();
+    // Stopped under way, it ends now: it keeps its times, so the Rotation place it cost stays.
+    const doneAt = booking.status === 'in_service' ? now : booking.doneAt;
     await db.batch([
-      db.update(bookings).set({ status: 'cancelled', cancelReason: reason }).where(eq(bookings.id, booking.id)),
-      auditInsert(db, { actorUserId: c.var.user.id, action: 'booking.cancel', entity: 'booking', entityId: booking.id, after: { guestAsked }, reason }),
+      db
+        .update(bookings)
+        // A cancelled Added Service waits on Needs Attention until the Super Admin checks it.
+        .set({ status: 'cancelled', cancelReason: reason, doneAt, cancelCheckedAt: added ? null : now })
+        .where(eq(bookings.id, booking.id)),
+      auditInsert(db, { actorUserId: c.var.user.id, action: added ? 'booking.cancel_added' : 'booking.cancel', entity: 'booking', entityId: booking.id, before: { status: booking.status }, after: { guestAsked, doneAt }, reason }),
     ]);
     return c.json({ ok: true });
   })

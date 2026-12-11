@@ -50,6 +50,8 @@ export const bookings = sqliteTable(
     enteredLate: integer('entered_late', { mode: 'boolean' }).notNull().default(false),
     /** When the Super Admin checked a Late Entry; until then it is on Needs Attention. */
     lateCheckedAt: text('late_checked_at'),
+    /** When the Super Admin checked a cancelled Added Service; until then it is on Needs Attention. */
+    cancelCheckedAt: text('cancel_checked_at'),
     createdAt: text('created_at').notNull(),
     createdBy: text('created_by').references(() => users.id),
   },
@@ -61,6 +63,7 @@ export const bookings = sqliteTable(
     // The Front Desk asks these on every refresh; without them each read scans the whole table (D1 bills rows read).
     index('bookings_status_idx').on(t.status, t.scheduledAt),
     index('bookings_late_idx').on(t.enteredLate, t.lateCheckedAt),
+    index('bookings_cancel_check_idx').on(t.status, t.cancelCheckedAt),
     // The database itself refuses double-booking: one Guest per Room, one Guest per therapist.
     uniqueIndex('bookings_one_per_room').on(t.roomId).where(sql`status = 'in_service'`),
     uniqueIndex('bookings_one_per_therapist').on(t.therapistId).where(sql`status = 'in_service'`),

@@ -511,6 +511,8 @@ export const salesRoutes = new Hono<AuthedEnv>()
           startedAt: b.startedAt,
           doneAt: b.doneAt,
           enteredLate: b.enteredLate,
+          /** An Added Service, which Remove service can take out. */
+          addedService: !!b.parentBookingId,
           addedMin: added.filter((a) => a.bookingId === b.id).reduce((s, a) => s + a.minutes, 0),
           sale: sale && {
             id: sale.id,
@@ -768,6 +770,65 @@ export const salesRoutes = new Hono<AuthedEnv>()
       ];
       await db.batch(statements as [(typeof statements)[number], ...typeof statements]);
       return c.json({ ok: true, ...after });
+    },
+  )
+
+  /**
+   * Super Admin: takes a paid Added Service out entirely, e.g. one added by mistake (Remove service), with any
+   * added time on it. Its Sale is voided (never deleted) and its Booking cancelled, so it counts in no sales,
+   * Commission or Royalty, and a Voucher used on it can be used again. Works on a closed day: its expected Cash and
+   * GCash and the variance follow, what was counted stays. Its times are kept, so the Rotation place it cost stays.
+   */
+  .post(
+    '/remove-service',
+    requireCapability('day.reopen'),
+    zValidator('json', z.object({ bookingId: z.string().min(1), reason: z.string().trim().min(3, 'Give a short reason.').max(300) }), invalidInput),
+    async (c) => {
+      const db = c.var.db;
+      const input = c.req.valid('json');
+      const booking = await db.select().from(bookings).where(eq(bookings.id, input.bookingId)).get();
+      if (!booking || booking.status !== 'done') return fail(c, 409, 'not_done', 'Only a finished service can be removed.');
+      if (!booking.parentBookingId) return fail(c, 409, 'not_added_service', 'Only an Added Service can be removed. The guest’s first service stays.');
+      const sale = await db.select().from(sales).where(and(eq(sales.bookingId, booking.id), eq(sales.status, 'paid'))).get();
+      if (!sale) return fail(c, 409, 'not_paid', 'This service has not been checked out. The desk can cancel it before payment.');
+      const locked = await payrollLocked(c, sale);
+      if (locked) return locked;
+
+      const [lines, dayRow] = await Promise.all([
+        db.select().from(payments).where(eq(payments.saleId, sale.id)),
+        db.select().from(businessDays).where(eq(businessDays.date, sale.businessDay)).get(),
+      ]);
+      const paidBy = (method: string) => lines.filter((p) => p.method === method).reduce((s, p) => s + p.amount, 0);
+      const now = nowIso();
+      const statements = [
+        db.update(sales).set({ status: 'voided', voidReason: input.reason, voidedBy: c.var.user.id }).where(and(eq(sales.id, sale.id), eq(sales.status, 'paid'))),
+        // The Super Admin removed it, so it needs no check on Needs Attention.
+        db.update(bookings).set({ status: 'cancelled', cancelReason: input.reason, cancelCheckedAt: now }).where(eq(bookings.id, booking.id)),
+        ...(sale.discountType === 'voucher'
+          ? [db.update(vouchers).set({ status: 'unused', redeemedSaleId: null, redeemedAt: null }).where(eq(vouchers.redeemedSaleId, sale.id))]
+          : []),
+        auditInsert(db, {
+          actorUserId: c.var.user.id,
+          action: 'sale.remove_service',
+          entity: 'sale',
+          entityId: sale.id,
+          before: { ...sale, payments: lines.map((p) => ({ method: p.method, amount: p.amount, gcashRef: p.gcashRef })) },
+          after: { bookingId: booking.id, status: 'voided' },
+          reason: input.reason,
+        }),
+      ];
+      if (dayRow?.closedAt && dayRow.expectedCash !== null) {
+        const expectedCash = dayRow.expectedCash - paidBy('cash');
+        const expectedGcash = (dayRow.expectedGcash ?? 0) - paidBy('gcash');
+        statements.push(
+          db
+            .update(businessDays)
+            .set({ expectedCash, expectedGcash, variance: dayRow.countedCash === null ? dayRow.variance : dayRow.countedCash - expectedCash })
+            .where(eq(businessDays.date, dayRow.date)) as never,
+        );
+      }
+      await db.batch(statements as never);
+      return c.json({ ok: true, amountRemoved: sale.amountDue });
     },
   )
 

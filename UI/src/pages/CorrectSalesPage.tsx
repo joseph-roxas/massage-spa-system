@@ -23,6 +23,8 @@ type Detail = {
     startedAt: string;
     doneAt: string;
     enteredLate: boolean;
+    /** An Added Service, which Remove service can take out. */
+    addedService: boolean;
     /** Minutes of added time (Top-ups). */
     addedMin: number;
     sale: { id: string; regularPrice: number; discountType: string; discountAmount: number; amountDue: number; topUpsTotal: number; payments: PaymentLine[] } | null;
@@ -30,7 +32,7 @@ type Detail = {
   voucherSales: { id: string; serviceName: string; buyerName: string | null; qtyPaid: number; qtyFree: number; total: number; createdAt: string; serials: string[]; payments: PaymentLine[] }[];
 };
 type ServiceRow = Detail['services'][number];
-type What = 'start' | 'service' | 'room' | 'added' | 'payment';
+type What = 'start' | 'service' | 'room' | 'added' | 'payment' | 'remove';
 
 const DISCOUNT_LABELS: Record<string, string> = { none: 'None', promo: 'Promo', senior: 'Senior Citizen', pwd: 'PWD', voucher: 'Voucher', complimentary: 'Complimentary' };
 const METHOD_LABELS: Record<string, string> = { cash: 'Cash', gcash: 'GCash' };
@@ -91,6 +93,7 @@ export function CorrectSalesPage() {
     room: null,
     added: r.addedMin === 0 ? 'none added' : !r.sale ? 'not checked out' : r.sale.discountType === 'voucher' ? 'paid with a Voucher' : null,
     payment: !r.sale ? 'not checked out' : r.sale.payments.length === 0 ? 'nothing was paid' : null,
+    remove: !r.addedService ? 'only an Added Service' : !r.sale ? 'not checked out: the desk can cancel it' : null,
   });
 
   const why = (
@@ -171,6 +174,34 @@ export function CorrectSalesPage() {
         );
       case 'payment':
         return <PaymentEditor kind="sale" lines={r.sale!.payments} day={d ?? null} onCancel={close} onSaved={close} />;
+      case 'remove': {
+        const sum = (method: string) => r.sale!.payments.filter((p) => p.method === method).reduce((t, p) => t + p.amount, 0);
+        const closed = d?.closedAt && d.expectedCash !== null ? d : null;
+        const cashAfter = closed ? closed.expectedCash! - sum('cash') : null;
+        return (
+          <Strip
+            title={`Remove service: ${r.serviceName}${r.addedMin > 0 ? ` + ${hoursText(r.addedMin)} added` : ''}, ${peso(r.sale!.amountDue)}`}
+            onSubmit={() => save('/sales/remove-service', { bookingId: r.bookingId, reason })}
+            onCancel={close}
+            pending={act.isPending}
+            note={
+              <>
+                It stops counting in the day’s sales, the Therapist’s Commission and Royalty
+                {r.sale!.discountType === 'voucher' ? ', and its Voucher can be used again' : ''}.
+                {closed && (
+                  <>
+                    {' '}
+                    Expected cash {peso(closed.expectedCash)} → {peso(cashAfter)} · GCash {peso(closed.expectedGcash)} → {peso((closed.expectedGcash ?? 0) - sum('gcash'))} · counted stays{' '}
+                    {peso(closed.countedCash)} · variance becomes {closed.countedCash === null ? 'not counted' : varianceText(closed.countedCash - cashAfter!)}.
+                  </>
+                )}
+              </>
+            }
+          >
+            {why}
+          </Strip>
+        );
+      }
     }
   };
 
@@ -180,7 +211,7 @@ export function CorrectSalesPage() {
         <div>
           <h1 className="text-2xl font-semibold">Correct sales</h1>
           <p className="text-sm text-stone-600">
-            Fix when a service really started, which service or room it was, added time entered by mistake, how a sale was paid, or what was really counted at a Day Close.
+            Fix when a service really started, which service or room it was, added time or an Added Service entered by mistake, how a sale was paid, or what was really counted at a Day Close.
           </p>
         </div>
         <Field label="Business Day">
@@ -269,6 +300,11 @@ export function CorrectSalesPage() {
                       <td className={td}>
                         {r.guestName || 'Walk-in guest'} · {r.serviceName}
                         {r.addedMin > 0 && <span className="text-stone-500"> + {hoursText(r.addedMin)} added</span>}
+                        {r.addedService && (
+                          <span className="ml-2">
+                            <Badge tone="teal">Added service</Badge>
+                          </span>
+                        )}
                       </td>
                       <td className={td}>{r.therapistName}</td>
                       <td className={td}>{r.roomName ?? '—'}</td>
@@ -284,6 +320,7 @@ export function CorrectSalesPage() {
                             ['room', 'Room'],
                             ['added', 'Added time'],
                             ['payment', 'Payment method'],
+                            ['remove', 'Remove service'],
                           ].map(([what, label]) => ({ value: what as What, label: label!, blocked: b[what as What] }))}
                           onPick={(what) => open(r.bookingId, what, r)}
                         />
@@ -308,7 +345,9 @@ export function CorrectSalesPage() {
           checked again, and the Commission follows the new service. <span className="font-medium">Added time:</span> the latest added time comes off, the end time comes back if it ran past, and
           the sale and Commission are priced again for what is left. Each way the difference comes off the cash payment, and a closed day’s expected cash follows; what was counted stays, so
           correct the count if needed. <span className="font-medium">Payment method:</span> Cash or GCash, same amount; the price, Commission and Royalty don’t change, only the day’s expected
-          Cash and GCash. A companion who paid for several guests with one GCash transfer: each sale is GCash with that same reference.
+          Cash and GCash. A companion who paid for several guests with one GCash transfer: each sale is GCash with that same reference.{' '}
+          <span className="font-medium">Remove service:</span> an Added Service entered by mistake comes out whole, added time and all. It counts in no sales, Commission or Royalty, and a closed
+          day’s expected cash drops by what was paid for it; what was counted stays. Refused once that Therapist’s Payroll for the week is approved.
         </p>
       </Card>
 

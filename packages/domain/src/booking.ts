@@ -22,6 +22,12 @@ export const RESERVED_LEAD_MIN = 30;
 /** How long a Scheduled Booking waits for its Guest before closing as a No-show. */
 export const GRACE_PERIOD_MIN = 15;
 
+/**
+ * A Guest who changes their mind about an Added Service within this many minutes of its start pays nothing for it.
+ * After that the desk cancels one only if it was entered by mistake, and Needs Attention shows it in red.
+ */
+export const ADDED_SERVICE_FREE_CANCEL_MIN = 15;
+
 /** The time a named reservation keeps its Therapist: from when they become Reserved until its Service ends. */
 export function reservationHold(scheduledAt: string, durationMin: number): Span {
   return { start: addMinutes(scheduledAt, -RESERVED_LEAD_MIN), end: addMinutes(scheduledAt, durationMin) };

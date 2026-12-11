@@ -11,6 +11,7 @@ import { useDayAction, useQuotes, useStay, type PriceChoice, type Quote, type St
 import { useVouchers, type VoucherBundle } from '../../lib/vouchers';
 import { toManila } from '@spa/domain';
 import { usePayment } from './PaymentFields';
+import { CancelAddedDialog } from './CancelAddedDialog';
 import { ChangeServiceDialog, ServiceTopUpDialog } from './ServiceChangeDialogs';
 
 /** A Discount dropdown value: `promo:<id>` for a Promo. */
@@ -79,7 +80,7 @@ function LineEditor({
   /** The quote, unless a Voucher is chosen but not found yet. */
   priced: Quote | undefined;
   showTitle: boolean;
-  onChange: (what: 'top-up' | 'service') => void;
+  onChange: (what: 'top-up' | 'service' | 'cancel') => void;
 }) {
   const canComp = useCan('sales.complimentary');
   const isCombo = useServices().data?.services.find((s) => s.id === stay.serviceId)?.kind === 'combo';
@@ -106,6 +107,11 @@ function LineEditor({
         <button type="button" className="text-teal-800 underline" onClick={() => onChange('service')}>
           Change service
         </button>
+        {stay.addedService && (
+          <button type="button" className="text-stone-500 underline" onClick={() => onChange('cancel')}>
+            Cancel added service
+          </button>
+        )}
       </div>
       <Field label="Discount" hint="One discount per service. Greyed-out Promos don't apply to this service.">
         <Select value={pick} onChange={(e) => set({ ...line, picked: e.target.value as DiscountPick })}>
@@ -181,7 +187,7 @@ export function CheckoutDialog({ booking, onClose }: { booking: CheckoutBooking;
   const [saveId, setSaveId] = useState(true);
   const [invoiceNo, setInvoiceNo] = useState('');
   const [linking, setLinking] = useState(false);
-  const [changing, setChanging] = useState<{ id: string; what: 'top-up' | 'service' } | null>(null);
+  const [changing, setChanging] = useState<{ id: string; what: 'top-up' | 'service' | 'cancel' } | null>(null);
   const [link, setLink] = useState<GuestChoice>({ guestId: null, guestName: booking.guestName ?? '', guestPhone: '', saveGuest: false });
   const guestAction = useGuestAction();
   const saved = useGuest(booking.guestId).data?.guest;
@@ -335,6 +341,7 @@ export function CheckoutDialog({ booking, onClose }: { booking: CheckoutBooking;
       </Modal>
       {changingLine && changing?.what === 'top-up' && <ServiceTopUpDialog booking={changingLine} onClose={() => setChanging(null)} />}
       {changingLine && changing?.what === 'service' && <ChangeServiceDialog booking={changingLine} onClose={() => setChanging(null)} />}
+      {changingLine && changing?.what === 'cancel' && <CancelAddedDialog booking={changingLine} onClose={() => setChanging(null)} />}
     </>
   );
 }

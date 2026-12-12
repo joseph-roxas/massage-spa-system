@@ -1222,7 +1222,7 @@ Asked 2026-12-12: on Dec 11 a Guest had C1 and asked for 30 more minutes. A Comb
 
 ## 37. The Government Deduction Refund with the Year-end Bonus, and lists by surname (`cr-21`)
 
-**Status (2026-12-12): start here.** `cr-20` (§36) is merged (`main` `71db704`) and deployed; `cr-21` starts from it. Migration `0044_refund_with_bonus` (next 0045). 275 domain and 260 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-12): start here.** `cr-20` (§36) is merged (`main` `71db704`) and deployed; `cr-21` starts from it. Pushed, not merged. Migration `0044_refund_with_bonus` (next 0045). 275 domain and 260 API tests pass; typecheck, lint and build are clean. Safe to merge during opening hours: nothing at the front desk, checkout, sales or Day Close changes, and 0044 only adds `bonuses.refund` and rebuilds the empty `deduction_refunds`; Deploy all (DB, then API, then UI) avoids the Payroll pages showing errors for the minute the three deploys overlap.
 
 Asked 2026-12-12: the owner was unsure how to split each Therapist's refund by agency and wants both the Deferred Deductions and the refund on the Year-end Bonus, nothing on the weekly pay, with the bonuses released on Wed Dec 16. The Year-end Bonuses were computed on Dec 12, before any refund was entered. The Receptionist's refund and 13th Month Pay are settled: nothing of hers changes.
 

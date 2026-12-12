@@ -330,7 +330,7 @@ Receptionist time missing from the 2:00–11:00pm shift (late arrival or early l
 The Receptionist's weekly day off (Sunday); working it earns a Rest Day premium.
 
 **Year-end Bonus**:
-A Therapist's discretionary December payment: their total Commission since last year's cut-off times a percentage chosen by the Super Admin, less any Deferred Deductions. The Receptionist gets 13th Month Pay instead.
+A Therapist's discretionary December payment: their total Commission since last year's cut-off times a percentage chosen by the Super Admin, less any Deferred Deductions, plus their Government Deduction Refund in 2026. Its printout says in plain words why each is there. The Receptionist gets 13th Month Pay instead.
 _Avoid_: Therapist 13th month
 
 **13th Month Pay**:

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "3e4f9dc7-3f20-404d-a1a0-12e8ec7c8073",
+  "id": "1be394aa-5e19-4d78-ae30-11aed77589e0",
   "prevId": "ea8fb12f-57c8-45a5-a028-35f2c4061d22",
   "tables": {
     "app_meta": {
@@ -4583,6 +4583,13 @@
         "bonus_year": {
           "name": "bonus_year",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

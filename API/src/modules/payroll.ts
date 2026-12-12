@@ -395,7 +395,7 @@ async function releaseStatements(db: Db, row: PayrollRow, amount: number, fromSh
 }
 
 type RefundRow = typeof deductionRefunds.$inferSelect;
-const refundOut = (r: RefundRow) => ({ weekStart: r.weekStart, bonusYear: r.bonusYear, sss: r.sss, phic: r.phic, pagibig: r.pagibig, total: r.sss + r.phic + r.pagibig, applied: r.applied, cash: r.cash, adjustmentId: r.adjustmentId });
+const refundOut = (r: RefundRow) => ({ weekStart: r.weekStart, bonusYear: r.bonusYear, note: r.note, sss: r.sss, phic: r.phic, pagibig: r.pagibig, total: r.sss + r.phic + r.pagibig, applied: r.applied, cash: r.cash, adjustmentId: r.adjustmentId });
 
 /** The label a Government Deduction Refund's cash carries on the Payslip. */
 const REFUND_LABEL = 'Government Deduction Refund';
@@ -407,7 +407,7 @@ const refundPlanBody = z.object({
   payoutDate: isoDate,
   ticked: z.array(z.enum(REFUND_STEPS.filter((s) => s.manual).map((s) => s.key) as [string, ...string[]])).max(10),
 });
-const refundBody = z.object({ staffId: z.string().min(1), weekStart: isoDate.optional(), sss: agencyAmount, phic: agencyAmount, pagibig: agencyAmount });
+const refundBody = z.object({ staffId: z.string().min(1), weekStart: isoDate.optional(), sss: agencyAmount, phic: agencyAmount, pagibig: agencyAmount, note: z.string().trim().max(300).optional() });
 /** Surname first, as the owner reads lists and printouts: "Reyes, Ana Lisa". */
 const surnameFirst = (p: { firstName: string; lastName: string }) => `${p.lastName}, ${p.firstName}`;
 const bySurname = (a: { firstName: string; lastName: string }, b: { firstName: string; lastName: string }) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName);
@@ -1309,7 +1309,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
       const y = refundBonusYear();
       const yeb = await db.select().from(bonuses).where(and(eq(bonuses.year, y), eq(bonuses.kind, 'year_end_bonus'), eq(bonuses.staffId, person.id))).get();
       if (yeb?.paidAt) return fail(c, 409, 'bonus_paid', `${person.displayName}’s Year-end Bonus is already paid.`);
-      const refund = { id: crypto.randomUUID(), staffId: person.id, weekStart: null, bonusYear: y, sss: input.sss, phic: input.phic, pagibig: input.pagibig, applied: 0, cash: 0, adjustmentId: null, createdAt: nowIso(), createdBy: c.var.user.id };
+      const refund = { id: crypto.randomUUID(), staffId: person.id, weekStart: null, bonusYear: y, note: input.note || null, sss: input.sss, phic: input.phic, pagibig: input.pagibig, applied: 0, cash: 0, adjustmentId: null, createdAt: nowIso(), createdBy: c.var.user.id };
       await db.batch([
         auditInsert(db, { actorUserId: c.var.user.id, action: 'deduction_refund.set', entity: 'staff', entityId: person.id, after: refund }),
         db.insert(deductionRefunds).values(refund),
@@ -1347,6 +1347,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
       staffId: person.id,
       weekStart: input.weekStart,
       bonusYear: null,
+      note: input.note || null,
       sss: input.sss,
       phic: input.phic,
       pagibig: input.pagibig,
@@ -1569,10 +1570,14 @@ export const payrollRoutes = new Hono<AuthedEnv>()
             bonus: b.amount,
             // Once paid, the weeks it cleared are no longer owed, so only the amount is left to show.
             deferredWeeks: b.paidAt ? [] : owed.weeks.map((w) => w.number),
+            /** The same weeks with their Mondays, so the printout can give the dates. */
+            deferredWeekStarts: b.paidAt ? [] : owed.weeks.map((w) => ({ number: w.number, weekStart: w.weekStart })),
             deduction: b.deduction,
             /** The Government Deduction Refund paid with it. */
             refund: b.refund,
             refundBy: (({ sss, phic, pagibig }) => ({ sss, phic, pagibig }))(refunds.find((r) => r.staffId === b.staffId) ?? { sss: 0, phic: 0, pagibig: 0 }),
+            /** Why this person's refund differs from the usual, for the printout. */
+            refundNote: refunds.find((r) => r.staffId === b.staffId)?.note ?? null,
             takesHome: b.amount - b.deduction + b.refund,
             paidAt: b.paidAt,
           };

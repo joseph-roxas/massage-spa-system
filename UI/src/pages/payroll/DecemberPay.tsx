@@ -112,7 +112,10 @@ function YearEndTable({ people, year, periodEnd, onPrint }: { people: YearEndPer
                           Deferred Deductions: {p.deduction ? `−${peso(p.deduction)}` : 'none'}
                           {p.deferredWeeks.length ? `, from ${p.deferredWeeks.map((w) => `Week ${w}`).join(', ')}` : ''}
                         </p>
-                        <p className="text-sm text-stone-600">Government Deduction Refund: {p.refund ? `+${peso(p.refund)} (${refundAgencies(p.refundBy)})` : 'none'}</p>
+                        <p className="text-sm text-stone-600">
+                          Government Deduction Refund: {p.refund ? `+${peso(p.refund)} (${refundAgencies(p.refundBy)})` : 'none'}
+                          {p.refundNote ? `. ${p.refundNote}` : ''}
+                        </p>
                       </Breakdown>
                     </td>
                   </tr>
@@ -237,6 +240,31 @@ function ThirteenthTable({ people, onPrint }: { people: ThirteenthPerson[]; onPr
 const refundAgencies = (r: { sss: number; phic: number; pagibig: number }) =>
   ([['SSS', r.sss], ['PhilHealth', r.phic], ['Pag-IBIG', r.pagibig]] as const).map(([label, n]) => `${label} ${n < 0 ? '−' : ''}${peso(Math.abs(n))}`).join(', ');
 
+/** "Mar 30 – Apr 5": a Therapist's Pay Week, Monday to Sunday. */
+function weekSpan(monday: string) {
+  const day = (iso: string, shift: number) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + shift);
+    return d.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  };
+  return `${day(monday, 0)} – ${day(monday, 6)}`;
+}
+
+/** Why the bonus takes Deferred Deductions, in words a Therapist can read on the printout. */
+function deferredReason(weeks: { number: number; weekStart: string }[]) {
+  const list = weeks.map((w) => `Week ${w.number} (${weekSpan(w.weekStart)})`).join(', ');
+  return `SSS, PhilHealth and Pag-IBIG for weeks when your pay was too low to take them or you were away${list ? `: ${list}` : ''}. The shop paid them to the agencies for you, so they come off this bonus.`;
+}
+
+/** Why there is a refund, with each agency's part; an agency taken short is said so. */
+function refundReason(r: { sss: number; phic: number; pagibig: number }, note: string | null) {
+  const all = [['SSS', r.sss], ['PhilHealth', r.phic], ['Pag-IBIG', r.pagibig]] as const;
+  const back = all.filter(([, n]) => n > 0).map(([label, n]) => `${label} ${peso(n)}`);
+  const short = all.filter(([, n]) => n < 0).map(([label, n]) => `${label} ${peso(-n)}`);
+  const parts = `${back.join(' + ')}${short.length ? `, less ${short.join(' and ')} where too little was taken` : ''}`;
+  return `Before the new payroll system, SSS, PhilHealth and Pag-IBIG were taken at the same amount every week. Months with five pay weeks took more than your share for that month, and four-week months a little less. This returns the difference for January to November 2026: ${parts}.${note ? ` ${note}` : ''}`;
+}
+
 /** One portrait page: the months in order, the totals, what comes off, and a line to sign. */
 function PrintPage({ business, title, period, name, months, extra, lines, takesHome }: {
   business: string;
@@ -245,7 +273,7 @@ function PrintPage({ business, title, period, name, months, extra, lines, takesH
   name: string;
   months: MonthAmount[];
   extra?: { label: string; amount: number };
-  lines: { label: string; amount: string; strong?: boolean }[];
+  lines: { label: string; amount: string; strong?: boolean; note?: string }[];
   takesHome: number;
 }) {
   const row = 'flex justify-between border-b border-stone-400 py-1';
@@ -271,10 +299,13 @@ function PrintPage({ business, title, period, name, months, extra, lines, takesH
           </p>
         )}
         {lines.map((l) => (
-          <p key={l.label} className={`${row} ${l.strong ? 'font-semibold' : ''}`}>
-            <span>{l.label}</span>
-            <span className="tabular-nums">{l.amount}</span>
-          </p>
+          <div key={l.label} className="border-b border-stone-400 py-1">
+            <p className={`flex justify-between ${l.strong ? 'font-semibold' : ''}`}>
+              <span>{l.label}</span>
+              <span className="tabular-nums">{l.amount}</span>
+            </p>
+            {l.note && <p className="mt-0.5 text-xs leading-snug text-stone-700">{l.note}</p>}
+          </div>
         ))}
         <p className="flex justify-between border-b-2 border-black py-2 text-base font-bold">
           <span>Takes home</span>
@@ -488,10 +519,11 @@ export function DecemberPay() {
               { label: 'Total commission', amount: peso(p.total), strong: true },
               { label: `Bonus (${p.bp ? percent(p.bp) : '—'} of commission)`, amount: peso(p.bonus), strong: true },
               {
-                label: `Deferred Deductions${p.deferredWeeks.length ? ` (Week ${p.deferredWeeks.join(', ')})` : ''}`,
+                label: 'Deferred Deductions',
                 amount: p.deduction ? `−${peso(p.deduction)}` : '—',
+                note: p.deduction ? deferredReason(p.deferredWeekStarts) : undefined,
               },
-              ...(p.refund ? [{ label: `Government Deduction Refund (${refundAgencies(p.refundBy)})`, amount: `+${peso(p.refund)}` }] : []),
+              ...(p.refund ? [{ label: 'Government Deduction Refund', amount: `+${peso(p.refund)}`, note: refundReason(p.refundBy, p.refundNote) }] : []),
             ]}
             takesHome={p.takesHome}
           />

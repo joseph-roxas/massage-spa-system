@@ -5,6 +5,7 @@ CREATE TABLE `__new_deduction_refunds` (
 	`staff_id` text NOT NULL,
 	`week_start` text,
 	`bonus_year` integer,
+	`note` text,
 	`sss` integer NOT NULL,
 	`phic` integer NOT NULL,
 	`pagibig` integer NOT NULL,
@@ -18,7 +19,7 @@ CREATE TABLE `__new_deduction_refunds` (
 	FOREIGN KEY (`created_by`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
-INSERT INTO `__new_deduction_refunds`("id", "staff_id", "week_start", "bonus_year", "sss", "phic", "pagibig", "applied", "cash", "adjustment_id", "created_at", "created_by") SELECT "id", "staff_id", "week_start", NULL, "sss", "phic", "pagibig", "applied", "cash", "adjustment_id", "created_at", "created_by" FROM `deduction_refunds`;--> statement-breakpoint
+INSERT INTO `__new_deduction_refunds`("id", "staff_id", "week_start", "bonus_year", "note", "sss", "phic", "pagibig", "applied", "cash", "adjustment_id", "created_at", "created_by") SELECT "id", "staff_id", "week_start", NULL, NULL, "sss", "phic", "pagibig", "applied", "cash", "adjustment_id", "created_at", "created_by" FROM `deduction_refunds`;--> statement-breakpoint
 DROP TABLE `deduction_refunds`;--> statement-breakpoint
 ALTER TABLE `__new_deduction_refunds` RENAME TO `deduction_refunds`;--> statement-breakpoint
 CREATE UNIQUE INDEX `deduction_refunds_staff_id_unique` ON `deduction_refunds` (`staff_id`);--> statement-breakpoint

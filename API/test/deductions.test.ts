@@ -299,7 +299,7 @@ describe('Government Deduction Refund', () => {
   const deskRefund = (staffId: string, weekStart: string, shares: { sss: number; phic: number; pagibig: number }) => admin.post('/deduction-refunds', { staffId, weekStart, ...shares });
   const opening = (t: string, weeks: { weekStart: string; amount: number }[]) => admin.send('PUT', '/deferred-deductions/opening', { staffId: t, amount: weeks.reduce((s, w) => s + w.amount, 0), weeks });
 
-  type Yeb = { id: string; staffId: string; fullName: string; bonus: number; deduction: number; refund: number; refundBy: { sss: number; phic: number; pagibig: number }; takesHome: number };
+  type Yeb = { id: string; staffId: string; fullName: string; bonus: number; deduction: number; refund: number; refundBy: { sss: number; phic: number; pagibig: number }; refundNote: string | null; deferredWeekStarts: { number: number; weekStart: string }[]; takesHome: number };
   const bonusYear = () => Number(businessDayOf(new Date()).slice(0, 4));
   const yebs = async () => (await json<{ yearEnd: { people: Yeb[] } }>(await admin.get(`/bonuses/breakdown?year=${bonusYear()}`))).yearEnd.people;
   const computeBonus = () => admin.post('/bonuses/year-end', { year: bonusYear(), bp: 1000 });
@@ -339,8 +339,14 @@ describe('Government Deduction Refund', () => {
     // Removed and entered again after the bonus is computed: the bonus follows at once.
     expect((await admin.send('DELETE', `/deduction-refunds/${t}`)).status).toBe(200);
     expect((await yebs()).find((p) => p.staffId === t)).toMatchObject({ refund: 0, takesHome: yeb.bonus - 61_350 });
-    await refund(admin, t, { sss: -9_200, phic: 13_750, pagibig: 11_000 });
-    expect((await yebs()).find((p) => p.staffId === t)).toMatchObject({ refund: 15_550, takesHome: yeb.bonus - 61_350 + 15_550 });
+    await admin.post('/deduction-refunds', { staffId: t, sss: -9_200, phic: 13_750, pagibig: 11_000, note: 'March was not remitted.' });
+    // The printout gets the reason and the weeks with their dates.
+    expect((await yebs()).find((p) => p.staffId === t)).toMatchObject({
+      refund: 15_550,
+      refundNote: 'March was not remitted.',
+      deferredWeekStarts: [{ number: 1, weekStart: '2025-12-29' }, { number: 2, weekStart: '2026-01-05' }, { number: 14, weekStart: '2026-03-30' }],
+      takesHome: yeb.bonus - 61_350 + 15_550,
+    });
     const people = (await refunds(admin)).people;
     expect(people.find((p) => p.staffId === t)).toMatchObject({ fullName: 'Zabala, Ana Lisa', bonus: { refund: 15_550, paidAt: null } });
     expect(people.findIndex((p) => p.staffId === other)).toBeLessThan(people.findIndex((p) => p.staffId === t));

@@ -181,6 +181,8 @@ export const deductionRefunds = sqliteTable('deduction_refunds', {
   weekStart: text('week_start'),
   /** A Therapist's refund is paid with this year's Year-end Bonus, beside the Deferred Deductions it takes (owner, 2026-12-12). */
   bonusYear: integer('bonus_year'),
+  /** Why this person's refund differs from the usual, in plain words for their bonus printout, e.g. a month not remitted. */
+  note: text('note'),
   /** Centavos, signed per agency; their sum is the refund and is never below zero. */
   sss: integer('sss').notNull(),
   phic: integer('phic').notNull(),

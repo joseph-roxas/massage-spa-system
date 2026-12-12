@@ -34,19 +34,19 @@ export const REFUND_STEPS = [
     key: 'entered',
     manual: true,
     title: 'Enter every refund below',
-    detail: 'On the payout Pay Week. Someone who was not over-deducted gets no refund, so tick this once everyone who has one is entered.',
+    detail: 'A Therapist’s refund is paid with the Year-end Bonus, beside the Deferred Deductions it takes; nothing goes on a weekly Payroll. Someone who was not over-deducted gets no refund, so tick this once everyone who has one is entered.',
   },
   {
     key: 'approved',
     manual: false,
-    title: 'Generate and approve the payout week’s Payrolls',
-    detail: 'Each Payslip shows the refund by agency, what came off Deferred Deductions and the cash.',
+    title: 'Compute the Year-end Bonus with the refunds',
+    detail: 'Each Therapist’s bonus shows the Deferred Deductions taken off and the refund added. A refund entered after the bonus was computed is added to it straight away.',
   },
   {
     key: 'released',
     manual: false,
-    title: 'Release the Payrolls carrying the refund',
-    detail: 'Hand out the Payslips. The reminder goes away once every one is released.',
+    title: 'Pay the Year-end Bonuses carrying the refund',
+    detail: 'Mark each bonus paid as you hand it out. The reminder goes away once every one is paid.',
   },
 ] as const;
 

@@ -395,7 +395,7 @@ async function releaseStatements(db: Db, row: PayrollRow, amount: number, fromSh
 }
 
 type RefundRow = typeof deductionRefunds.$inferSelect;
-const refundOut = (r: RefundRow) => ({ weekStart: r.weekStart, sss: r.sss, phic: r.phic, pagibig: r.pagibig, total: r.sss + r.phic + r.pagibig, applied: r.applied, cash: r.cash, adjustmentId: r.adjustmentId });
+const refundOut = (r: RefundRow) => ({ weekStart: r.weekStart, bonusYear: r.bonusYear, sss: r.sss, phic: r.phic, pagibig: r.pagibig, total: r.sss + r.phic + r.pagibig, applied: r.applied, cash: r.cash, adjustmentId: r.adjustmentId });
 
 /** The label a Government Deduction Refund's cash carries on the Payslip. */
 const REFUND_LABEL = 'Government Deduction Refund';
@@ -407,7 +407,17 @@ const refundPlanBody = z.object({
   payoutDate: isoDate,
   ticked: z.array(z.enum(REFUND_STEPS.filter((s) => s.manual).map((s) => s.key) as [string, ...string[]])).max(10),
 });
-const refundBody = z.object({ staffId: z.string().min(1), weekStart: isoDate, sss: agencyAmount, phic: agencyAmount, pagibig: agencyAmount });
+const refundBody = z.object({ staffId: z.string().min(1), weekStart: isoDate.optional(), sss: agencyAmount, phic: agencyAmount, pagibig: agencyAmount });
+/** Surname first, as the owner reads lists and printouts: "Reyes, Ana Lisa". */
+const surnameFirst = (p: { firstName: string; lastName: string }) => `${p.lastName}, ${p.firstName}`;
+const bySurname = (a: { firstName: string; lastName: string }, b: { firstName: string; lastName: string }) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName);
+/** The year a Therapist's refund is paid with: this year's Year-end Bonus. */
+const refundBonusYear = () => Number(today().slice(0, 4));
+/** Each Therapist's refund paid with year `y`'s Year-end Bonus, by staff id. */
+async function bonusRefunds(db: Db, y: number): Promise<Map<string, number>> {
+  const rows = await db.select().from(deductionRefunds).where(eq(deductionRefunds.bonusYear, y));
+  return new Map(rows.map((r) => [r.staffId, r.sss + r.phic + r.pagibig]));
+}
 
 /** Payrolls with names, days, Adjustments and Payslip lines. Adjustment reasons only `withReasons`. */
 const withNames = async (db: Db, rows: PayrollRow[], withReasons = false) => {
@@ -1166,7 +1176,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     if (!can(c.var.user.role, 'payroll.therapist.approve')) return fail(c, 403, 'forbidden', 'You do not have access to this.');
     const db = c.var.db;
     const [people, balances, weeks, goLive] = await Promise.all([
-      db.select().from(staff).where(and(eq(staff.kind, 'therapist'), eq(staff.isOnCall, false))).orderBy(asc(staff.displayName)),
+      db.select().from(staff).where(and(eq(staff.kind, 'therapist'), eq(staff.isOnCall, false))).orderBy(asc(staff.lastName), asc(staff.firstName)),
       deductionBalances(db),
       db.select().from(pastTherapistWeeks),
       goLiveDate(db),
@@ -1185,6 +1195,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
           return {
             staffId: p.id,
             displayName: p.displayName,
+            fullName: surnameFirst(p),
             notEnrolled: p.notEnrolled,
             balance: balances.get(p.id) ?? 0,
             opening: opening?.amount ?? null,
@@ -1224,10 +1235,11 @@ export const payrollRoutes = new Hono<AuthedEnv>()
         .select()
         .from(staff)
         .where(and(inArray(staff.kind, ['therapist', 'receptionist']), eq(staff.isOnCall, false)))
-        .orderBy(asc(staff.kind), asc(staff.displayName)),
+        .orderBy(asc(staff.lastName), asc(staff.firstName)),
       deductionBalances(db),
       db.select().from(deductionRefunds),
     ]);
+    const yebs = await db.select().from(bonuses).where(and(eq(bonuses.year, refundBonusYear()), eq(bonuses.kind, 'year_end_bonus')));
     const shown = people.filter((p) => refunds.some((r) => r.staffId === p.id) || (p.active && !p.notEnrolled));
     const ledger = await ledgerLines(db, shown.filter((p) => p.kind === 'therapist').map((p) => p.id));
     const rows = shown.length
@@ -1244,17 +1256,21 @@ export const payrollRoutes = new Hono<AuthedEnv>()
         const refund = refunds.find((r) => r.staffId === p.id);
         // The last finished Pay Week and the four after it.
         const first = lastCompletedPayWeek(today(), kind).start;
+        const yeb = yebs.find((b) => b.staffId === p.id);
         return {
           staffId: p.id,
           displayName: p.displayName,
+          fullName: surnameFirst(p),
           kind,
           owed: kind === 'therapist' ? (balances.get(p.id) ?? 0) : 0,
+          /** A Therapist's refund goes on this Year-end Bonus: null until it is computed. */
+          bonus: kind === 'therapist' ? (yeb ? { id: yeb.id, refund: yeb.refund, paidAt: yeb.paidAt } : null) : undefined,
           owedWeeks: kind === 'therapist' ? deductionsOwed(ledger, p.id).weeks : [],
           weeks: [0, 1, 2, 3, 4].map((i) => {
             const start = shiftWeek(first, i);
             return { weekStart: start, number: weekNumber(start), status: statusOf(p.id, start) };
           }),
-          refund: refund ? { ...refundOut(refund), status: statusOf(p.id, refund.weekStart) } : null,
+          refund: refund ? { ...refundOut(refund), status: refund.weekStart ? statusOf(p.id, refund.weekStart) : null } : null,
         };
       }),
     });
@@ -1284,20 +1300,34 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     const person = await db.select().from(staff).where(eq(staff.id, input.staffId)).get();
     if (!person || (person.kind !== 'therapist' && person.kind !== 'receptionist') || person.isOnCall) return fail(c, 404, 'not_found', 'Staff member not found.');
     const kind = person.kind;
-    if (payWeekOf(input.weekStart, kind).start !== input.weekStart)
-      return fail(c, 422, 'invalid_week', kind === 'therapist' ? 'A Therapist’s Pay Week starts on a Monday.' : 'The Receptionist’s Pay Week starts on a Sunday.');
     const total = input.sss + input.phic + input.pagibig;
     if (total <= 0) return fail(c, 422, 'nothing_to_refund', 'The refund must be more than zero. Someone who was not over-deducted gets nothing.');
     if (await db.select({ id: deductionRefunds.id }).from(deductionRefunds).where(eq(deductionRefunds.staffId, person.id)).get())
       return fail(c, 409, 'already_set', `${person.displayName} already has a refund. Remove it first to change it.`);
+    if (kind === 'therapist') {
+      // Paid with the Year-end Bonus, beside the Deferred Deductions it takes; nothing on a weekly Payroll (owner, 2026-12-12).
+      const y = refundBonusYear();
+      const yeb = await db.select().from(bonuses).where(and(eq(bonuses.year, y), eq(bonuses.kind, 'year_end_bonus'), eq(bonuses.staffId, person.id))).get();
+      if (yeb?.paidAt) return fail(c, 409, 'bonus_paid', `${person.displayName}’s Year-end Bonus is already paid.`);
+      const refund = { id: crypto.randomUUID(), staffId: person.id, weekStart: null, bonusYear: y, sss: input.sss, phic: input.phic, pagibig: input.pagibig, applied: 0, cash: 0, adjustmentId: null, createdAt: nowIso(), createdBy: c.var.user.id };
+      await db.batch([
+        auditInsert(db, { actorUserId: c.var.user.id, action: 'deduction_refund.set', entity: 'staff', entityId: person.id, after: refund }),
+        db.insert(deductionRefunds).values(refund),
+        ...(yeb ? [db.update(bonuses).set({ refund: total }).where(eq(bonuses.id, yeb.id))] : []),
+      ]);
+      return c.json(refundOut(refund), 201);
+    }
+    if (!input.weekStart) return fail(c, 400, 'invalid_input', 'Pick the Pay Week whose Payroll carries the refund.');
+    if (payWeekOf(input.weekStart, kind).start !== input.weekStart)
+      return fail(c, 422, 'invalid_week', 'The Receptionist’s Pay Week starts on a Sunday.');
     const row = await db
       .select()
       .from(payrolls)
       .where(and(eq(payrolls.staffId, person.id), eq(payrolls.weekStart, input.weekStart)))
       .get();
     if (row && row.status !== 'draft') return fail(c, 409, 'not_draft', 'That week’s Payroll is already approved. Pick a later week, or send the Payroll back to draft first.');
-    const owed = kind === 'therapist' ? ((await deductionBalances(db, [person.id])).get(person.id) ?? 0) : 0;
-    const { applied, cash } = refundSplit(total, owed);
+    // The Receptionist owes no Deferred Deductions, so all of it is cash on the Payroll.
+    const { applied, cash } = refundSplit(total, 0);
     const now = nowIso();
     const adjustment =
       cash > 0
@@ -1316,6 +1346,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
       id: crypto.randomUUID(),
       staffId: person.id,
       weekStart: input.weekStart,
+      bonusYear: null,
       sss: input.sss,
       phic: input.phic,
       pagibig: input.pagibig,
@@ -1342,10 +1373,20 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     const db = c.var.db;
     const refund = await db.select().from(deductionRefunds).where(eq(deductionRefunds.staffId, c.req.param('staffId'))).get();
     if (!refund) return fail(c, 404, 'not_found', 'No refund to remove.');
+    if (refund.bonusYear !== null) {
+      const yeb = await db.select().from(bonuses).where(and(eq(bonuses.year, refund.bonusYear), eq(bonuses.kind, 'year_end_bonus'), eq(bonuses.staffId, refund.staffId))).get();
+      if (yeb?.paidAt) return fail(c, 409, 'bonus_paid', 'The Year-end Bonus carrying it is already paid.');
+      await db.batch([
+        db.delete(deductionRefunds).where(eq(deductionRefunds.id, refund.id)),
+        ...(yeb ? [db.update(bonuses).set({ refund: 0 }).where(eq(bonuses.id, yeb.id))] : []),
+        auditInsert(db, { actorUserId: c.var.user.id, action: 'deduction_refund.remove', entity: 'staff', entityId: refund.staffId, before: refund }),
+      ]);
+      return c.json({ ok: true });
+    }
     const row = await db
       .select()
       .from(payrolls)
-      .where(and(eq(payrolls.staffId, refund.staffId), eq(payrolls.weekStart, refund.weekStart)))
+      .where(and(eq(payrolls.staffId, refund.staffId), eq(payrolls.weekStart, refund.weekStart!)))
       .get();
     if (row && row.status !== 'draft') return fail(c, 409, 'not_draft', 'That week’s Payroll is already approved. Send it back to draft first.');
     await db.batch([
@@ -1417,10 +1458,10 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     const db = c.var.db;
     const period = await bonusWindow(db, y);
     if (period.end < period.start) return fail(c, 409, 'no_finished_weeks', 'No Pay Week has finished since the last cut-off.');
-    const [totals, balances] = await Promise.all([commissionByTherapist(db, period), deductionBalances(db)]);
+    const [totals, balances, refunds] = await Promise.all([commissionByTherapist(db, period), deductionBalances(db), bonusRefunds(db, y)]);
     return saveBonuses(c, y, 'year_end_bonus', [...totals].map(([staffId, basis]) => {
       const amount = yearEndBonus(basis, bp);
-      return { staffId, basis, bp, amount, deduction: bonusDeduction(amount, balances.get(staffId) ?? 0), periodStart: period.start, periodEnd: period.end };
+      return { staffId, basis, bp, amount, deduction: bonusDeduction(amount, balances.get(staffId) ?? 0), refund: refunds.get(staffId) ?? 0, periodStart: period.start, periodEnd: period.end };
     }));
   })
 
@@ -1493,31 +1534,33 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     const y = c.req.valid('query').year;
     const db = c.var.db;
     const rows = await db
-      .select({ bonus: bonuses, displayName: staff.displayName })
+      .select({ bonus: bonuses, displayName: staff.displayName, firstName: staff.firstName, lastName: staff.lastName })
       .from(bonuses)
       .innerJoin(staff, eq(staff.id, bonuses.staffId))
       .where(eq(bonuses.year, y))
       .orderBy(asc(staff.displayName));
-    const yeb = can(role, 'payroll.therapist.approve') ? rows.filter((r) => r.bonus.kind === 'year_end_bonus') : [];
+    const yeb = can(role, 'payroll.therapist.approve') ? rows.filter((r) => r.bonus.kind === 'year_end_bonus').sort(bySurname) : [];
     const thirteenth = can(role, 'payroll.receptionist.manage') ? rows.filter((r) => r.bonus.kind === 'thirteenth_month') : [];
     const period = yeb.find((r) => r.bonus.periodStart && r.bonus.periodEnd)?.bonus;
-    const [commission, lines, basic, balances] = await Promise.all([
+    const [commission, lines, basic, balances, refunds] = await Promise.all([
       period ? commissionByMonth(db, { start: period.periodStart!, end: period.periodEnd! }) : new Map<string, Map<string, number>>(),
       ledgerLines(db, yeb.map((r) => r.bonus.staffId)),
       basicPayByMonth(db, y),
       caBalances(db, thirteenth.map((r) => r.bonus.staffId)),
+      db.select().from(deductionRefunds).where(eq(deductionRefunds.bonusYear, y)),
     ]);
     const monthList = (m: Map<string, number> | undefined) => [...(m ?? new Map<string, number>())].map(([month, amount]) => ({ month, amount })).sort((a, b) => a.month.localeCompare(b.month));
     return c.json({
       yearEnd: {
         period: period ? { start: period.periodStart, end: period.periodEnd } : null,
-        people: yeb.map(({ bonus: b, displayName }) => {
+        people: yeb.map(({ bonus: b, displayName, firstName, lastName }) => {
           const owed = deductionsOwed(lines, b.staffId);
           const months = monthList(commission.get(b.staffId));
           return {
             id: b.id,
             staffId: b.staffId,
             displayName,
+            fullName: surnameFirst({ firstName, lastName }),
             months,
             // Figures moved since the bonus was computed: compute again before paying.
             stale: !b.paidAt && months.reduce((t, m) => t + m.amount, 0) !== b.basis,
@@ -1527,7 +1570,10 @@ export const payrollRoutes = new Hono<AuthedEnv>()
             // Once paid, the weeks it cleared are no longer owed, so only the amount is left to show.
             deferredWeeks: b.paidAt ? [] : owed.weeks.map((w) => w.number),
             deduction: b.deduction,
-            takesHome: b.amount - b.deduction,
+            /** The Government Deduction Refund paid with it. */
+            refund: b.refund,
+            refundBy: (({ sss, phic, pagibig }) => ({ sss, phic, pagibig }))(refunds.find((r) => r.staffId === b.staffId) ?? { sss: 0, phic: 0, pagibig: 0 }),
+            takesHome: b.amount - b.deduction + b.refund,
             paidAt: b.paidAt,
           };
         }),
@@ -1583,13 +1629,14 @@ export const payrollRoutes = new Hono<AuthedEnv>()
       }
       const owed = (await deductionBalances(db, [row.staffId])).get(row.staffId) ?? 0;
       if (bonusDeduction(row.amount, owed) !== row.deduction) return fail(c, 409, 'stale', 'Deferred Deductions changed since this was computed. Compute again first.');
+      if (((await bonusRefunds(db, row.year)).get(row.staffId) ?? 0) !== row.refund) return fail(c, 409, 'stale', 'The Government Deduction Refund changed since this was computed. Compute again first.');
     } else if (row.deduction > (await caBalance(db, row.staffId))) {
       return fail(c, 409, 'stale', 'The Cash Advance balance is now less than the deduction. Change the deduction first.');
     }
     const now = nowIso();
     await db.batch([
       db.update(bonuses).set({ paidAt: now }).where(eq(bonuses.id, row.id)),
-      auditInsert(db, { actorUserId: c.var.user.id, action: 'bonus.paid', entity: 'bonus', entityId: row.id, after: { amount: row.amount, deduction: row.deduction } }),
+      auditInsert(db, { actorUserId: c.var.user.id, action: 'bonus.paid', entity: 'bonus', entityId: row.id, after: { amount: row.amount, deduction: row.deduction, refund: row.refund } }),
       ...(row.kind === 'thirteenth_month' && row.deduction > 0
         ? [db.insert(caLedger).values({ id: crypto.randomUUID(), staffId: row.staffId, entry: 'repayment', amount: row.deduction, createdAt: now, createdBy: c.var.user.id })]
         : []),
@@ -1733,7 +1780,7 @@ async function saveBonuses(
   c: Context<AuthedEnv>,
   y: number,
   kind: (typeof bonuses.$inferSelect)['kind'],
-  lines: { staffId: string; basis: number; bp: number | null; amount: number; deduction?: number; periodStart?: string; periodEnd?: string }[],
+  lines: { staffId: string; basis: number; bp: number | null; amount: number; deduction?: number; refund?: number; periodStart?: string; periodEnd?: string }[],
 ) {
   const db = c.var.db;
   const paid = new Set(

@@ -57,6 +57,7 @@ beforeEach(async () => {
     env.DB.prepare(`DELETE FROM cash_advances`),
     env.DB.prepare(`DELETE FROM cash_outs`),
     env.DB.prepare(`DELETE FROM deduction_refunds`),
+    env.DB.prepare(`DELETE FROM bonuses`),
     env.DB.prepare(`DELETE FROM pay_rules WHERE key = 'deduction_refund_plan'`),
     env.DB.prepare(`DELETE FROM payroll_adjustments`),
     env.DB.prepare(`DELETE FROM payrolls`),
@@ -292,60 +293,91 @@ describe('The first Pay Week', () => {
 });
 
 describe('Government Deduction Refund', () => {
-  type Refund = { sss: number; phic: number; pagibig: number; total: number; applied: number; cash: number; status?: string | null };
-  const refunds = async (c: Client) => json<{ people: { staffId: string; kind: string; owed: number; refund: Refund | null }[] }>(await c.get('/deduction-refunds'));
-  const refund = (c: Client, staffId: string, weekStart: string, shares = { sss: -3_200, phic: 20_000, pagibig: 12_800 }) => c.post('/deduction-refunds', { staffId, weekStart, ...shares });
+  type Refund = { weekStart: string | null; bonusYear: number | null; sss: number; phic: number; pagibig: number; total: number; applied: number; cash: number; status?: string | null };
+  const refunds = async (c: Client) => json<{ people: { staffId: string; fullName: string; kind: string; owed: number; bonus?: { refund: number; paidAt: string | null } | null; refund: Refund | null }[] }>(await c.get('/deduction-refunds'));
+  const refund = (c: Client, staffId: string, shares = { sss: -3_200, phic: 20_000, pagibig: 16_000 }) => c.post('/deduction-refunds', { staffId, ...shares });
+  const deskRefund = (staffId: string, weekStart: string, shares: { sss: number; phic: number; pagibig: number }) => admin.post('/deduction-refunds', { staffId, weekStart, ...shares });
   const opening = (t: string, weeks: { weekStart: string; amount: number }[]) => admin.send('PUT', '/deferred-deductions/opening', { staffId: t, amount: weeks.reduce((s, w) => s + w.amount, 0), weeks });
 
-  it('clears what a Therapist owes first, oldest week first, and pays no cash while they still owe', async () => {
-    const t = await therapist(admin);
+  type Yeb = { id: string; staffId: string; fullName: string; bonus: number; deduction: number; refund: number; refundBy: { sss: number; phic: number; pagibig: number }; takesHome: number };
+  const bonusYear = () => Number(businessDayOf(new Date()).slice(0, 4));
+  const yebs = async () => (await json<{ yearEnd: { people: Yeb[] } }>(await admin.get(`/bonuses/breakdown?year=${bonusYear()}`))).yearEnd.people;
+  const computeBonus = () => admin.post('/bonuses/year-end', { year: bonusYear(), bp: 1000 });
+  /** Mark paid waits for a period reaching December; tests run any day of the year. */
+  const asIfDecember = () => env.DB.prepare(`UPDATE bonuses SET period_end = ? WHERE paid_at IS NULL`).bind(`${bonusYear()}-12-13`).run();
+
+  it('pays a Therapist’s refund with the Year-end Bonus, beside all the Deferred Deductions it takes, and nothing on a Payroll', async () => {
+    const t = await therapist(admin, { firstName: 'Ana Lisa', lastName: 'Zabala' });
+    const other = await therapist(admin, { firstName: 'Ben', lastName: 'Abad' });
     await opening(t, [
       { weekStart: '2025-12-29', amount: 20_450 },
       { weekStart: '2026-01-05', amount: 20_450 },
       { weekStart: '2026-03-30', amount: 20_450 },
     ]);
     const [, day] = daysOf(thisWeek());
-    await worked(t, day!, 300_000);
-    await generate(desk, thisWeek().start);
-
-    expect((await refund(desk, t, thisWeek().start)).status).toBe(403);
-    expect((await desk.get('/deduction-refunds')).status).toBe(403);
-    const res = await refund(admin, t, thisWeek().start);
-    expect(res.status).toBe(201);
-    expect(await json<Refund>(res)).toMatchObject({ total: 29_600, applied: 29_600, cash: 0 });
-    expect((await owed(admin, t)).balance).toBe(61_350 - 29_600);
-
-    const row = await mine(desk, thisWeek().start, t);
-    expect(row).toMatchObject({ gross: 300_000, refund: { sss: -3_200, phic: 20_000, pagibig: 12_800, applied: 29_600, cash: 0 } });
-    expect(row.deferredOwed).toMatchObject({ total: 31_750, weeks: [{ number: 2, amount: 11_300 }, { number: 14, amount: 20_450 }] });
-
-    expect((await refund(admin, t, thisWeek().start)).status).toBe(409); // one refund each
-    expect((await admin.send('DELETE', `/deduction-refunds/${t}`)).status).toBe(200);
-    expect((await owed(admin, t)).balance).toBe(61_350);
-  });
-
-  it('adds what is left after the balance to the Payroll as its own line', async () => {
-    const t = await therapist(admin);
-    await opening(t, [{ weekStart: '2026-02-16', amount: 20_450 }]);
-    const [, day] = daysOf(thisWeek());
-    await worked(t, day!, 300_000);
+    await worked(t, day!, 3_000_000); // a ₱3,000 bonus covers all ₱613.50 owed
+    await worked(other, day!, 100_000);
     await generate(desk, thisWeek().start);
     const before = await mine(desk, thisWeek().start, t);
 
-    expect(await json<Refund>(await refund(admin, t, thisWeek().start))).toMatchObject({ applied: 20_450, cash: 9_150 });
-    const row = await mine(desk, thisWeek().start, t);
-    expect(row).toMatchObject({ gross: 309_150, net: before.net + 9_150, deferredOwed: { total: 0 } });
-    const adjustments = (row as unknown as { adjustments: { id: string; label: string; amount: number }[] }).adjustments;
-    expect(adjustments).toEqual([expect.objectContaining({ label: 'Government Deduction Refund', amount: 9_150 })]);
+    expect((await desk.post('/deduction-refunds', { staffId: t, sss: -3_200, phic: 20_000, pagibig: 16_000 })).status).toBe(403);
+    expect((await desk.get('/deduction-refunds')).status).toBe(403);
+    // Entered before the bonus is computed: the bonus picks it up.
+    const res = await refund(admin, t);
+    expect(res.status).toBe(201);
+    expect(await json<Refund>(res)).toMatchObject({ total: 32_800, applied: 0, cash: 0, bonusYear: bonusYear(), weekStart: null });
+    expect((await owed(admin, t)).balance).toBe(61_350); // what they owe stays whole: the bonus takes it all
+    expect(await mine(desk, thisWeek().start, t)).toMatchObject({ gross: before.gross, net: before.net, refund: null });
+    expect((await refund(admin, t)).status).toBe(409); // one refund each
 
-    // Removed only with the refund itself, so the balance and the cash stay together.
-    expect((await admin.send('DELETE', `/payrolls/${row.id}/adjustments/${adjustments[0]!.id}`)).status).toBe(409);
-    expect((await admin.post(`/payrolls/${row.id}/approve`)).status).toBe(200);
+    expect((await computeBonus()).status).toBe(200);
+    // Listed by surname: Abad before Zabala.
+    expect((await yebs()).map((p) => p.fullName)).toEqual(['Abad, Ben', 'Zabala, Ana Lisa']);
+    const yeb = (await yebs()).find((p) => p.staffId === t)!;
+    expect(yeb).toMatchObject({ deduction: 61_350, refund: 32_800, refundBy: { sss: -3_200, phic: 20_000, pagibig: 16_000 }, takesHome: yeb.bonus - 61_350 + 32_800 });
+
+    // Removed and entered again after the bonus is computed: the bonus follows at once.
+    expect((await admin.send('DELETE', `/deduction-refunds/${t}`)).status).toBe(200);
+    expect((await yebs()).find((p) => p.staffId === t)).toMatchObject({ refund: 0, takesHome: yeb.bonus - 61_350 });
+    await refund(admin, t, { sss: -9_200, phic: 13_750, pagibig: 11_000 });
+    expect((await yebs()).find((p) => p.staffId === t)).toMatchObject({ refund: 15_550, takesHome: yeb.bonus - 61_350 + 15_550 });
+    const people = (await refunds(admin)).people;
+    expect(people.find((p) => p.staffId === t)).toMatchObject({ fullName: 'Zabala, Ana Lisa', bonus: { refund: 15_550, paidAt: null } });
+    expect(people.findIndex((p) => p.staffId === other)).toBeLessThan(people.findIndex((p) => p.staffId === t));
+
+    // Paid: what they owe is cleared by the bonus, and the refund can no longer change.
+    await asIfDecember();
+    expect((await admin.post(`/bonuses/${yeb.id}/paid`)).status).toBe(200);
+    expect((await owed(admin, t)).balance).toBe(0);
     expect((await admin.send('DELETE', `/deduction-refunds/${t}`)).status).toBe(409);
-    expect((await refunds(admin)).people.find((p) => p.staffId === t)?.refund).toMatchObject({ cash: 9_150, status: 'approved' });
   });
 
-  it('reminds the Super Admin from two weeks before payout until the refund Payroll is released', async () => {
+  it('refuses to pay a bonus on an old refund, or a refund on a paid bonus', async () => {
+    const t = await therapist(admin);
+    const [, day] = daysOf(thisWeek());
+    await worked(t, day!, 300_000);
+    await computeBonus();
+    await asIfDecember();
+    const yeb = (await yebs()).find((p) => p.staffId === t)!;
+    // A refund changed behind the bonus's back (an older computation) is caught when paying.
+    await refund(admin, t);
+    await env.DB.prepare(`UPDATE bonuses SET refund = 0 WHERE id = ?`).bind(yeb.id).run();
+    expect(await json(await admin.post(`/bonuses/${yeb.id}/paid`))).toMatchObject({ error: 'stale' });
+    await computeBonus();
+    await asIfDecember();
+    const fresh = (await yebs()).find((p) => p.staffId === t)!;
+    expect(fresh.refund).toBe(32_800);
+    expect((await admin.post(`/bonuses/${fresh.id}/paid`)).status).toBe(200);
+    await admin.send('DELETE', '/deduction-refunds/' + t).then((r) => expect(r.status).toBe(409));
+    const t2 = await therapist(admin);
+    await worked(t2, day!, 300_000);
+    await computeBonus();
+    await asIfDecember();
+    await admin.post(`/bonuses/${(await yebs()).find((p) => p.staffId === t2)!.id}/paid`);
+    expect(await json(await refund(admin, t2))).toMatchObject({ error: 'bonus_paid' });
+  });
+
+  it('reminds the Super Admin from two weeks before payout until the bonus carrying the refund is paid', async () => {
     type Plan = { payoutDate: string; done: number; finished: boolean; steps: { key: string; done: boolean }[] };
     const reminder = async () => (await json<{ items: { key: string; tone: string; detail: string; link: string }[] }>(await admin.get('/attention'))).items.find((i) => i.key === 'deduction-refund');
     const shift = (days: number) => {
@@ -367,14 +399,16 @@ describe('Government Deduction Refund', () => {
     expect(await json<Plan>(res)).toMatchObject({ payoutDate: shift(10), done: 1, finished: false });
     expect(await reminder()).toMatchObject({ tone: 'normal', link: '/payroll?tab=deferred', detail: expect.stringContaining('1 of 7 steps done · payout in 10 days') });
 
-    // Past payout it stays, now urgent, until the Payroll carrying the refund is released.
+    // Past payout it stays, now urgent, until the bonus carrying the refund is paid.
     await admin.send('PUT', '/deduction-refunds/plan', { payoutDate: shift(-1), ticked: [] });
-    await refund(admin, t, thisWeek().start);
+    await refund(admin, t);
     expect(await reminder()).toMatchObject({ tone: 'urgent', detail: expect.stringContaining('payout was 1 day ago') });
-    const row = await mine(desk, thisWeek().start, t);
-    await admin.post(`/payrolls/${row.id}/approve`);
-    expect((await refunds(admin)) as unknown as { plan: Plan }).toMatchObject({ plan: { steps: expect.arrayContaining([expect.objectContaining({ key: 'approved', done: true })]) } });
-    expect((await admin.post(`/payrolls/${row.id}/release`, { fromShopCash: false })).status).toBe(200);
+    const step = async (key: string) => ((await refunds(admin)) as unknown as { plan: Plan }).plan.steps.find((s) => s.key === key)!.done;
+    expect(await step('approved')).toBe(false);
+    await computeBonus();
+    expect(await step('approved')).toBe(true);
+    await asIfDecember();
+    expect((await admin.post(`/bonuses/${(await yebs()).find((p) => p.staffId === t)!.id}/paid`)).status).toBe(200);
     expect(await reminder()).toBeUndefined();
     expect(((await refunds(admin)) as unknown as { plan: Plan }).plan.finished).toBe(true);
   });
@@ -382,9 +416,9 @@ describe('Government Deduction Refund', () => {
   it('pays the Receptionist in cash on a Sunday Pay Week, and never refunds below zero', async () => {
     const { id: r } = await json<{ id: string }>(await admin.post('/settings/staff', { ...PERSON, firstName: 'Desk', lastName: 'Test', displayName: 'Desk', kind: 'receptionist', dailyRate: 69_200 }));
     const sunday = lastCompletedPayWeek(businessDayOf(new Date())).start;
-    expect((await refund(admin, r, thisWeek().start)).status).toBe(422); // a Monday
-    expect((await refund(admin, r, sunday, { sss: -10_000, phic: 5_000, pagibig: 5_000 })).status).toBe(422);
-    const res = await refund(admin, r, sunday, { sss: 38_740, phic: 25_154, pagibig: 37_361 });
+    expect((await deskRefund(r, thisWeek().start, { sss: 100, phic: 0, pagibig: 0 })).status).toBe(422); // a Monday
+    expect((await deskRefund(r, sunday, { sss: -10_000, phic: 5_000, pagibig: 5_000 })).status).toBe(422);
+    const res = await deskRefund(r, sunday, { sss: 38_740, phic: 25_154, pagibig: 37_361 });
     expect(await json<Refund>(res)).toMatchObject({ total: 101_255, applied: 0, cash: 101_255 });
     expect((await refunds(admin)).people.find((p) => p.staffId === r)).toMatchObject({ kind: 'receptionist', owed: 0, refund: { cash: 101_255, status: null } });
   });

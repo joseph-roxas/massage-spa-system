@@ -298,7 +298,7 @@ The current daily minimum wage in Cebu, set by the Super Admin; what a Reliever 
 The employee share of SSS, PhilHealth (PHIC) and Pag-IBIG withheld each Pay Week: each month's share split evenly over the Pay Weeks ending in that month, so a month withholds exactly what is remitted for it. The shop remits the full amount every month whether or not it was withheld. Pag-IBIG is always on the maximum fund salary, whatever the contribution bracket.
 
 **Government Deduction Refund**:
-A one-time correction for Government Deductions taken at a flat weekly amount before the monthly split, from January to the end of November 2026 (2025 is closed): what each staff member was charged (taken or deferred) less their true employee share for the months the shop remitted. It first reduces their Deferred Deductions; any remainder is paid on one Payroll as its own line, broken down by agency. Never below zero.
+A one-time correction for Government Deductions taken at a flat weekly amount before the monthly split, from January to the end of November 2026 (2025 is closed): what each staff member was charged (taken or deferred) less their true employee share for the months the shop remitted. A Therapist's is paid with the Year-end Bonus, which takes off everything they owe in Deferred Deductions and adds the refund, broken down by agency, so nothing goes on a weekly Payroll. The Receptionist's was paid on one Payroll as its own line. Never below zero.
 _Avoid_: Over-deduction refund, reimbursement
 
 **Not Enrolled**:

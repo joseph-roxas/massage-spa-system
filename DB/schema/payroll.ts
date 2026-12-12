@@ -177,8 +177,10 @@ export const deductionRefunds = sqliteTable('deduction_refunds', {
     .notNull()
     .unique()
     .references(() => staff.id),
-  /** The Pay Week whose Payroll carries it. */
-  weekStart: text('week_start').notNull(),
+  /** The Pay Week whose Payroll carries it; null when it is paid with a Year-end Bonus instead. */
+  weekStart: text('week_start'),
+  /** A Therapist's refund is paid with this year's Year-end Bonus, beside the Deferred Deductions it takes (owner, 2026-12-12). */
+  bonusYear: integer('bonus_year'),
   /** Centavos, signed per agency; their sum is the refund and is never below zero. */
   sss: integer('sss').notNull(),
   phic: integer('phic').notNull(),
@@ -211,6 +213,8 @@ export const bonuses = sqliteTable(
     amount: integer('amount').notNull(),
     /** Taken off `amount` when paid: Deferred Deductions (Year-end Bonus; the rest stays owed) or a Cash Advance repayment (13th Month Pay). */
     deduction: integer('deduction').notNull().default(0),
+    /** Year-end Bonus: the Government Deduction Refund paid with it, added to what is taken home. */
+    refund: integer('refund').notNull().default(0),
     /** Year-end Bonus: the Business Days it covers. The next year starts the day after `periodEnd`. */
     periodStart: text('period_start'),
     periodEnd: text('period_end'),

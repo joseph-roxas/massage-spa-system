@@ -45,7 +45,7 @@ export type Payroll = {
 };
 
 /** By agency, signed; `applied` came off Deferred Deductions and `cash` is paid as an Adjustment. */
-export type Refund = { weekStart: string; sss: number; phic: number; pagibig: number; total: number; applied: number; cash: number; adjustmentId: string | null };
+export type Refund = { weekStart: string | null; bonusYear: number | null; sss: number; phic: number; pagibig: number; total: number; applied: number; cash: number; adjustmentId: string | null };
 
 /** The reason is sent to the Super Admin only. */
 export type Adjustment = { id: string; label: string; amount: number; reason?: string };
@@ -238,6 +238,11 @@ export type YearEndPerson = {
   id: string;
   staffId: string;
   displayName: string;
+  /** "Surname, First name". */
+  fullName: string;
+  /** The Government Deduction Refund paid with the bonus, and by agency. */
+  refund: number;
+  refundBy: { sss: number; phic: number; pagibig: number };
   months: MonthAmount[];
   stale: boolean;
   total: number;

@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import { DEFAULT_REFUND_PLAN, payWeekEndsIn, refundChecklist, type IsoDate, type RefundPlan } from '@spa/domain';
-import { deductionRefunds, payRules, payrolls, staff } from '@spa/db';
+import { bonuses, deductionRefunds, payRules, payrolls, staff } from '@spa/db';
 
 export const REFUND_PLAN_KEY = 'deduction_refund_plan';
 
@@ -33,6 +33,15 @@ export async function refundStatus(db: DrizzleD1Database, today: string) {
   const ids = [...new Set([...people.map((p) => p.id), ...refunds.map((r) => r.staffId)])];
   const rows = ids.length ? await db.select({ staffId: payrolls.staffId, weekStart: payrolls.weekStart, status: payrolls.status }).from(payrolls).where(inArray(payrolls.staffId, ids)) : [];
   const statusOf = (staffId: string, weekStart: string) => rows.find((r) => r.staffId === staffId && r.weekStart === weekStart)?.status ?? null;
+  // A Therapist's refund rides on the Year-end Bonus: computed with it counts as approved, paid as released.
+  const years = [...new Set(refunds.flatMap((r) => (r.bonusYear === null ? [] : [r.bonusYear])))];
+  const yebs = years.length ? await db.select().from(bonuses).where(and(eq(bonuses.kind, 'year_end_bonus'), inArray(bonuses.year, years))) : [];
+  const carried = (r: (typeof refunds)[number]): 'draft' | 'approved' | 'released' | null => {
+    if (r.weekStart) return statusOf(r.staffId, r.weekStart);
+    const b = yebs.find((x) => x.staffId === r.staffId && x.year === r.bonusYear);
+    if (!b || b.refund !== r.sss + r.phic + r.pagibig) return null;
+    return b.paidAt ? 'released' : 'approved';
+  };
   const novemberFinal = people.every((p) => {
     const s = statusOf(p.id, lastWeek[p.kind as 'therapist' | 'receptionist']);
     return s === 'approved' || s === 'released';
@@ -46,7 +55,7 @@ export async function refundStatus(db: DrizzleD1Database, today: string) {
       novemberFinal,
       entered: refunds.length,
       eligible: people.length,
-      payrolls: refunds.map((r) => statusOf(r.staffId, r.weekStart)),
+      payrolls: refunds.map(carried),
     }),
   };
 }

@@ -7,7 +7,7 @@ import { longDate, parsePesos, peso, pesosText } from '../../lib/format';
 import { STATUS_LABELS, STATUS_TONE, usePayrollAction, type PayrollStatus, type Refund } from '../../lib/payroll';
 
 type Week = { weekStart: string; number: number; amount: number };
-type Person = { staffId: string; displayName: string; notEnrolled: boolean; balance: number; opening: number | null; openingWeeks: Week[] | null; suggested: number; suggestedWeeks: Week[]; owedWeeks: Week[] };
+type Person = { staffId: string; displayName: string; fullName: string; notEnrolled: boolean; balance: number; opening: number | null; openingWeeks: Week[] | null; suggested: number; suggestedWeeks: Week[]; owedWeeks: Week[] };
 
 const total = (weeks: readonly Week[]) => weeks.reduce((s, w) => s + w.amount, 0);
 
@@ -27,7 +27,7 @@ function OpeningRow({ person }: { person: Person }) {
   return (
     <tr className="align-top">
       <td className={td}>
-        {person.displayName} {person.notEnrolled && <Badge>Not Enrolled</Badge>}
+        {person.fullName} {person.notEnrolled && <Badge>Not Enrolled</Badge>}
         {person.owedWeeks.length > 0 && <p className="mt-1 text-xs text-stone-500">Owed now: week{person.owedWeeks.length === 1 ? '' : 's'} {person.owedWeeks.map((w) => w.number).join(', ')}</p>}
         {choices.length > 0 && (
           <div className="mt-2 flex max-w-md flex-wrap gap-1" role="group" aria-label={`Weeks owed at go-live by ${person.displayName}`}>
@@ -105,7 +105,10 @@ export function DeferredDeductions() {
 type RefundPerson = {
   staffId: string;
   displayName: string;
+  fullName: string;
   kind: 'therapist' | 'receptionist';
+  /** A Therapist's Year-end Bonus this year, which carries the refund; null until computed. */
+  bonus?: { id: string; refund: number; paidAt: string | null } | null;
   owed: number;
   owedWeeks: Week[];
   weeks: { weekStart: string; number: number; status: PayrollStatus | null }[];
@@ -134,7 +137,7 @@ function SetRefund({ person }: { person: RefundPerson }) {
   const shares = { sss: parseSigned(text.sss), phic: parseSigned(text.phic), pagibig: parseSigned(text.pagibig) };
   const total = shares.sss !== null && shares.phic !== null && shares.pagibig !== null ? shares.sss + shares.phic + shares.pagibig : null;
   const valid = total !== null && total > 0;
-  const applied = valid ? Math.min(total, person.owed) : 0;
+  const withBonus = person.kind === 'therapist';
   return (
     <>
       <td className={`${td} text-right`}>
@@ -155,23 +158,24 @@ function SetRefund({ person }: { person: RefundPerson }) {
           <span className="text-xs font-semibold tabular-nums">Refund {total === null ? '—' : peso(total)}</span>
         </div>
       </td>
-      <td className={`${td} text-right tabular-nums`}>{valid ? peso(applied) : '—'}</td>
-      <td className={`${td} text-right font-semibold tabular-nums`}>{valid ? peso(total - applied) : '—'}</td>
-      <td className={`${td} text-right tabular-nums`}>{person.kind === 'therapist' && valid ? peso(person.owed - applied) : '—'}</td>
       <td className={td}>
-        <Select aria-label={`Pay Week for ${person.displayName}`} value={weekStart} onChange={(e) => setWeekStart(e.target.value)}>
-          {person.weeks.map((w) => (
-            <option key={w.weekStart} value={w.weekStart} disabled={!!w.status && w.status !== 'draft'}>
-              Week {w.number} · {longDate(w.weekStart)}
-              {w.status ? ` · ${STATUS_LABELS[w.status]}` : ''}
-            </option>
-          ))}
-        </Select>
+        {withBonus ? (
+          <BonusCarrier person={person} />
+        ) : (
+          <Select aria-label={`Pay Week for ${person.displayName}`} value={weekStart} onChange={(e) => setWeekStart(e.target.value)}>
+            {person.weeks.map((w) => (
+              <option key={w.weekStart} value={w.weekStart} disabled={!!w.status && w.status !== 'draft'}>
+                Week {w.number} · {longDate(w.weekStart)}
+                {w.status ? ` · ${STATUS_LABELS[w.status]}` : ''}
+              </option>
+            ))}
+          </Select>
+        )}
         <div className="mt-1">
           <Button
             className="h-7 px-2 text-xs"
-            disabled={!valid || !weekStart || act.isPending}
-            onClick={() => valid && act.mutate({ path: '/deduction-refunds', body: { staffId: person.staffId, weekStart, ...shares } })}
+            disabled={!valid || (!withBonus && !weekStart) || act.isPending}
+            onClick={() => valid && act.mutate({ path: '/deduction-refunds', body: { staffId: person.staffId, ...(withBonus ? {} : { weekStart }), ...shares } })}
           >
             Save refund
           </Button>
@@ -183,14 +187,33 @@ function SetRefund({ person }: { person: RefundPerson }) {
   );
 }
 
+/** Where a Therapist's refund is paid: the Year-end Bonus, and whether it is computed or paid yet. */
+function BonusCarrier({ person, refund }: { person: RefundPerson; refund?: number }) {
+  const b = person.bonus;
+  return (
+    <p>
+      Year-end Bonus{' '}
+      {!b ? (
+        <Badge>Not computed yet</Badge>
+      ) : b.paidAt ? (
+        <Badge tone="teal">Paid</Badge>
+      ) : refund !== undefined && b.refund === refund ? (
+        <Badge tone="teal">Added to the bonus</Badge>
+      ) : (
+        <Badge tone="amber">Computed</Badge>
+      )}
+    </p>
+  );
+}
+
 function RefundRow({ person }: { person: RefundPerson }) {
   const act = usePayrollAction();
   const r = person.refund;
-  const locked = !!r?.status && r.status !== 'draft';
+  const locked = r?.bonusYear ? !!person.bonus?.paidAt : !!r?.status && r.status !== 'draft';
   return (
     <tr className="align-top">
       <td className={td}>
-        {person.displayName} <span className="text-xs text-stone-500">{person.kind === 'receptionist' ? 'Receptionist' : 'Therapist'}</span>
+        {person.fullName} <span className="text-xs text-stone-500">{person.kind === 'receptionist' ? 'Receptionist' : 'Therapist'}</span>
         {person.owedWeeks.length > 0 && (
           <p className="mt-1 text-xs text-stone-500">
             Owes week{person.owedWeeks.length === 1 ? '' : 's'} {person.owedWeeks.map((w) => w.number).join(', ')}
@@ -198,7 +221,7 @@ function RefundRow({ person }: { person: RefundPerson }) {
         )}
       </td>
       <td className={`${td} text-right tabular-nums`}>{person.kind === 'therapist' ? peso(person.owed + (r?.applied ?? 0)) : '—'}</td>
-      {r ? (
+      {r?.bonusYear ? (
         <>
           <td className={`${td} text-right tabular-nums`}>
             {peso(r.total)}
@@ -206,13 +229,33 @@ function RefundRow({ person }: { person: RefundPerson }) {
               SSS {peso(r.sss)} · PhilHealth {peso(r.phic)} · Pag-IBIG {peso(r.pagibig)}
             </p>
           </td>
-          <td className={`${td} text-right tabular-nums`}>{peso(r.applied)}</td>
-          <td className={`${td} text-right font-semibold tabular-nums`}>{peso(r.cash)}</td>
-          <td className={`${td} text-right tabular-nums`}>{person.kind === 'therapist' ? peso(person.owed) : '—'}</td>
+          <td className={td}>
+            <BonusCarrier person={person} refund={r.total} />
+            <Button
+              variant="secondary"
+              className="mt-1 h-7 px-2 text-xs"
+              disabled={act.isPending || locked}
+              title={locked ? 'The Year-end Bonus carrying it is already paid' : undefined}
+              onClick={() => act.mutate({ path: `/deduction-refunds/${person.staffId}`, method: 'DELETE' })}
+            >
+              Remove
+            </Button>
+            {act.error && <p className="mt-1 text-xs text-red-700">{act.error.message}</p>}
+          </td>
+        </>
+      ) : r ? (
+        <>
+          <td className={`${td} text-right tabular-nums`}>
+            {peso(r.total)}
+            <p className="text-xs text-stone-500">
+              SSS {peso(r.sss)} · PhilHealth {peso(r.phic)} · Pag-IBIG {peso(r.pagibig)}
+            </p>
+          </td>
           <td className={td}>
             <p>
-              Week of {longDate(r.weekStart)} {r.status && <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABELS[r.status]}</Badge>}
+              Week of {longDate(r.weekStart!)} {r.status && <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABELS[r.status]}</Badge>}
             </p>
+            <p className="text-xs text-stone-500">{peso(r.cash)} on the Payroll</p>
             <Button
               variant="secondary"
               className="mt-1 h-7 px-2 text-xs"
@@ -256,8 +299,8 @@ function RefundChecklist({ plan }: { plan: RefundPlan }) {
           </h3>
           <p className="text-xs text-stone-500">
             {plan.finished
-              ? 'Every Payroll carrying a refund is released. Done.'
-              : `Shown in Needs Attention from ${longDate(plan.remindFrom)} until every Payroll carrying a refund is released.`}
+              ? 'Every refund is paid. Done.'
+              : `Shown in Needs Attention from ${longDate(plan.remindFrom)} until every refund is paid.`}
           </p>
         </div>
         <label className="flex items-center gap-2 text-sm">
@@ -286,7 +329,7 @@ function RefundChecklist({ plan }: { plan: RefundPlan }) {
                   <Checkbox label="Done" checked={plan.ticked.includes(step.key)} disabled={act.isPending} onChange={(e) => toggle(step.key, e.target.checked)} />
                 </div>
               )}
-              {!step.manual && !step.done && <p className="text-xs text-stone-400">Ticks itself from the Payrolls.</p>}
+              {!step.manual && !step.done && <p className="text-xs text-stone-400">Ticks itself from the Year-end Bonuses.</p>}
             </div>
           </li>
         ))}
@@ -307,8 +350,8 @@ function RefundCard() {
     <Card title="Government Deduction Refund">
       <p className="mb-4 text-sm text-stone-600">
         For January to November 2026: what each person was charged, deducted or deferred, less their true monthly share for the months you remitted. Enter it by agency, with
-        a minus sign for an agency taken short. It first comes off what they still owe in Deferred Deductions; the rest is added to the Payroll you pick as its own line, and
-        the Payslip shows the agencies. One refund per person.
+        a minus sign for an agency taken short. A Therapist&rsquo;s refund is paid with the Year-end Bonus: the bonus takes off everything they owe in Deferred Deductions and
+        adds the refund, and its printout shows both. Nothing goes on a weekly Payroll. One refund per person.
       </p>
       <RefundChecklist plan={data.plan} />
       <div>
@@ -316,12 +359,9 @@ function RefundCard() {
           <thead>
             <tr className="border-b border-stone-200">
               <th className={th}>Staff</th>
-              <th className={`${th} text-right`}>Owed before</th>
+              <th className={`${th} text-right`}>Owes now</th>
               <th className={`${th} text-right`}>Refund</th>
-              <th className={`${th} text-right`}>Off what they owe</th>
-              <th className={`${th} text-right`}>Cash on Payroll</th>
-              <th className={`${th} text-right`}>Still owes after</th>
-              <th className={th}>Pay Week</th>
+              <th className={th}>Paid with</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-100">

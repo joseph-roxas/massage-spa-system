@@ -57,7 +57,7 @@ function YearEndTable({ people, year, periodEnd, onPrint }: { people: YearEndPer
     <>
       {act.error && <Alert>{act.error.message}</Alert>}
       {people.some((p) => p.stale) && <Alert>Commission changed since this was computed. Compute again before marking anyone paid.</Alert>}
-      <p className="mb-2 text-xs text-stone-500">Click a name for the commission month by month and the Deferred Deductions.</p>
+      <p className="mb-2 text-xs text-stone-500">Click a name for the commission month by month, the Deferred Deductions and the Government Deduction Refund.</p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -67,6 +67,7 @@ function YearEndTable({ people, year, periodEnd, onPrint }: { people: YearEndPer
               <th className={`${th} text-right`}>Bonus %</th>
               <th className={`${th} text-right`}>Bonus</th>
               <th className={`${th} text-right`}>Deferred Deductions</th>
+              <th className={`${th} text-right`}>Refund</th>
               <th className={`${th} text-right`}>Takes home</th>
               <th className={th} />
             </tr>
@@ -76,12 +77,13 @@ function YearEndTable({ people, year, periodEnd, onPrint }: { people: YearEndPer
               <Fragment key={p.id}>
                 <tr>
                   <td className={td}>
-                    <NameToggle name={p.displayName} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} />
+                    <NameToggle name={p.fullName} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} />
                   </td>
                   <td className={`${td} text-right tabular-nums`}>{peso(p.total)}</td>
                   <td className={`${td} text-right tabular-nums`}>{p.bp ? percent(p.bp) : '—'}</td>
                   <td className={`${td} text-right tabular-nums`}>{peso(p.bonus)}</td>
-                  <td className={`${td} text-right tabular-nums`}>{p.deduction ? `−${peso(p.deduction)}` : '—'}</td>
+                  <td className={`${td} text-right whitespace-nowrap tabular-nums`}>{p.deduction ? `−${peso(p.deduction)}` : '—'}</td>
+                  <td className={`${td} text-right whitespace-nowrap tabular-nums`}>{p.refund ? `+${peso(p.refund)}` : '—'}</td>
                   <td className={`${td} text-right font-semibold tabular-nums`}>{peso(p.takesHome)}</td>
                   <td className={`${td} text-right whitespace-nowrap`}>
                     <span className="inline-flex items-center gap-2">
@@ -104,12 +106,13 @@ function YearEndTable({ people, year, periodEnd, onPrint }: { people: YearEndPer
                 </tr>
                 {open === p.id && (
                   <tr className="bg-stone-50">
-                    <td colSpan={7} className="p-3">
+                    <td colSpan={8} className="p-3">
                       <Breakdown heading="Commission by month" months={p.months}>
                         <p className="text-sm text-stone-600">
                           Deferred Deductions: {p.deduction ? `−${peso(p.deduction)}` : 'none'}
                           {p.deferredWeeks.length ? `, from ${p.deferredWeeks.map((w) => `Week ${w}`).join(', ')}` : ''}
                         </p>
+                        <p className="text-sm text-stone-600">Government Deduction Refund: {p.refund ? `+${peso(p.refund)} (${refundAgencies(p.refundBy)})` : 'none'}</p>
                       </Breakdown>
                     </td>
                   </tr>
@@ -124,6 +127,7 @@ function YearEndTable({ people, year, periodEnd, onPrint }: { people: YearEndPer
               <td className={td} />
               <td className={`${td} text-right tabular-nums`}>{peso(sum(people, (p) => p.bonus))}</td>
               <td className={`${td} text-right tabular-nums`}>{peso(sum(people, (p) => p.deduction))}</td>
+              <td className={`${td} text-right tabular-nums`}>{peso(sum(people, (p) => p.refund))}</td>
               <td className={`${td} text-right tabular-nums`}>{peso(sum(people, (p) => p.takesHome))}</td>
               <td className={td} />
             </tr>
@@ -228,6 +232,10 @@ function ThirteenthTable({ people, onPrint }: { people: ThirteenthPerson[]; onPr
     </>
   );
 }
+
+/** "SSS −₱32.00, PhilHealth ₱200.00, Pag-IBIG ₱160.00": an agency taken short shows below zero. */
+const refundAgencies = (r: { sss: number; phic: number; pagibig: number }) =>
+  ([['SSS', r.sss], ['PhilHealth', r.phic], ['Pag-IBIG', r.pagibig]] as const).map(([label, n]) => `${label} ${n < 0 ? '−' : ''}${peso(Math.abs(n))}`).join(', ');
 
 /** One portrait page: the months in order, the totals, what comes off, and a line to sign. */
 function PrintPage({ business, title, period, name, months, extra, lines, takesHome }: {
@@ -474,7 +482,7 @@ export function DecemberPay() {
             business={business}
             title={`Year-end Bonus ${year}`}
             period={period ? `${longDate(period.start)} to ${longDate(period.end)}` : ''}
-            name={p.displayName}
+            name={p.fullName}
             months={p.months}
             lines={[
               { label: 'Total commission', amount: peso(p.total), strong: true },
@@ -483,6 +491,7 @@ export function DecemberPay() {
                 label: `Deferred Deductions${p.deferredWeeks.length ? ` (Week ${p.deferredWeeks.join(', ')})` : ''}`,
                 amount: p.deduction ? `−${peso(p.deduction)}` : '—',
               },
+              ...(p.refund ? [{ label: `Government Deduction Refund (${refundAgencies(p.refundBy)})`, amount: `+${peso(p.refund)}` }] : []),
             ]}
             takesHome={p.takesHome}
           />

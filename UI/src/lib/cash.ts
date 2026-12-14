@@ -10,6 +10,9 @@ export type CashTransfer = {
   note: string | null;
   createdAt: string;
   createdByName?: string | null;
+  /** A payroll payment: who it went to and the Pay Week it was for. */
+  paidToName?: string | null;
+  payWeekStart?: string | null;
   receivedAmount: number | null;
   receivedOn: string | null;
   receivedByName: string | null;

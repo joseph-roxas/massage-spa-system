@@ -173,19 +173,13 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
     col('gcash', 'GCash in', 'money', 'The amount received by GCash for services and vouchers.'),
     col('cash', 'Cash in', 'money', 'The amount received in cash for services and vouchers.'),
     col('paidOut', 'Paid out of cash', 'money', 'Cash taken from the day’s sales for laundry, cash advances, on-call and relief pay, payroll, and refilling the petty cash. Spending from the petty cash itself is not included.'),
-    col('handedOver', 'Handed over', 'money', 'Cash given to the owner that day.'),
-    col(
-      'short',
-      'Short',
-      'money',
-      'The previous day’s Cash to hand over minus this day’s Handed over. Blank when no cash was handed over that day, or when at least the previous day’s amount was handed over.',
-    ),
     col(
       'toHandOver',
       'Cash to hand over',
       'money',
       'Cash from sales still in the shop when the day closed, waiting to be given to the owner. It is the previous day’s amount, plus Cash in, minus Paid out of cash and Handed over. If the closing count was more or less than expected, the counted amount is used.',
     ),
+    col('handedOver', 'Handed over', 'money', 'Cash given to the owner that day.'),
     col('closeNote', 'Close note', 'text', 'What the desk wrote when closing the day, e.g. why the count was over or short.'),
   ];
   const days = new Map<string, Row>();
@@ -237,15 +231,6 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
 ${line}` : line;
   });
 
-  // Short: what was left to hand over at the end of the day before, less what was handed over this day.
-  for (const [day, row] of days) {
-    if (!n(row.handedOver)) continue;
-    const before = day === r.from ? start : (running.get(dayBefore(day)) ?? start);
-    if (n(row.handedOver) >= before) continue;
-    row.short = before - n(row.handedOver);
-    row[warnKey('short')] = `${peso(before)} was left to hand over from the day before; ${peso(n(row.handedOver))} handed over.`;
-  }
-
   // Before go-live only the day's totals exist, so there is no cash count to run on.
   const summaryOnly = new Set<string>();
   for (const x of past) {
@@ -259,17 +244,16 @@ ${line}` : line;
     });
     summaryOnly.add(x.date);
   }
-  const cashKeys = new Set(['paidOut', 'handedOver', 'short', 'toHandOver']);
+  const cashKeys = new Set(['paidOut', 'handedOver', 'toHandOver']);
   const rows = [...days.values()]
     .map((row) => ({
       ...Object.fromEntries(
         columns.map((c) => {
           if (cashKeys.has(c.key) && summaryOnly.has(String(row.date))) return [c.key, null];
-          return [c.key, row[c.key] ?? (c.type === 'date' || c.type === 'text' || c.key === 'toHandOver' || c.key === 'short' ? null : 0)];
+          return [c.key, row[c.key] ?? (c.type === 'date' || c.type === 'text' || c.key === 'toHandOver' ? null : 0)];
         }),
       ),
       ...(row[warnKey('handedOver')] ? { [warnKey('handedOver')]: row[warnKey('handedOver')]! } : {}),
-      ...(row[warnKey('short')] ? { [warnKey('short')]: row[warnKey('short')]! } : {}),
     }))
     .sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const totals = totalsOf(columns, rows);
@@ -280,7 +264,7 @@ ${line}` : line;
     columns,
     rows,
     totals,
-    note: 'A Handed over amount in red was less than the cash in the shop at that moment; point at it to see how much and why. Short is the previous day’s Cash to hand over minus the day’s Handed over. The total line’s Cash to hand over is the last day’s. Days before go-live (Nov 2) have only the day’s totals, so their cash columns show —.',
+    note: 'A Handed over amount in red was less than the cash in the shop at that moment; point at it to see how much and why. The total line’s Cash to hand over is the last day’s. Days before go-live (Nov 2) have only the day’s totals, so their cash columns show —.',
   };
 }
 

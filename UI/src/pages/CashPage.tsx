@@ -65,24 +65,48 @@ function ReceiveForm({ handover, onDone }: { handover: CashTransfer; onDone: () 
   );
 }
 
-/** The cash sales stacked in the shop since the last handover, day by day, adding up to the figure above. */
-function SinceHandover({ since }: { since: NonNullable<CashSummary['sinceHandover']> }) {
-  const lines: [string, number][] = [
-    ...since.days.map((d): [string, number] => [`${longDate(d.day)} cash sales`, d.cash]),
-    ...(since.carried ? [['Left from before', since.carried] as [string, number]] : []),
-    ...(since.paidOut ? [['Paid out of it', -since.paidOut] as [string, number]] : []),
-    ...(since.countDifference ? [['Count difference', since.countDifference] as [string, number]] : []),
+/** The cash sales stacked in the shop since the last handover, day by day, adding up to the figure above. Worded for someone new to the shop. */
+function SinceHandover({ since, afterHandover }: { since: NonNullable<CashSummary['sinceHandover']>; afterHandover: boolean }) {
+  const lines: [string, number, string?][] = [
+    ...since.days.map((d): [string, number] => [`Cash sales on ${longDate(d.day)}`, d.cash]),
+    ...(since.carried
+      ? [
+          (afterHandover
+            ? ['Cash kept after the last handover', since.carried, 'Cash that stayed in the shop when the last handover was made.']
+            : ['Cash counted at the start', since.carried, 'The cash the owner counted in the shop when the count was started.']) as [string, number, string],
+        ]
+      : []),
+    ...(since.paidOut
+      ? [['Paid out from sales cash', -since.paidOut, 'Laundry, payroll, cash advances and petty cash refills paid from this cash.'] as [string, number, string]]
+      : []),
+    ...(since.countDifference
+      ? [
+          [
+            since.countDifference > 0 ? 'Extra cash found at Day Close' : 'Cash missing at Day Close',
+            since.countDifference,
+            since.countDifference > 0
+              ? 'The drawer had more cash than the system expected when the day was closed.'
+              : 'The drawer had less cash than the system expected when the day was closed.',
+          ] as [string, number, string],
+        ]
+      : []),
   ];
   if (!lines.length) return null;
   return (
-    <dl className="mt-3 space-y-1 border-t border-stone-100 pt-2 text-sm">
-      {lines.map(([label, amount]) => (
-        <div key={label} className="flex justify-between gap-3">
-          <dt className="text-stone-600">{label}</dt>
-          <dd className={`tabular-nums ${amount < 0 ? 'text-stone-500' : ''}`}>{amount < 0 ? `−${peso(-amount)}` : peso(amount)}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="mt-3 border-t border-stone-100 pt-2 text-sm">
+      <p className="mb-1 text-xs text-stone-500">How this amount adds up:</p>
+      <dl className="space-y-1">
+        {lines.map(([label, amount, hint]) => (
+          <div key={label}>
+            <div className="flex justify-between gap-3">
+              <dt className="text-stone-600">{label}</dt>
+              <dd className={`tabular-nums ${amount < 0 ? 'text-stone-500' : ''}`}>{amount < 0 ? `−${peso(-amount)}` : peso(amount)}</dd>
+            </div>
+            {hint && <p className="text-xs text-stone-500">{hint}</p>}
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
@@ -172,7 +196,7 @@ export function CashPage() {
           <Card title="Sales cash in the shop">
             <p className="text-2xl font-semibold tabular-nums">{peso(s.salesCash)}</p>
             <p className="text-xs text-stone-500">{s.lastHandover ? `Last handover ${longDate(s.lastHandover.businessDay)}` : 'No handover yet'}</p>
-            {s.sinceHandover && <SinceHandover since={s.sinceHandover} />}
+            {s.sinceHandover && <SinceHandover since={s.sinceHandover} afterHandover={!!s.lastHandover} />}
           </Card>
           <Card title="Petty cash">
             <p className="text-2xl font-semibold tabular-nums">{peso(s.pettyCash)}</p>
@@ -221,6 +245,12 @@ export function CashPage() {
                     <td className={td}>{longDate(t.businessDay)}</td>
                     <td className={td}>
                       {TRANSFER_LABELS[t.kind]}
+                      {t.kind === 'payroll' && t.paidToName && (
+                        <>
+                          {' '}to <span className="font-medium">{t.paidToName}</span>
+                          {t.payWeekStart && <span className="text-stone-500"> · week of {longDate(t.payWeekStart)}</span>}
+                        </>
+                      )}
                       <span className="block text-xs text-stone-500">
                         {t.createdByName}
                         {t.note && ` · ${t.note}`}

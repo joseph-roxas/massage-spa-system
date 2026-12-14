@@ -343,6 +343,14 @@ describe('Relief pay (₱582 Minimum Wage Rate)', () => {
     const lines = payLines({ kind: 'therapist', ...p, adjustments: 0 });
     expect(lines.earnings).toMatchObject({ commission: 15_000, reliefPay: 58_200 });
   });
+
+  it('keeps how each Relief Shift was paid on the Therapist’s day, for the Payslip', () => {
+    const week = payWeekOf('2026-11-01');
+    const detail = relief('2026-11-02', [shift('2026-11-02', '14:00', '17:00')])!;
+    const p = therapistPayroll({ week, commissions: [], daysWorked: ['2026-11-02'], gov: GOV, cashAdvances: 0, relief: [{ date: '2026-11-02', pay: detail.total, detail }] });
+    expect(p.days.find((d) => d.date === '2026-11-02')).toMatchObject({ reliefPay: 21_825, relief: detail });
+    expect(p.days.filter((d) => d.relief)).toHaveLength(1);
+  });
 });
 
 describe('Pay Weeks', () => {

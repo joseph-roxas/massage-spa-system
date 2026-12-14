@@ -106,7 +106,8 @@ export const DEDUCTION_LINES: Record<PayrollKind, [DeductionKey, string][]> = {
   ],
 };
 
-export type TherapistDay = { date: string; services: number; commission: number; holidayExtra?: number; reliefPay?: number };
+/** `relief`: how a Relief Shift's pay was worked out, on Payrolls generated since it was kept. */
+export type TherapistDay = { date: string; services: number; commission: number; holidayExtra?: number; reliefPay?: number; relief?: ReceptionistDay };
 export type DayKind = 'ordinary' | 'restDay' | 'special' | 'specialOnRestDay' | 'regular' | 'regularOnRestDay';
 export type ReceptionistDay = {
   date: string;

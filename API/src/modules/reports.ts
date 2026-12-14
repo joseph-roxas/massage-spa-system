@@ -47,6 +47,7 @@ import {
   rooms,
 } from '@spa/db';
 import type { AuthedEnv } from '../env';
+import { asOf, heldBetween, kindOn, termsFor } from '../lib/employment';
 import { fail, invalidInput } from '../lib/http';
 import { isoDate } from '../lib/validation';
 import { requireAuth } from '../auth/middleware';
@@ -284,7 +285,7 @@ ${line}` : line;
 }
 
 export async function therapistSales(db: Db, r: Range): Promise<Report> {
-  const [s, requested, worked, people] = await Promise.all([
+  const [s, requested, workedDays, everyone] = await Promise.all([
     db
       .select({
         id: sales.therapistId,
@@ -304,12 +305,17 @@ export async function therapistSales(db: Db, r: Range): Promise<Report> {
       .where(and(isNotNull(bookings.requestedTherapistId), eq(bookings.requestedTherapistId, bookings.therapistId), gte(bookings.businessDay, r.from), lte(bookings.businessDay, r.to)))
       .groupBy(bookings.requestedTherapistId),
     db
-      .select({ id: dtr.staffId, days: sql<number>`count(distinct ${dtr.businessDay})` })
+      .selectDistinct({ id: dtr.staffId, day: dtr.businessDay })
       .from(dtr)
-      .where(and(gte(dtr.businessDay, r.from), lte(dtr.businessDay, r.to)))
-      .groupBy(dtr.staffId),
-    db.select().from(staff).where(eq(staff.kind, 'therapist')),
+      .where(and(gte(dtr.businessDay, r.from), lte(dtr.businessDay, r.to))),
+    db.select().from(staff),
   ]);
+  // Whoever was a Therapist in the range, counting only their days as one (ADR 0011).
+  const terms = await termsFor(db, everyone);
+  const people = everyone
+    .filter((p) => heldBetween(terms.get(p.id)!, 'therapist', r.from, r.to))
+    .map((p) => asOf(p, terms.get(p.id)!.filter((t) => t.kind === 'therapist').at(-1) ?? null));
+  const worked = people.map((p) => ({ id: p.id, days: workedDays.filter((w) => w.id === p.id && kindOn(p, terms.get(p.id)!, w.day) === 'therapist').length }));
   const columns = [
     col('name', 'Therapist'),
     col('type', 'Type'),

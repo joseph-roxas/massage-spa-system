@@ -78,8 +78,9 @@ export function payWeekEndsIn(month: string, weekday = 6): IsoDate[] {
  * ending in the month, the last one taking the leftover centavos, so the
  * month adds up exactly to what is remitted.
  */
-export function weeklyPart(monthly: number, weekEnd: IsoDate): Centavos {
-  const ends = payWeekEndsIn(weekEnd.slice(0, 7), new Date(`${weekEnd}T00:00:00Z`).getUTCDay());
+export function weeklyPart(monthly: number, weekEnd: IsoDate, ownEnds?: readonly IsoDate[] | null): Centavos {
+  // `ownEnds`: in a month someone's role changed, their own Pay Weeks of both kinds (ADR 0011).
+  const ends = ownEnds?.includes(weekEnd) ? ownEnds : payWeekEndsIn(weekEnd.slice(0, 7), new Date(`${weekEnd}T00:00:00Z`).getUTCDay());
   const each = Math.floor(monthly / ends.length);
   return (ends.indexOf(weekEnd) === ends.length - 1 ? monthly - each * (ends.length - 1) : each) as Centavos;
 }

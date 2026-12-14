@@ -4,6 +4,7 @@ import { certificateStatus, govIdWarning, monthlyContributions, withDefaultRates
 import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, Select, td, th } from '../../components/ui';
 import { usePayRules, useSave, useStaff, type Certificate, type Qualification, type StaffMember } from '../../lib/catalogue';
 import { api, invalidFields } from '../../lib/api';
+import { EmploymentHistory, MergeRecords } from './EmploymentHistory';
 import { longDate, parsePesos, peso, pesosText, todayManila } from '../../lib/format';
 
 type Role = 'regular' | 'lmt' | 'receptionist' | 'reliever';
@@ -457,7 +458,7 @@ function Certificates({ member, onDone }: { member: StaffMember; onDone: () => v
 }
 
 function StaffRow({ member }: { member: StaffMember }) {
-  const [mode, setMode] = useState<'view' | 'edit' | 'pin' | 'certs'>('view');
+  const [mode, setMode] = useState<'view' | 'edit' | 'pin' | 'certs' | 'history' | 'merge'>('view');
   const role = roleOf(member);
   const isTherapist = member.kind === 'therapist';
   const incomplete = !member.gender || !member.birthdate || !member.hireDate;
@@ -480,6 +481,11 @@ function StaffRow({ member }: { member: StaffMember }) {
             {member.isOnCall && <Badge tone="amber">On-call</Badge>}
             {member.notEnrolled && <Badge tone="amber">Not Enrolled</Badge>}
             {!member.active && <Badge tone="red">Inactive</Badge>}
+            {member.terms.length > 1 && member.terms[1] && (
+              <Badge tone="stone">
+                Was {member.terms[1].kind === 'therapist' ? 'Therapist' : member.terms[1].kind === 'receptionist' ? 'Receptionist' : 'Outside Reliever'} to {longDate(member.terms[1].endsOn ?? member.terms[0]!.startsOn)}
+              </Badge>
+            )}
             {lmtLapsed && <Badge tone="red">LMT – licence expired</Badge>}
             {member.certificates.map((c) => (
               <CertificateBadge key={c.id} cert={c} />
@@ -502,6 +508,12 @@ function StaffRow({ member }: { member: StaffMember }) {
               <Button variant="secondary" className="h-8 px-3" onClick={() => setMode('certs')}>Certificates</Button>{' '}
             </>
           )}
+          <Button variant="secondary" className="h-8 px-3" onClick={() => setMode('history')}>Role & history</Button>{' '}
+          {!member.active && (
+            <>
+              <Button variant="secondary" className="h-8 px-3" onClick={() => setMode('merge')}>Merge…</Button>{' '}
+            </>
+          )}
           <Button variant="secondary" className="h-8 px-3" onClick={() => setMode('edit')}>Edit</Button>
         </td>
       </tr>
@@ -512,6 +524,10 @@ function StaffRow({ member }: { member: StaffMember }) {
               <StaffForm member={member} onDone={() => setMode('view')} />
             ) : mode === 'certs' ? (
               <Certificates member={member} onDone={() => setMode('view')} />
+            ) : mode === 'history' ? (
+              <EmploymentHistory member={member} onDone={() => setMode('view')} />
+            ) : mode === 'merge' ? (
+              <MergeRecords member={member} onDone={() => setMode('view')} />
             ) : (
               <PinForm member={member} onDone={() => setMode('view')} />
             )}
@@ -528,8 +544,8 @@ export function StaffSettings() {
   return (
     <Card title="Staff" actions={!adding && <Button onClick={() => setAdding(true)}>Add staff member</Button>}>
       <p className="mb-4 text-sm text-stone-500">
-        Everyone who works at the shop. Staff are separate from login accounts: therapists only need a PIN for the Clock-in Screen. Personal records and
-        government IDs are visible to the owner only.
+        Everyone who works at the shop, one record per person: a role change goes in their Role & history, not a new record. Staff are separate from login
+        accounts: therapists only need a PIN for the Clock-in Screen. Personal records and government IDs are visible to the owner only.
       </p>
       {error && <Alert>{error.message}</Alert>}
       {adding && (

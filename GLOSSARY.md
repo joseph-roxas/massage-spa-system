@@ -5,8 +5,16 @@ The day-to-day operation of a single franchise branch: booking guests to therapi
 ## People
 
 **Staff**:
-Everyone who works at the shop: Therapists and Receptionists. Most Staff never log in; they only use the Clock-in Screen.
+Everyone who works at the shop: Therapists and Receptionists. One record per person, whatever their role over time. Most Staff never log in; they only use the Clock-in Screen.
 _Avoid_: Employee, worker
+
+**Employment History**:
+A Staff member's roles over time, each with its from and to dates and its own pay terms (Therapist class, daily rate, contribution base, CA Repayment). The role on a date decides which Pay Week that day is paid in; the hire date stays the start of continuous service.
+_Avoid_: Role history, job record
+
+**Role change**:
+A new entry in a Staff member's Employment History from a given date, today or earlier: the old role ends the day before. Never a new Staff record. A day belongs to one role only, so in the week of the change each Pay Week pays only its own role's days. Not leaving: Final pay is for someone who has left.
+_Avoid_: Transfer, new hire, re-hire
 
 **User**:
 A login account for the system, held by the Super Admin, a Receptionist, or the shared Reliever Login. A User logs in with a Username and has one role, which the Super Admin can change. A User may also be a Staff member, but the two are separate records.

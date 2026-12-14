@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
@@ -6,6 +7,7 @@ import { businessDayOf, can, isBirthday, payWeekOf, type Capability } from '@spa
 import { dtr, holidays, payrolls, staff } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
+import { kindOn, termsFor, termsOf } from '../lib/employment';
 import { frontDeskState } from '../lib/front-desk';
 import { fail, invalidInput } from '../lib/http';
 import { nowIso } from '../lib/time';
@@ -80,8 +82,9 @@ function lockedForDesk(c: Context<AuthedEnv>, entry: { reviewedAt: string | null
 }
 
 /** Time in a Pay Week whose Payroll is approved or released can't change, or the record and the Payslip disagree. */
-async function payrollLocked(c: Context<AuthedEnv>, staffId: string, kind: 'therapist' | 'receptionist' | 'reliever', days: string[]): Promise<Response | null> {
-  const weeks = [...new Set(days.map((d) => payWeekOf(d, kind).start))];
+async function payrollLocked(c: Context<AuthedEnv>, staffId: string, roles: Roles, days: string[]): Promise<Response | null> {
+  // Each day locks with the Pay Week of the role held that day (ADR 0011).
+  const weeks = [...new Set(days.map((d) => payWeekOf(d, roles.on(d)).start))];
   const fixed = await c.var.db
     .select({ weekStart: payrolls.weekStart })
     .from(payrolls)
@@ -89,6 +92,21 @@ async function payrollLocked(c: Context<AuthedEnv>, staffId: string, kind: 'ther
     .get();
   return fixed ? fail(c, 409, 'payroll_locked', `The Payroll for the week of ${fixed.weekStart} is already approved. Send it back to draft first.`) : null;
 }
+
+type Kind = 'therapist' | 'receptionist' | 'reliever';
+/** A person's role today and on any date (Employment History, ADR 0011). */
+type Roles = { current: Kind; on: (day: string) => Kind };
+
+async function rolesOf(db: DrizzleD1Database, staffId: string): Promise<Roles | null> {
+  const person = await db.select().from(staff).where(eq(staff.id, staffId)).get();
+  if (!person) return null;
+  const terms = await termsOf(db, person);
+  return { current: person.kind, on: (day) => kindOn(person, terms, day) };
+}
+
+/** Changing a time record needs the right for the role on its days and for today's role, so no one corrects their own. */
+const mayCorrect = (c: Context<AuthedEnv>, roles: Roles, days: string[]) =>
+  [roles.current, ...days.map(roles.on)].every((k) => can(c.var.user.role, correctionCapability(k)));
 
 /** An Outside Reliever's time is always a Relief Shift; a Therapist's when marked so; the Receptionist's never. */
 const reliefFor = (kind: 'therapist' | 'receptionist' | 'reliever', marked: boolean | undefined) => kind === 'reliever' || (kind === 'therapist' && !!marked);
@@ -282,6 +300,9 @@ export const attendanceRoutes = new Hono<AuthedEnv>()
         .innerJoin(staff, eq(staff.id, dtr.staffId))
         .where(and(gte(dtr.businessDay, from), lte(dtr.businessDay, to), q.staff ? eq(dtr.staffId, q.staff) : undefined))
         .orderBy(asc(dtr.businessDay), asc(dtr.clockIn));
+      const people = await c.var.db.select().from(staff).where(inArray(staff.id, [...new Set(rows.map((r) => r.staffId)), '']));
+      const terms = await termsFor(c.var.db, people);
+      const rolesById = new Map(people.map((p) => [p.id, { current: p.kind, on: (day: string) => kindOn(p, terms.get(p.id)!, day) } as Roles]));
       return c.json({
         day: from,
         from,
@@ -290,7 +311,8 @@ export const attendanceRoutes = new Hono<AuthedEnv>()
           const locked = !!r.reviewedAt && !isOwner(c);
           return {
             ...r,
-            canEdit: can(c.var.user.role, correctionCapability(r.kind)) && !locked,
+            kind: rolesById.get(r.staffId)!.on(r.businessDay),
+            canEdit: mayCorrect(c, rolesById.get(r.staffId)!, [r.businessDay]) && !locked,
             lockedAs: !locked ? null : correctedBy === reviewedBy ? 'corrected' : 'checked',
           };
         }),
@@ -300,14 +322,15 @@ export const attendanceRoutes = new Hono<AuthedEnv>()
   .post('/dtr', zValidator('json', entryBody, invalidInput), async (c) => {
     const input = c.req.valid('json');
     const db = c.var.db;
-    const person = await db.select({ kind: staff.kind }).from(staff).where(eq(staff.id, input.staffId)).get();
-    if (!person) return fail(c, 404, 'not_found', 'Staff member not found.');
-    if (!can(c.var.user.role, correctionCapability(person.kind))) {
+    const roles = await rolesOf(db, input.staffId);
+    if (!roles) return fail(c, 404, 'not_found', 'Staff member not found.');
+    const day = businessDayOf(new Date(input.clockIn));
+    if (!mayCorrect(c, roles, [day])) {
       return fail(c, 403, 'forbidden', 'You cannot change this person’s time record.');
     }
     const problem = await entryProblem(c, input.staffId, input.clockIn, input.clockOut);
     if (problem) return fail(c, 400, 'invalid_entry', problem);
-    const blocked = await payrollLocked(c, input.staffId, person.kind, [businessDayOf(new Date(input.clockIn))]);
+    const blocked = await payrollLocked(c, input.staffId, roles, [day]);
     if (blocked) return blocked;
     const id = crypto.randomUUID();
     const now = nowIso();
@@ -322,7 +345,7 @@ export const attendanceRoutes = new Hono<AuthedEnv>()
       correctedBy: c.var.user.id,
       correctedAt: now,
       correctionReason: input.reason,
-      isRelief: reliefFor(person.kind, input.isRelief),
+      isRelief: reliefFor(roles.on(day), input.isRelief),
       ...reviewStamp(c, now),
     };
     await db.batch([
@@ -335,9 +358,9 @@ export const attendanceRoutes = new Hono<AuthedEnv>()
   .post('/dtr/batch', zValidator('json', batchBody, invalidInput), async (c) => {
     const input = c.req.valid('json');
     const db = c.var.db;
-    const person = await db.select({ kind: staff.kind }).from(staff).where(eq(staff.id, input.staffId)).get();
-    if (!person) return fail(c, 404, 'not_found', 'Staff member not found.');
-    if (!can(c.var.user.role, correctionCapability(person.kind))) {
+    const roles = await rolesOf(db, input.staffId);
+    if (!roles) return fail(c, 404, 'not_found', 'Staff member not found.');
+    if (!mayCorrect(c, roles, input.rows.map((r) => businessDayOf(new Date(r.clockIn))))) {
       return fail(c, 403, 'forbidden', 'You cannot change this person’s time record.');
     }
     const problems: { index: number; message: string }[] = [];
@@ -354,7 +377,7 @@ export const attendanceRoutes = new Hono<AuthedEnv>()
     if (problems.length) {
       return c.json({ error: 'invalid_rows', message: `${problems.length === 1 ? 'A row needs' : `${problems.length} rows need`} fixing; nothing was saved.`, problems }, 400);
     }
-    const blocked = await payrollLocked(c, input.staffId, person.kind, input.rows.map((r) => businessDayOf(new Date(r.clockIn))));
+    const blocked = await payrollLocked(c, input.staffId, roles, input.rows.map((r) => businessDayOf(new Date(r.clockIn))));
     if (blocked) return blocked;
     const now = nowIso();
     const entries = input.rows.map((row) => ({
@@ -368,7 +391,7 @@ export const attendanceRoutes = new Hono<AuthedEnv>()
       correctedBy: c.var.user.id,
       correctedAt: now,
       correctionReason: row.reason || input.reason,
-      isRelief: reliefFor(person.kind, input.isRelief),
+      isRelief: reliefFor(roles.on(businessDayOf(new Date(row.clockIn))), input.isRelief),
       ...reviewStamp(c, now),
     }));
     await db.batch([
@@ -418,23 +441,19 @@ export const attendanceRoutes = new Hono<AuthedEnv>()
   .patch('/dtr/:id', zValidator('json', editBody, invalidInput), async (c) => {
     const db = c.var.db;
     const id = c.req.param('id');
-    const row = await db
-      .select({ entry: dtr, kind: staff.kind })
-      .from(dtr)
-      .innerJoin(staff, eq(staff.id, dtr.staffId))
-      .where(eq(dtr.id, id))
-      .get();
-    if (!row) return fail(c, 404, 'not_found', 'Entry not found.');
-    if (!can(c.var.user.role, correctionCapability(row.kind))) {
-      return fail(c, 403, 'forbidden', 'You cannot change this person’s time record.');
-    }
+    const entry = await db.select().from(dtr).where(eq(dtr.id, id)).get();
+    const roles = entry ? await rolesOf(db, entry.staffId) : null;
+    if (!entry || !roles) return fail(c, 404, 'not_found', 'Entry not found.');
+    if (!mayCorrect(c, roles, [entry.businessDay])) return fail(c, 403, 'forbidden', 'You cannot change this person’s time record.');
+    const row = { entry };
     const locked = lockedForDesk(c, row.entry);
     if (locked) return locked;
     const input = c.req.valid('json');
     const problem = await entryProblem(c, row.entry.staffId, input.clockIn, input.clockOut, id);
     if (problem) return fail(c, 400, 'invalid_entry', problem);
     const businessDay = businessDayOf(new Date(input.clockIn));
-    const blocked = await payrollLocked(c, row.entry.staffId, row.kind, [row.entry.businessDay, businessDay]);
+    if (!mayCorrect(c, roles, [businessDay])) return fail(c, 403, 'forbidden', 'You cannot change this person’s time record.');
+    const blocked = await payrollLocked(c, row.entry.staffId, roles, [row.entry.businessDay, businessDay]);
     if (blocked) return blocked;
     const now = nowIso();
     const changes = {
@@ -444,7 +463,7 @@ export const attendanceRoutes = new Hono<AuthedEnv>()
       correctedBy: c.var.user.id,
       correctedAt: now,
       correctionReason: input.reason,
-      ...(input.isRelief !== undefined ? { isRelief: reliefFor(row.kind, input.isRelief) } : {}),
+      ...(input.isRelief !== undefined ? { isRelief: reliefFor(roles.on(businessDay), input.isRelief) } : {}),
       // The Super Admin's own correction is Reviewed; anyone else's goes on the DTR Review list.
       ...reviewStamp(c, now),
     };
@@ -465,19 +484,14 @@ export const attendanceRoutes = new Hono<AuthedEnv>()
   .delete('/dtr/:id', zValidator('json', z.object({ reason }), invalidInput), async (c) => {
     const db = c.var.db;
     const id = c.req.param('id');
-    const row = await db
-      .select({ entry: dtr, kind: staff.kind })
-      .from(dtr)
-      .innerJoin(staff, eq(staff.id, dtr.staffId))
-      .where(eq(dtr.id, id))
-      .get();
-    if (!row) return fail(c, 404, 'not_found', 'Entry not found.');
-    if (!can(c.var.user.role, correctionCapability(row.kind))) {
-      return fail(c, 403, 'forbidden', 'You cannot change this person’s time record.');
-    }
+    const entry = await db.select().from(dtr).where(eq(dtr.id, id)).get();
+    const roles = entry ? await rolesOf(db, entry.staffId) : null;
+    if (!entry || !roles) return fail(c, 404, 'not_found', 'Entry not found.');
+    if (!mayCorrect(c, roles, [entry.businessDay])) return fail(c, 403, 'forbidden', 'You cannot change this person’s time record.');
+    const row = { entry };
     const locked = lockedForDesk(c, row.entry);
     if (locked) return locked;
-    const blocked = await payrollLocked(c, row.entry.staffId, row.kind, [row.entry.businessDay]);
+    const blocked = await payrollLocked(c, row.entry.staffId, roles, [row.entry.businessDay]);
     if (blocked) return blocked;
     const { reason: why } = c.req.valid('json');
     await db.batch([

@@ -80,6 +80,24 @@ export type StaffMember = {
   govPagibig: number;
   active: boolean;
   hasPin: boolean;
+  /** Employment History, newest first (ADR 0011). */
+  terms: EmploymentTerm[];
+};
+
+/** One role a Staff member held, from one date to another, with its pay terms. */
+export type EmploymentTerm = {
+  id: string;
+  kind: 'therapist' | 'receptionist' | 'reliever';
+  startsOn: string;
+  endsOn: string | null;
+  therapistClass: 'regular' | 'lmt' | null;
+  isOnCall: boolean;
+  reliefPay: 'on_return' | 'weekly' | null;
+  dailyRate: number | null;
+  caRepayment: number;
+  contributionBase: number | null;
+  notEnrolled: boolean;
+  note: string | null;
 };
 
 export type CommissionRate = {

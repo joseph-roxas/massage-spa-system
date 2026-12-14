@@ -78,7 +78,7 @@ export function EmploymentHistory({ member, onDone }: { member: StaffMember; onD
       )}
       {!!history.data?.deferredDeductions && member.kind !== 'therapist' && (
         <Alert tone="info">
-          Still owes {peso(history.data.deferredDeductions)} in Deferred Deductions from Therapist time. It is collected only when you choose, as an Adjustment on a Payroll.
+          Still owes {peso(history.data.deferredDeductions)} in Deferred Deductions from Therapist time. It is not taken from this role’s pay, and shows on their Payslips until it is settled.
         </Alert>
       )}
       {changing ? (

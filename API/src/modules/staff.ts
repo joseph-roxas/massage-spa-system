@@ -374,7 +374,7 @@ export const staffRoutes = new Hono<AuthedEnv>()
     return c.json({
       terms: terms.filter((t) => !t.id.startsWith('current:')).map(termOut).reverse(),
       hireDate: person.hireDate,
-      /** Deferred Deductions still owed, e.g. from Therapist time before a role change; collected only when the Super Admin chooses. */
+      /** Deferred Deductions still owed, e.g. from Therapist time before a role change; never taken from another role's pay automatically. */
       deferredDeductions: Math.max(0, Number(owed?.n ?? 0)),
       caBalance: Number(ca?.n ?? 0),
     });

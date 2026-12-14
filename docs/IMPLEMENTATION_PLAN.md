@@ -1241,9 +1241,9 @@ Asked 2026-12-12: the owner was unsure how to split each Therapist's refund by a
 
 **Pick up here:** the owner approves and pushes; Deploy all applies 0044. Then load the refunds on production (local scratch script, see `docs/HANDOFF.md`); the owner sets the refund payout date to Dec 16, checks the Year-end Bonus table (no recompute needed: recomputing after Dec 13 would stretch the period), prints and pays on Dec 16.
 
-## 38. One Staff record per person, with an Employment History (`cr-23`)
+## 38. One Staff record per person, with an Employment History (`cr-22`)
 
-**Status (2026-12-14): built, not pushed.** Starts from `main` `cb0c89d` (§37). Migration `0045_employment_terms` (next 0046). cr-22 (grouped menu and Help) is separate and touches none of these files.
+**Status (2026-12-14): pushed, not merged.** Starts from `main` `cb0c89d` (§37). Migration `0045_employment_terms` (next 0046). The grouped menu and Help page, planned but not started, takes the next CR and touches none of these files.
 
 Asked 2026-12-14: a role change made the owner deactivate a record and add a second one for the same person; the owner wants one record per person (ADR 0011). Owner's choices: history on its own table with a copy of the current role on `staff`; join existing pairs with a Merge action; Deferred Deductions kept after a change and collected only when the owner chooses; 13th Month Pay for the days after a change in December carried into January (recompute the year in January: paid lines stay); My Pay shows every role's Payslips; no future-dated changes.
 

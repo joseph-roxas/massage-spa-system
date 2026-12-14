@@ -82,9 +82,17 @@ describe('Payroll totals', () => {
     await admin.send('PUT', '/branding', { businessName: 'Test Spa', logo: null, contactNumber: '0917 000 0000', address: 'Cebu' });
     expect((await totals(admin, 'month', '2026-09-15')).business).toMatchObject({ name: 'Test Spa', contactNumber: '0917 000 0000' });
     expect(await json(await admin.get('/branding'))).toEqual({ businessName: 'Test Spa', logo: null });
-    expect(await json(await admin.get('/branding/details'))).toEqual({ contactNumber: '0917 000 0000', address: 'Cebu' });
+    expect(await json(await admin.get('/branding/details'))).toEqual({ contactNumber: '0917 000 0000', address: 'Cebu', signatoryName: null, signatoryTitle: null });
     const desk = await loggedIn('receptionist');
     expect((await desk.get('/branding/details')).status).toBe(403);
+  });
+
+  it('keeps the COE signatory with the business details, and leaves fields not sent alone', async () => {
+    await admin.send('PUT', '/branding', { businessName: 'Test Spa', logo: null, contactNumber: '0917 000 0000', address: 'Cebu', signatoryName: 'Pat Owner', signatoryTitle: 'Owner' });
+    await admin.send('PUT', '/branding', { businessName: 'Test Spa', logo: null });
+    expect(await json(await admin.get('/branding/details'))).toEqual({ contactNumber: '0917 000 0000', address: 'Cebu', signatoryName: 'Pat Owner', signatoryTitle: 'Owner' });
+    await admin.send('PUT', '/branding', { businessName: 'Test Spa', logo: null, signatoryName: '', signatoryTitle: '' });
+    expect(await json(await admin.get('/branding/details'))).toMatchObject({ signatoryName: null, signatoryTitle: null });
   });
 });
 

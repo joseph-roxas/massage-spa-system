@@ -40,6 +40,7 @@ import { BackfillPage } from './pages/BackfillPage';
 import { PastPayslipPage } from './pages/PastPayslipPage';
 import { BrandingEffect } from './components/Brand';
 import { HelpPage } from './pages/HelpPage';
+import { StaffPrintPage } from './pages/settings/StaffPrint';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
@@ -222,6 +223,14 @@ const router = createBrowserRouter([
         element: (
           <RequireCapability capability="dtr.correct.therapist">
             <DtrPage />
+          </RequireCapability>
+        ),
+      },
+      {
+        path: '/staff/:id/print',
+        element: (
+          <RequireCapability capability="settings.manage">
+            <StaffPrintPage />
           </RequireCapability>
         ),
       },

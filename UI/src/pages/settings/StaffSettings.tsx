@@ -5,6 +5,7 @@ import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, Select, 
 import { usePayRules, useSave, useStaff, type Certificate, type Qualification, type StaffMember } from '../../lib/catalogue';
 import { api, invalidFields } from '../../lib/api';
 import { EmploymentHistory, MergeRecords } from './EmploymentHistory';
+import { PrintChoices } from './StaffPrint';
 import { longDate, parsePesos, peso, pesosText, todayManila } from '../../lib/format';
 
 type Role = 'regular' | 'lmt' | 'receptionist' | 'reliever';
@@ -46,6 +47,7 @@ type Draft = {
   tin: string;
   pagibigNo: string;
   hireDate: string;
+  resignedOn: string;
   isOnCall: boolean;
   dailyRate: string;
   userId: string;
@@ -94,6 +96,7 @@ function StaffForm({ member, onDone }: { member?: StaffMember; onDone: () => voi
     tin: member?.tin ?? '',
     pagibigNo: member?.pagibigNo ?? '',
     hireDate: member?.hireDate ?? '',
+    resignedOn: member?.resignedOn ?? '',
     isOnCall: member?.isOnCall ?? false,
     dailyRate: member?.dailyRate != null ? pesosText(member.dailyRate) : '',
     userId: member?.userId ?? '',
@@ -133,6 +136,7 @@ function StaffForm({ member, onDone }: { member?: StaffMember; onDone: () => voi
         middleName: d.middleName,
         displayName: d.displayName || d.firstName,
         active: d.active,
+        resignedOn: d.active ? null : d.resignedOn || null,
         reliefPay: d.reliefPay,
       };
       if (!member) Object.assign(reliever, { kind: 'reliever', therapistClass: null, isOnCall: false, dailyRate: null, govSss: 0, govPhic: 0, govPagibig: 0 });
@@ -158,6 +162,7 @@ function StaffForm({ member, onDone }: { member?: StaffMember; onDone: () => voi
       hireDate: d.hireDate || null,
       qualification: isReceptionist ? null : d.qualification || null,
       active: d.active,
+      resignedOn: d.active ? null : d.resignedOn || null,
       isOnCall: isReceptionist ? false : d.isOnCall,
       notEnrolled: d.notEnrolled,
       therapistClass: isReceptionist ? null : d.role,
@@ -357,8 +362,15 @@ function StaffForm({ member, onDone }: { member?: StaffMember; onDone: () => voi
             onChange={(e) => set('isOnCall', e.target.checked)}
           />
         )}
-        <Checkbox label="Currently working here" checked={d.active} onChange={(e) => set('active', e.target.checked)} />
+        <Checkbox label="Currently working here" checked={d.active} onChange={(e) => setD((x) => ({ ...x, active: e.target.checked, resignedOn: e.target.checked ? '' : x.resignedOn }))} />
       </div>
+      {!d.active && (
+        <div className="w-48">
+          <Field label="Date resigned" hint="The last day worked; printed on the Staff profile and COE">
+            <Input type="date" value={d.resignedOn} onChange={(e) => set('resignedOn', e.target.value)} />
+          </Field>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={save.isPending}>{member ? 'Save changes' : 'Add staff member'}</Button>
         <Button type="button" variant="secondary" onClick={onDone}>Cancel</Button>
@@ -402,16 +414,18 @@ function CertificateBadge({ cert }: { cert: Certificate }) {
 function Certificates({ member, onDone }: { member: StaffMember; onDone: () => void }) {
   const add = useSave((body: Record<string, unknown>) => ({ path: `/settings/staff/${member.id}/certificates`, body }), 'settings');
   const remove = useSave((id: string) => ({ path: `/settings/certificates/${id}`, method: 'DELETE' }), 'settings');
-  const [d, setD] = useState({ type: 'doh' as 'doh' | 'nc2', number: '', issuedOn: '', expiresOn: '' });
+  const link = useSave(({ id, scanUrl }: { id: string; scanUrl: string }) => ({ path: `/settings/certificates/${id}`, method: 'PATCH', body: { scanUrl } }), 'settings');
+  const [d, setD] = useState({ type: 'doh' as 'doh' | 'nc2', number: '', issuedOn: '', expiresOn: '', scanUrl: '' });
+  const isTherapist = member.kind === 'therapist';
 
   return (
     <FormPanel
       onSubmit={(e) => {
         e.preventDefault();
-        add.mutate({ type: d.type, number: d.number, issuedOn: d.issuedOn || null, expiresOn: d.expiresOn || null }, { onSuccess: () => setD({ ...d, number: '', issuedOn: '', expiresOn: '' }) });
+        add.mutate({ type: d.type, number: d.number, issuedOn: d.issuedOn || null, expiresOn: d.expiresOn || null, scanUrl: d.scanUrl }, { onSuccess: () => setD({ ...d, number: '', issuedOn: '', expiresOn: '', scanUrl: '' }) });
       }}
     >
-      {(add.error || remove.error) && <Alert>{(add.error ?? remove.error)!.message}</Alert>}
+      {(add.error || remove.error || link.error) && <Alert>{(add.error ?? remove.error ?? link.error)!.message}</Alert>}
       {member.certificates.length === 0 ? (
         <p className="text-sm text-stone-500">No certificates on file.</p>
       ) : (
@@ -425,6 +439,21 @@ function Certificates({ member, onDone }: { member: StaffMember; onDone: () => v
                 {c.expiresOn ? ` · expires ${longDate(c.expiresOn)}` : ' · no expiry date'}
               </span>
               <CertificateBadge cert={c} />
+              {c.scanUrl && (
+                <a href={c.scanUrl} target="_blank" rel="noreferrer" className="text-xs text-teal-800 underline">
+                  Scan
+                </a>
+              )}
+              <button
+                type="button"
+                className="text-xs text-stone-500 underline"
+                onClick={() => {
+                  const url = prompt('Link to the scanned certificate (https://…). Leave empty to remove it.', c.scanUrl ?? '');
+                  if (url !== null) link.mutate({ id: c.id, scanUrl: url.trim() });
+                }}
+              >
+                {c.scanUrl ? 'Change scan link' : 'Add scan link'}
+              </button>
               <button type="button" className="text-xs text-stone-500 underline" onClick={() => confirm(`Remove this ${CERT_LABEL[c.type]}?`) && remove.mutate(c.id)}>
                 Remove
               </button>
@@ -432,6 +461,8 @@ function Certificates({ member, onDone }: { member: StaffMember; onDone: () => v
           ))}
         </ul>
       )}
+      {isTherapist && (
+      <>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Field label="Certificate">
           <Select value={d.type} onChange={(e) => setD({ ...d, type: e.target.value as 'doh' | 'nc2' })}>
@@ -448,9 +479,16 @@ function Certificates({ member, onDone }: { member: StaffMember; onDone: () => v
         <Field label="Expires on">
           <Input type="date" value={d.expiresOn} onChange={(e) => setD({ ...d, expiresOn: e.target.value })} />
         </Field>
+        <div className="col-span-2 sm:col-span-4">
+          <Field label="Link to the scan" hint="Optional: an image or PDF link, e.g. from Google Drive, starting with https://">
+            <Input type="url" value={d.scanUrl} onChange={(e) => setD({ ...d, scanUrl: e.target.value })} placeholder="https://" />
+          </Field>
+        </div>
       </div>
+      </>
+      )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={add.isPending}>Add certificate</Button>
+        {isTherapist && <Button type="submit" disabled={add.isPending}>Add certificate</Button>}
         <Button type="button" variant="secondary" onClick={onDone}>Done</Button>
       </div>
     </FormPanel>
@@ -458,7 +496,7 @@ function Certificates({ member, onDone }: { member: StaffMember; onDone: () => v
 }
 
 function StaffRow({ member }: { member: StaffMember }) {
-  const [mode, setMode] = useState<'view' | 'edit' | 'pin' | 'certs' | 'history' | 'merge'>('view');
+  const [mode, setMode] = useState<'view' | 'edit' | 'pin' | 'certs' | 'history' | 'merge' | 'print'>('view');
   const role = roleOf(member);
   const isTherapist = member.kind === 'therapist';
   const incomplete = !member.gender || !member.birthdate || !member.hireDate;
@@ -503,9 +541,14 @@ function StaffRow({ member }: { member: StaffMember }) {
         <td className={td}>{member.hasPin ? <Badge tone="teal">Set</Badge> : <Badge tone="amber">Not set</Badge>}</td>
         <td className={`${td} whitespace-nowrap text-right`}>
           <Button variant="secondary" className="h-8 px-3" onClick={() => setMode('pin')}>PIN</Button>{' '}
-          {isTherapist && (
+          {(isTherapist || member.certificates.length > 0) && (
             <>
               <Button variant="secondary" className="h-8 px-3" onClick={() => setMode('certs')}>Certificates</Button>{' '}
+            </>
+          )}
+          {member.kind !== 'reliever' && (
+            <>
+              <Button variant="secondary" className="h-8 px-3" onClick={() => setMode('print')}>Print…</Button>{' '}
             </>
           )}
           <Button variant="secondary" className="h-8 px-3" onClick={() => setMode('history')}>Role & history</Button>{' '}
@@ -528,6 +571,8 @@ function StaffRow({ member }: { member: StaffMember }) {
               <EmploymentHistory member={member} onDone={() => setMode('view')} />
             ) : mode === 'merge' ? (
               <MergeRecords member={member} onDone={() => setMode('view')} />
+            ) : mode === 'print' ? (
+              <PrintChoices member={member} onDone={() => setMode('view')} />
             ) : (
               <PinForm member={member} onDone={() => setMode('view')} />
             )}

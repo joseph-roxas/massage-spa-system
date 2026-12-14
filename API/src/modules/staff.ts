@@ -99,6 +99,8 @@ const staffFields = z.object({
   tin: optText(30),
   pagibigNo: optText(30),
   hireDate: isoDate.nullable(),
+  /** The last day worked, once they have left. */
+  resignedOn: isoDate.nullable().optional(),
   qualification: z.enum(QUALIFICATIONS).nullable().optional(),
   kind: z.enum(STAFF_KINDS),
   therapistClass: z.enum(THERAPIST_CLASSES).nullable(),
@@ -142,6 +144,8 @@ function staffProblem(s: StaffFields, wasTherapist = false): string | null {
     if (!s.reliefPay) return 'Say when the Outside Reliever is paid.';
   }
   if (s.kind !== 'reliever' && s.reliefPay) return 'Only an Outside Reliever has a relief pay schedule.';
+  if (s.resignedOn && s.active) return 'Someone still working here has no resign date. Untick Currently working here first.';
+  if (s.resignedOn && s.hireDate && s.resignedOn < s.hireDate) return 'The resign date is before the hire date.';
   if (s.isOnCall && s.contributionBase != null) return 'On-call therapists have no government contributions.';
   if (s.isOnCall && s.govSss + s.govPhic + s.govPagibig > 0) {
     return 'On-call therapists have no government deductions.';
@@ -197,6 +201,7 @@ const staffColumns = {
   tin: staff.tin,
   pagibigNo: staff.pagibigNo,
   hireDate: staff.hireDate,
+  resignedOn: staff.resignedOn,
   qualification: staff.qualification,
   kind: staff.kind,
   therapistClass: staff.therapistClass,
@@ -224,6 +229,16 @@ const certificateFields = z.object({
   number: optText(60),
   issuedOn: isoDate.nullable().optional(),
   expiresOn: isoDate.nullable().optional(),
+  /** A link to the scanned certificate: an image or a PDF, e.g. on Google Drive. */
+  scanUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .regex(/^https:\/\/\S+$/, 'Paste a link that starts with https://.')
+    .or(z.literal(''))
+    .transform((s) => s || null)
+    .nullable()
+    .optional(),
 });
 
 const newRate = z.object({
@@ -479,7 +494,7 @@ export const staffRoutes = new Hono<AuthedEnv>()
     const input = c.req.valid('json');
     if (input.issuedOn && input.expiresOn && input.expiresOn < input.issuedOn) return fail(c, 400, 'bad_dates', 'It cannot expire before it was issued.');
     const id = crypto.randomUUID();
-    const row = { id, staffId: person.id, ...input, number: input.number ?? null, issuedOn: input.issuedOn ?? null, expiresOn: input.expiresOn ?? null };
+    const row = { id, staffId: person.id, ...input, number: input.number ?? null, issuedOn: input.issuedOn ?? null, expiresOn: input.expiresOn ?? null, scanUrl: input.scanUrl ?? null };
     await db.batch([
       db.insert(certificates).values({ ...row, createdAt: nowIso(), createdBy: c.var.user.id }),
       auditInsert(db, { actorUserId: c.var.user.id, action: 'certificate.add', entity: 'staff', entityId: person.id, after: row }),

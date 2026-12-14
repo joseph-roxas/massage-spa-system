@@ -58,6 +58,8 @@ export const staff = sqliteTable('staff', {
   tin: text('tin'),
   pagibigNo: text('pagibig_no'),
   hireDate: text('hire_date'),
+  /** The last day worked, for someone who has left; printed on their Staff profile and COE. */
+  resignedOn: text('resigned_on'),
   /** Therapists only. */
   qualification: text('qualification', { enum: QUALIFICATIONS }),
   /** Clock-in Screen PIN, hashed. Null until set. */
@@ -104,6 +106,8 @@ export const certificates = sqliteTable('certificates', {
   number: text('number'),
   issuedOn: text('issued_on'),
   expiresOn: text('expires_on'),
+  /** A link to the scanned certificate (an image or a PDF, e.g. on Google Drive), added by the Super Admin. */
+  scanUrl: text('scan_url'),
   createdAt: text('created_at').notNull(),
   createdBy: text('created_by').references(() => users.id),
 });

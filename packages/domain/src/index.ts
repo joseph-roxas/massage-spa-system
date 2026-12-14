@@ -29,3 +29,4 @@ export * from './opening-count';
 export * from './employment';
 export * from './menu';
 export * from './help';
+export * from './staff-print';

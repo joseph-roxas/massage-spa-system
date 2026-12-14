@@ -53,6 +53,10 @@ describe('reports', () => {
     expect((await desk.post('/sales', { bookingId: b2, statutory: { kind: 'senior', idNumber: 'SC-1' }, payments: [{ method: 'gcash', amount: 40000, gcashRef: '123' }] })).status).toBe(201);
     await desk.post('/cash-outs', { category: 'petty_cash', amount: 10000, purpose: 'Rice' });
 
+    // The Front Desk shows the Cash part of today's Sales on its own: GCash is not in the drawer.
+    const board = await json<{ today: { sales: number; cash: number } }>(await desk.get('/front-desk'));
+    expect(board.today).toMatchObject({ sales: 90000, cash: 50000 });
+
     const daily = (await json<{ report: Report }>(await report(desk, 'daily-sales'))).report;
     expect(daily.rows).toEqual([
       expect.objectContaining({ date: today(), guests: 2, discounts: 10000, services: 90000, totalSales: 90000, cash: 50000, gcash: 40000, paidOut: 0, handedOver: 0 }),

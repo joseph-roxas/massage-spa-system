@@ -57,7 +57,8 @@ export type Board = {
   rooms: BoardRoom[];
   bookings: Booking[];
   /** So far today: money received, Guests served, people turned away. */
-  today: { sales: number; guests: number; turnedAway: number };
+  /** `sales` is every peso received today, Cash and GCash; `cash` is the Cash part alone. */
+  today: { sales: number; cash: number; guests: number; turnedAway: number };
   /** Staff whose birthday it is today. */
   birthdays: string[];
   /** Who is running the front desk on a Relief Shift now. */

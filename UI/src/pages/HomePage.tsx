@@ -336,10 +336,16 @@ function ReliefPayPrompt() {
 /** Today's numbers, big enough to read from across the desk. */
 function TodayStrip({ today, onTurnedAway }: { today: Board['today']; onTurnedAway: () => void }) {
   return (
-    <section aria-label="Today so far" className="grid grid-cols-[1fr_1fr_auto] gap-3">
+    <section aria-label="Today so far" className="grid grid-cols-2 gap-3 lg:grid-cols-[1fr_1fr_1fr_auto]">
       <div className="rounded-lg bg-teal-700 px-5 py-3 text-white">
         <p className="text-sm font-medium opacity-90">Today&rsquo;s Sales</p>
         <p className="text-3xl font-bold tabular-nums">{peso(today.sales)}</p>
+        <p className="text-xs opacity-80">Cash and GCash, vouchers included</p>
+      </div>
+      <div className="rounded-lg border-2 border-teal-700 bg-white px-5 py-3 text-teal-900">
+        <p className="text-sm font-medium">Today&rsquo;s Cash In</p>
+        <p className="text-3xl font-bold tabular-nums">{peso(today.cash)}</p>
+        <p className="text-xs text-stone-600">GCash {peso(today.sales - today.cash)} is not in the drawer</p>
       </div>
       <div className="rounded-lg bg-teal-700 px-5 py-3 text-white">
         <p className="text-sm font-medium opacity-90">Today&rsquo;s Guests</p>

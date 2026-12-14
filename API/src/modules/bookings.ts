@@ -159,13 +159,13 @@ export const bookingRoutes = new Hono<AuthedEnv>()
       c.var.db.select().from(businessDays).where(eq(businessDays.date, day)).get(),
       openDays(c.var.db),
       c.var.db
-        .select({ s: sql<number>`sum(${payments.amount})` })
+        .select({ s: sql<number>`sum(${payments.amount})`, cash: sql<number>`sum(case when ${payments.method} = 'cash' then ${payments.amount} else 0 end)` })
         .from(payments)
         .innerJoin(sales, eq(sales.id, payments.saleId))
         .where(and(eq(payments.businessDay, day), eq(sales.status, 'paid')))
         .get(),
       c.var.db
-        .select({ s: sql<number>`sum(${voucherPayments.amount})` })
+        .select({ s: sql<number>`sum(${voucherPayments.amount})`, cash: sql<number>`sum(case when ${voucherPayments.method} = 'cash' then ${voucherPayments.amount} else 0 end)` })
         .from(voucherPayments)
         .innerJoin(voucherSales, eq(voucherSales.id, voucherPayments.voucherSaleId))
         .where(and(eq(voucherPayments.businessDay, day), eq(voucherSales.status, 'paid')))
@@ -215,8 +215,13 @@ export const bookingRoutes = new Hono<AuthedEnv>()
       now,
       businessDay: dayRow ?? null,
       unclosed: unclosed.filter((d) => d.date < day).map((d) => d.date),
-      // Money received so far today, Cash and GCash, including Vouchers sold.
-      today: { sales: Number(takings?.s ?? 0) + Number(voucherTakings?.s ?? 0), guests: daySales.length, turnedAway: Number(turnedAway?.n ?? 0) },
+      // Money received so far today, Cash and GCash, including Vouchers sold; `cash` is the Cash part alone.
+      today: {
+        sales: Number(takings?.s ?? 0) + Number(voucherTakings?.s ?? 0),
+        cash: Number(takings?.cash ?? 0) + Number(voucherTakings?.cash ?? 0),
+        guests: daySales.length,
+        turnedAway: Number(turnedAway?.n ?? 0),
+      },
       next: state.next?.staffId ?? null,
       // Staff celebrating today, for the Front Desk banner.
       birthdays: people.filter((p) => p.active && isBirthday(p.birthdate, day)).map((p) => p.displayName),

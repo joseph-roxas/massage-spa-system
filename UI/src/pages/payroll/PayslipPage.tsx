@@ -319,7 +319,11 @@ export function PayslipSheet({
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
           <p className="font-semibold">Deferred Deductions owed to the shop: {peso(p.deferredOwed.total)}</p>
           {p.deferredOwed.weeks.length > 0 && <p>Week{p.deferredOwed.weeks.length === 1 ? '' : 's'} {p.deferredOwed.weeks.map((w) => w.number).join(', ')}</p>}
-          <p className="text-xs">Taken from your last working week&rsquo;s pay or your Year-end Bonus, unless you ask to pay sooner.</p>
+          <p className="text-xs">
+            {p.kind === 'therapist'
+              ? <>Taken from your last working week&rsquo;s pay or your Year-end Bonus, unless you ask to pay sooner.</>
+              : <>From your time as a Therapist. Not taken from this pay; the owner arranges it with you.</>}
+          </p>
         </div>
       )}
 

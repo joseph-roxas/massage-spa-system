@@ -107,3 +107,37 @@ export const certificates = sqliteTable('certificates', {
   createdAt: text('created_at').notNull(),
   createdBy: text('created_by').references(() => users.id),
 });
+
+/**
+ * Employment History (ADR 0011): one row per role a Staff member held, from `starts_on` to `ends_on`
+ * (null while current), with that role's pay terms. One Staff record per person whatever their role;
+ * the role and pay columns on `staff` are a copy of the latest term, written together with it.
+ */
+export const employmentTerms = sqliteTable(
+  'employment_terms',
+  {
+    id: text('id').primaryKey(),
+    staffId: text('staff_id')
+      .notNull()
+      .references(() => staff.id),
+    kind: text('kind', { enum: STAFF_KINDS }).notNull(),
+    /** The first Business Day in this role. The first term also stands for every earlier date. */
+    startsOn: text('starts_on').notNull(),
+    /** The last Business Day in this role; null while it is the current one. */
+    endsOn: text('ends_on'),
+    therapistClass: text('therapist_class', { enum: THERAPIST_CLASSES }),
+    isOnCall: integer('is_on_call', { mode: 'boolean' }).notNull().default(false),
+    reliefPay: text('relief_pay', { enum: RELIEF_PAY }),
+    dailyRate: integer('daily_rate'),
+    caRepayment: integer('ca_repayment').notNull().default(50_000),
+    contributionBase: integer('contribution_base'),
+    notEnrolled: integer('not_enrolled', { mode: 'boolean' }).notNull().default(false),
+    govSss: integer('gov_sss').notNull().default(0),
+    govPhic: integer('gov_phic').notNull().default(0),
+    govPagibig: integer('gov_pagibig').notNull().default(0),
+    note: text('note'),
+    createdAt: text('created_at').notNull(),
+    createdBy: text('created_by').references(() => users.id),
+  },
+  (t) => [uniqueIndex('employment_terms_staff_start_idx').on(t.staffId, t.startsOn)],
+);

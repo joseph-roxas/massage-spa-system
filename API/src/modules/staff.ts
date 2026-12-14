@@ -1,12 +1,18 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
+import type { BatchItem } from 'drizzle-orm/batch';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
-import { lmtProblem } from '@spa/domain';
+import { businessDayOf, dayBefore, lmtProblem, roleChangeProblem, weekFrom } from '@spa/domain';
 import {
+  caLedger,
   CERTIFICATE_TYPES,
   certificates,
+  deductionLedger,
+  employmentTerms,
+  payrolls,
+  sales,
   CIVIL_STATUSES,
   commissionRates,
   GENDERS,
@@ -20,6 +26,8 @@ import {
 } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
+import { TERM_FIELDS, termFieldsOf, termsOf, type TermFields, type TermRow } from '../lib/employment';
+import { mergePlan, mergeStaff } from '../lib/staff-merge';
 import { fail, invalidInput } from '../lib/http';
 import { nowIso } from '../lib/time';
 import { basisPoints, centavos, hhmm, isoDate, notInPast, personName } from '../lib/validation';
@@ -114,14 +122,17 @@ const staffFields = z.object({
 
 type StaffFields = z.infer<typeof staffFields>;
 
-/** Rules that tie the fields together, checked on the merged record. */
-function staffProblem(s: StaffFields): string | null {
+/**
+ * Rules that tie the fields together, checked on the merged record. `wasTherapist`: someone who has been a
+ * Therapist keeps their Qualification on record in another role (ADR 0011).
+ */
+function staffProblem(s: StaffFields, wasTherapist = false): string | null {
   if (s.kind === 'therapist' && !s.therapistClass) return 'Pick Regular Therapist or LMT.';
   if (s.kind === 'therapist') {
     const lmt = lmtProblem(s.therapistClass, s.qualification ?? null);
     if (lmt) return lmt;
   }
-  if (s.kind === 'receptionist' && s.qualification) return 'A receptionist has no therapist qualification.';
+  if (s.kind === 'receptionist' && s.qualification && !wasTherapist) return 'A receptionist has no therapist qualification.';
   if (s.kind === 'receptionist' && s.therapistClass) return 'A receptionist has no therapist class.';
   if (s.kind === 'receptionist' && s.isOnCall) return 'Only therapists can be on-call.';
   if (s.kind === 'receptionist' && s.dailyRate == null) return 'A receptionist needs a daily rate.';
@@ -222,14 +233,68 @@ const newRate = z.object({
   effectiveFrom: notInPast('Effective date'),
 });
 
+const roleBody = z.object({
+  kind: z.enum(STAFF_KINDS),
+  from: isoDate,
+  therapistClass: z.enum(THERAPIST_CLASSES).nullable().optional(),
+  isOnCall: z.boolean().optional(),
+  reliefPay: z.enum(RELIEF_PAY).nullable().optional(),
+  dailyRate: centavos.nullable().optional(),
+  caRepayment: centavos.optional(),
+  contributionBase: centavos.nullable().optional(),
+  notEnrolled: z.boolean().optional(),
+  govSss: centavos.optional(),
+  govPhic: centavos.optional(),
+  govPagibig: centavos.optional(),
+  note: z.string().trim().max(200).optional(),
+});
+
+const mergeBody = z.object({ otherId: z.string().min(1), from: isoDate });
+
+const roleName = (k: TermRow['kind']) => (k === 'therapist' ? 'Therapist' : k === 'receptionist' ? 'Receptionist' : 'Outside Reliever');
+const wasTherapist = (terms: readonly TermRow[]) => terms.some((t) => t.kind === 'therapist');
+const termOut = ({ createdBy: _b, ...t }: TermRow) => t;
+
+type TermSource = Pick<TermFields, 'kind' | 'therapistClass' | 'isOnCall' | 'dailyRate' | 'govSss' | 'govPhic' | 'govPagibig'> & Partial<TermFields>;
+
+function firstTerm(staffId: string, s: TermSource, startsOn: string, now: string, userId: string) {
+  const fields: TermFields = { ...s, reliefPay: s.reliefPay ?? null, caRepayment: s.caRepayment ?? 50_000, contributionBase: s.contributionBase ?? null, notEnrolled: s.notEnrolled ?? false };
+  return { id: crypto.randomUUID(), staffId, startsOn, endsOn: null, ...termFieldsOf(fields), note: null, createdAt: now, createdBy: userId };
+}
+
+/** The start of an approved or released Payroll of this kind whose week reaches `from` or later, if any: its figures can't change. */
+async function paidFrom(db: DrizzleD1Database, staffId: string, kind: TermRow['kind'], from: string): Promise<string | null> {
+  const fixed = await db
+    .select({ weekStart: payrolls.weekStart })
+    .from(payrolls)
+    .where(and(eq(payrolls.staffId, staffId), eq(payrolls.kind, kind), ne(payrolls.status, 'draft')))
+    .orderBy(desc(payrolls.weekStart));
+  return fixed.find((p) => weekFrom(p.weekStart).end >= from)?.weekStart ?? null;
+}
+
+async function mergePair(db: DrizzleD1Database, keepsId: string, goesId: string) {
+  const rows = await db.select().from(staff).where(inArray(staff.id, [keepsId, goesId]));
+  const keeps = rows.find((r) => r.id === keepsId);
+  const goes = rows.find((r) => r.id === goesId);
+  return keeps && goes ? { keeps, goes } : null;
+}
+
 export const staffRoutes = new Hono<AuthedEnv>()
   .use(requireAuth, manage)
   .get('/staff', async (c) => {
-    const [rows, certs] = await Promise.all([
+    const [rows, certs, terms] = await Promise.all([
       c.var.db.select(staffColumns).from(staff).orderBy(asc(staff.kind), asc(staff.displayName)),
       c.var.db.select().from(certificates).orderBy(asc(certificates.expiresOn)),
+      c.var.db.select().from(employmentTerms).orderBy(desc(employmentTerms.startsOn)),
     ]);
-    return c.json({ staff: rows.map((r) => ({ ...withoutPin(r), certificates: certs.filter((x) => x.staffId === r.id) })) });
+    return c.json({
+      staff: rows.map((r) => ({
+        ...withoutPin(r),
+        certificates: certs.filter((x) => x.staffId === r.id),
+        /** Employment History, newest first. */
+        terms: terms.filter((t) => t.staffId === r.id).map(termOut),
+      })),
+    });
   })
   .post('/staff', zValidator('json', newStaff, invalidInput), async (c) => {
     const input = c.req.valid('json');
@@ -259,8 +324,10 @@ export const staffRoutes = new Hono<AuthedEnv>()
     const problem = staffProblem(record) ?? (await userLinkProblem(db, record.userId, null));
     if (problem) return fail(c, 400, 'invalid_staff', problem);
     const id = crypto.randomUUID();
+    const now = nowIso();
     await db.batch([
-      db.insert(staff).values({ id, ...record, createdAt: nowIso() }),
+      db.insert(staff).values({ id, ...record, createdAt: now }),
+      db.insert(employmentTerms).values(firstTerm(id, record, record.hireDate ?? businessDayOf(new Date()), now, c.var.user.id)),
       auditInsert(db, { actorUserId: c.var.user.id, action: 'staff.create', entity: 'staff', entityId: id, after: record }),
     ]);
     return c.json({ id }, 201);
@@ -271,14 +338,138 @@ export const staffRoutes = new Hono<AuthedEnv>()
     const before = await db.select().from(staff).where(eq(staff.id, id)).get();
     if (!before) return fail(c, 404, 'not_found', 'Staff member not found.');
     const changes = c.req.valid('json');
-    const problem = staffProblem({ ...before, ...changes }) ?? (await userLinkProblem(db, changes.userId, id));
+    const terms = await termsOf(db, before);
+    const problem = staffProblem({ ...before, ...changes }, wasTherapist(terms)) ?? (await userLinkProblem(db, changes.userId, id));
     if (problem) return fail(c, 400, 'invalid_staff', problem);
+    // Pay terms edited here are the current role's: its term changes with the record.
+    const termChanges = Object.fromEntries(Object.entries(changes).filter(([k]) => (TERM_FIELDS as readonly string[]).includes(k)));
+    const current = terms.at(-1)!;
     await db.batch([
       db.update(staff).set(changes).where(eq(staff.id, id)),
+      ...(Object.keys(termChanges).length && !current.id.startsWith('current:') ? [db.update(employmentTerms).set(termChanges).where(eq(employmentTerms.id, current.id))] : []),
       auditInsert(db, { actorUserId: c.var.user.id, action: 'staff.update', entity: 'staff', entityId: id, before: withoutPin(before), after: changes }),
     ]);
     return c.json({ ok: true });
   })
+  // ---- Employment History (ADR 0011) ----
+
+  /** The roles held, newest first, and what is still owed from earlier roles. */
+  .get('/staff/:id/history', async (c) => {
+    const db = c.var.db;
+    const person = await db.select().from(staff).where(eq(staff.id, c.req.param('id'))).get();
+    if (!person) return fail(c, 404, 'not_found', 'Staff member not found.');
+    const [terms, owed, ca] = await Promise.all([
+      termsOf(db, person),
+      db
+        .select({ n: sql<number>`coalesce(sum(case when ${deductionLedger.entry} in ('opening', 'deferred') then ${deductionLedger.amount} else -${deductionLedger.amount} end), 0)` })
+        .from(deductionLedger)
+        .where(eq(deductionLedger.staffId, person.id))
+        .get(),
+      db
+        .select({ n: sql<number>`coalesce(sum(case when ${caLedger.entry} in ('repayment', 'write_off') then -${caLedger.amount} else ${caLedger.amount} end), 0)` })
+        .from(caLedger)
+        .where(eq(caLedger.staffId, person.id))
+        .get(),
+    ]);
+    return c.json({
+      terms: terms.filter((t) => !t.id.startsWith('current:')).map(termOut).reverse(),
+      hireDate: person.hireDate,
+      /** Deferred Deductions still owed, e.g. from Therapist time before a role change; collected only when the Super Admin chooses. */
+      deferredDeductions: Math.max(0, Number(owed?.n ?? 0)),
+      caBalance: Number(ca?.n ?? 0),
+    });
+  })
+
+  /** Change role: the current term ends the day before `from` and a new one starts on it, with its own pay terms. */
+  .post('/staff/:id/role', zValidator('json', roleBody, invalidInput), async (c) => {
+    const db = c.var.db;
+    const person = await db.select().from(staff).where(eq(staff.id, c.req.param('id'))).get();
+    if (!person) return fail(c, 404, 'not_found', 'Staff member not found.');
+    if (!person.active) return fail(c, 409, 'inactive', `${person.displayName} is not active. Reactivate them first.`);
+    const input = c.req.valid('json');
+    const terms = await termsOf(db, person);
+    const current = terms.at(-1)!;
+    const today = businessDayOf(new Date());
+    const timing = roleChangeProblem(current, { kind: input.kind, from: input.from, today });
+    if (timing) return fail(c, 409, 'invalid_change', timing);
+    const fields: TermFields = {
+      kind: input.kind,
+      therapistClass: input.kind === 'therapist' ? (input.therapistClass ?? null) : null,
+      isOnCall: input.kind === 'therapist' ? (input.isOnCall ?? false) : false,
+      reliefPay: input.kind === 'reliever' ? (input.reliefPay ?? null) : null,
+      dailyRate: input.kind === 'receptionist' ? (input.dailyRate ?? null) : null,
+      caRepayment: input.caRepayment ?? person.caRepayment,
+      contributionBase: input.kind === 'reliever' ? null : input.contributionBase !== undefined ? input.contributionBase : person.contributionBase,
+      notEnrolled: input.notEnrolled ?? person.notEnrolled,
+      govSss: input.kind === 'reliever' ? 0 : (input.govSss ?? person.govSss),
+      govPhic: input.kind === 'reliever' ? 0 : (input.govPhic ?? person.govPhic),
+      govPagibig: input.kind === 'reliever' ? 0 : (input.govPagibig ?? person.govPagibig),
+    };
+    const problem = staffProblem({ ...person, ...fields }, wasTherapist(terms) || current.kind === 'therapist');
+    if (problem) return fail(c, 400, 'invalid_staff', problem);
+    const paid = await paidFrom(db, person.id, current.kind, input.from);
+    if (paid) return fail(c, 409, 'payroll_fixed', `The ${roleName(current.kind)} Payroll for the week of ${paid} is already approved, and it covers ${input.from}. Pick a later date, or send that Payroll back to draft first.`);
+    if (current.kind === 'therapist') {
+      const served = await db.select({ day: sales.businessDay }).from(sales).where(and(eq(sales.therapistId, person.id), gte(sales.businessDay, input.from))).orderBy(asc(sales.businessDay)).get();
+      if (served) return fail(c, 409, 'has_services', `${person.displayName} has services as a Therapist on ${served.day}. Pick a date after it.`);
+    }
+    const now = nowIso();
+    const id = crypto.randomUUID();
+    // Someone from before Employment History gets their first term written down now.
+    const closeCurrent = current.id.startsWith('current:')
+      ? db.insert(employmentTerms).values({ ...firstTerm(person.id, person, [person.hireDate ?? person.createdAt.slice(0, 10), dayBefore(input.from)].sort()[0]!, now, c.var.user.id), endsOn: dayBefore(input.from) })
+      : db.update(employmentTerms).set({ endsOn: dayBefore(input.from) }).where(eq(employmentTerms.id, current.id));
+    await db.batch([
+      closeCurrent as BatchItem<'sqlite'>,
+      db.insert(employmentTerms).values({ id, staffId: person.id, startsOn: input.from, endsOn: null, ...fields, note: input.note || null, createdAt: now, createdBy: c.var.user.id }),
+      db.update(staff).set(fields).where(eq(staff.id, person.id)),
+      auditInsert(db, { actorUserId: c.var.user.id, action: 'staff.role_change', entity: 'staff', entityId: person.id, before: termFieldsOf(person), after: { from: input.from, ...fields, note: input.note || null } }),
+    ]);
+    return c.json({ id }, 201);
+  })
+
+  /** Undo the latest role change while no approved Payroll has used it; the role before it carries on. */
+  .delete('/staff/:id/role', async (c) => {
+    const db = c.var.db;
+    const person = await db.select().from(staff).where(eq(staff.id, c.req.param('id'))).get();
+    if (!person) return fail(c, 404, 'not_found', 'Staff member not found.');
+    const terms = (await termsOf(db, person)).filter((t) => !t.id.startsWith('current:'));
+    const latest = terms.at(-1);
+    const previous = terms.at(-2);
+    if (!latest || !previous) return fail(c, 409, 'nothing_to_undo', 'There is no role change to undo.');
+    const paid = await paidFrom(db, person.id, latest.kind, latest.startsOn);
+    if (paid) return fail(c, 409, 'payroll_fixed', `The ${roleName(latest.kind)} Payroll for the week of ${paid} is already approved. Send it back to draft first.`);
+    await db.batch([
+      db.delete(employmentTerms).where(eq(employmentTerms.id, latest.id)),
+      db.update(employmentTerms).set({ endsOn: null }).where(eq(employmentTerms.id, previous.id)),
+      db.update(staff).set(termFieldsOf(previous)).where(eq(staff.id, person.id)),
+      auditInsert(db, { actorUserId: c.var.user.id, action: 'staff.role_change_undo', entity: 'staff', entityId: person.id, before: termOut(latest), after: termOut(previous) }),
+    ]);
+    return c.json({ ok: true });
+  })
+
+  /** What merging another record of the same person into this one would move, and anything that stops it. */
+  .get('/staff/:id/merge', zValidator('query', mergeBody, invalidInput), async (c) => {
+    const pair = await mergePair(c.var.db, c.req.param('id'), c.req.valid('query').otherId);
+    if (!pair) return fail(c, 404, 'not_found', 'Staff member not found.');
+    const { keep: _k, drop: _d, ...plan } = await mergePlan(c.env.DB, c.var.db, pair.keeps, pair.goes, c.req.valid('query').from);
+    return c.json(plan);
+  })
+
+  /**
+   * Merge two records of one person (ADR 0011): this one (the older role) keeps its id and everything of the
+   * other moves onto it; the other's role starts on `from`. Only ids change, never an amount.
+   */
+  .post('/staff/:id/merge', zValidator('json', mergeBody, invalidInput), async (c) => {
+    const { otherId, from } = c.req.valid('json');
+    const pair = await mergePair(c.var.db, c.req.param('id'), otherId);
+    if (!pair) return fail(c, 404, 'not_found', 'Staff member not found.');
+    const plan = await mergePlan(c.env.DB, c.var.db, pair.keeps, pair.goes, from);
+    if (plan.problems.length || !plan.keep || !plan.drop) return c.json({ error: 'cannot_merge', message: plan.problems.join(' '), problems: plan.problems }, 409);
+    await mergeStaff(c.env.DB, c.var.db, pair.keeps, pair.goes, from, c.var.user.id, { keep: plan.keep, drop: plan.drop, moves: plan.moves });
+    return c.json({ ok: true, terms: plan.terms });
+  })
+
   // ---- Certificates ----
   .post('/staff/:id/certificates', zValidator('json', certificateFields, invalidInput), async (c) => {
     const db = c.var.db;

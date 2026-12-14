@@ -19,11 +19,12 @@ export function contributionsOf(person: Staff, rates: ContributionRates): Contri
 
 /**
  * The week's Government Deductions: the monthly employee share split over the
- * Pay Weeks ending in the month, or the older fixed weekly amounts.
+ * Pay Weeks ending in the month, or the older fixed weekly amounts. In a month
+ * the role changed, `ownEnds` are the person's own Pay Weeks of both kinds (ADR 0011).
  */
-export function weeklyDeductions(person: Staff, rates: ContributionRates, weekEnd: string) {
+export function weeklyDeductions(person: Staff, rates: ContributionRates, weekEnd: string, ownEnds?: readonly string[] | null) {
   if (person.notEnrolled) return { sss: 0, phic: 0, pagibig: 0 };
   const c = contributionsOf(person, rates);
   if (!c) return { sss: person.govSss, phic: person.govPhic, pagibig: person.govPagibig };
-  return { sss: weeklyPart(c.sss.ee, weekEnd), phic: weeklyPart(c.phic.ee, weekEnd), pagibig: weeklyPart(c.pagibig.ee, weekEnd) };
+  return { sss: weeklyPart(c.sss.ee, weekEnd, ownEnds), phic: weeklyPart(c.phic.ee, weekEnd, ownEnds), pagibig: weeklyPart(c.pagibig.ee, weekEnd, ownEnds) };
 }

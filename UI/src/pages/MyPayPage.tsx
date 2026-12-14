@@ -67,6 +67,8 @@ export function MyPayPage() {
       </div>
     );
   }
+  // Someone whose role changed sees each role's Payslips, labelled (ADR 0011).
+  const roles = new Set(data.payslips.map((p) => p.kind)).size > 1;
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">My Pay</h1>
@@ -78,6 +80,7 @@ export function MyPayPage() {
             <thead>
               <tr className="border-b border-stone-200">
                 <th className={th}>Pay Week</th>
+                {roles && <th className={th}>As</th>}
                 <th className={th}>Paid on</th>
                 <th className={`${th} text-right`}>Net pay</th>
               </tr>
@@ -90,6 +93,7 @@ export function MyPayPage() {
                       {longDate(p.weekStart)} – {longDate(payWeekEnd(p.weekStart))}
                     </Link>
                   </td>
+                  {roles && <td className={td}>{p.kind === 'therapist' ? 'Therapist' : p.kind === 'receptionist' ? 'Receptionist' : 'Outside Reliever'}</td>}
                   <td className={td}>{p.releasedAt ? longDate(p.releasedAt.slice(0, 10)) : '—'}</td>
                   <td className={`${td} text-right font-semibold tabular-nums`}>{peso(p.net)}</td>
                 </tr>

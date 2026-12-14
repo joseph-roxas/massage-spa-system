@@ -31,6 +31,7 @@ import {
   weekdayOf,
   weekFrom,
   weekKindsOf,
+  termIn,
   yearEndBonus,
   yearEndBonusPayable,
   type Capability,
@@ -71,7 +72,8 @@ import { auditInsert } from '../lib/audit';
 import { openDayFor, requireOpenDay } from '../lib/business-days';
 import { fail, invalidInput } from '../lib/http';
 import { contributionRates, weeklyDeductions } from '../lib/contributions';
-import { REFUND_PLAN_KEY, refundStatus } from '../lib/refund';
+import { asOf, kindOn, termsFor, termsOf, weekAs } from '../lib/employment';
+import { REFUND_PLAN_KEY, refundKinds, refundStatus } from '../lib/refund';
 import { goLiveDate, takeHomeFloor } from '../lib/pay-rules';
 import { currentTransferDay, salesCashNow } from '../lib/sales-cash';
 import { nowIso } from '../lib/time';
@@ -95,6 +97,8 @@ const APPROVE: Record<Kind, Capability> = { therapist: 'payroll.therapist.approv
 const ADVANCE: Record<Kind, Capability> = { therapist: 'cash_advance.therapist', receptionist: 'payroll.receptionist.manage', reliever: 'payroll.receptionist.manage' };
 
 const kindOf = (s: Staff): Kind => s.kind;
+/** Why a Receptionist's day pays nothing when they held another role that day (ADR 0011). */
+const OTHER_ROLE = 'Another role on this day';
 const today = () => businessDayOf(new Date());
 /** The Pay Week start `n` weeks after `start`. */
 const shiftWeek = (start: string, n: number) => {
@@ -200,8 +204,12 @@ async function unclosedDaysIn(db: Db, week: PayWeek) {
 const straddles = (week: PayWeek, goLive: string) => week.start < goLive && goLive <= week.end;
 
 /** A Therapist's week as it stands now, from sales, DTR and CAs taken against it. */
-async function therapistWeek(db: Db, person: Staff, week: PayWeek, override?: number | null) {
-  const [sold, worked, advances, rates, commissionRows, adjustments, relief, balances, floor, before] = await Promise.all([
+async function therapistWeek(db: Db, record: Staff, week: PayWeek, override?: number | null) {
+  // Only the days they were a Therapist count (ADR 0011): in the week of a role change the rest belong to the other role.
+  const as = weekAs(record, await termsOf(db, record), 'therapist', week);
+  const person = as.person;
+  const mine = (day: string) => as.days.includes(day);
+  const [soldAll, worked, advances, rates, commissionRows, adjustments, relief, balances, floor, before] = await Promise.all([
     db
       .select({ businessDay: sales.businessDay, amount: sales.commissionAmount, regularPrice: sales.regularPrice, setAside: sales.setAside, isHoliday: sales.isHoliday })
       .from(sales)
@@ -219,6 +227,7 @@ async function therapistWeek(db: Db, person: Staff, week: PayWeek, override?: nu
     takeHomeFloor(db),
     db.select({ gross: pastTherapistWeeks.gross }).from(pastTherapistWeeks).where(and(eq(pastTherapistWeeks.staffId, person.id), eq(pastTherapistWeeks.weekStart, week.start))).get(),
   ]);
+  const sold = soldAll.filter((s) => mine(s.businessDay));
   const taken = advances.reduce((s, a) => s + a.amount, 0);
   // What the Holiday rate added on top of the normal rate, for the Payslip.
   const commissions = sold.map((s) => {
@@ -229,14 +238,20 @@ async function therapistWeek(db: Db, person: Staff, week: PayWeek, override?: nu
   const pay = therapistPayroll({
     week,
     commissions,
-    daysWorked: worked.map((w) => w.day),
-    gov: weeklyDeductions(person, rates, week.end),
+    daysWorked: worked.map((w) => w.day).filter(mine),
+    gov: weeklyDeductions(person, rates, week.end, as.ends),
     cashAdvances: taken,
     adjustments: sumOf(adjustments.get(person.id)),
-    relief: relief.map((d) => ({ date: d.date, pay: d.total })),
+    relief: relief.filter((d) => mine(d.date)).map((d) => ({ date: d.date, pay: d.total })),
     commissionBefore: before?.gross ?? 0,
     // Away for the whole week still owes its Government Deductions; someone who has left or not yet started doesn't.
-    deferral: { balance: balances.get(person.id) ?? 0, floor, override, owesWhenAway: person.active && (!person.hireDate || person.hireDate <= week.end) },
+    // A Therapist term that ended in a role change is not leaving (ADR 0011).
+    deferral: {
+      balance: balances.get(person.id) ?? 0,
+      floor,
+      override,
+      owesWhenAway: as.days.length > 0 && (person.active || (as.term?.endsOn ?? null) !== null) && (!person.hireDate || person.hireDate <= week.end),
+    },
   });
   return { pay, taken, advances };
 }
@@ -255,8 +270,8 @@ async function refreshDraft(db: Db, row: PayrollRow) {
 }
 
 /** The Receptionist's days, or the first DTR entry still missing its clock-out. Days chosen not to be paid pay nothing. */
-async function receptionistDays(db: Db, person: Staff, week: PayWeek, rules: ReceptionistRules) {
-  const [all, hols, days, unpaid] = await Promise.all([
+async function receptionistDays(db: Db, person: Staff, week: PayWeek, rules: ReceptionistRules, mine: readonly string[]) {
+  const [allEntries, hols, days, unpaid] = await Promise.all([
     db
       .select()
       .from(dtr)
@@ -266,6 +281,9 @@ async function receptionistDays(db: Db, person: Staff, week: PayWeek, rules: Rec
     db.select().from(unpaidDays).where(and(eq(unpaidDays.staffId, person.id), gte(unpaidDays.day, week.start), lte(unpaidDays.day, week.end))),
   ]);
   const notPaid = new Map(unpaid.map((u) => [u.day, u.reason]));
+  // A day in another role (ADR 0011) pays nothing here, and its time records belong to that role's Payroll.
+  for (const date of daysOf(week)) if (!mine.includes(date) && !notPaid.has(date)) notPaid.set(date, OTHER_ROLE);
+  const all = allEntries.filter((e) => mine.includes(e.businessDay));
   const entries = all.filter((e) => !notPaid.has(e.businessDay));
   const open = entries.find((e) => !e.clockOut);
   if (open) return { openEntryDay: open.businessDay };
@@ -289,16 +307,18 @@ async function receptionistDays(db: Db, person: Staff, week: PayWeek, rules: Rec
  * A Receptionist's Payroll row for the week as it stands now. A draft being redone keeps its chosen CA
  * Repayment; a new one takes the standing amount. `skip` when someone who has left worked no paid day.
  */
-async function receptionistRow(db: Db, person: Staff, week: PayWeek, draft: PayrollRow | undefined, userId: string, keep = false) {
+async function receptionistRow(db: Db, record: Staff, week: PayWeek, draft: PayrollRow | undefined, userId: string, keep = false) {
+  const as = weekAs(record, await termsOf(db, record), 'receptionist', week);
+  const person = as.person;
   const [rules, balances, rates, adjustments] = await Promise.all([receptionistRules(db), caBalances(db, [person.id]), contributionRates(db), adjustmentsFor(db, week.start, [person.id])]);
-  const result = await receptionistDays(db, person, week, rules);
+  const result = await receptionistDays(db, person, week, rules, as.days);
   if (!result.days) return { status: 'open' as const, openEntryDay: result.openEntryDay };
   if (!keep && !person.active && !result.days.some((d) => d.worked)) return { status: 'skip' as const };
   const balance = balances.get(person.id) ?? 0;
   const repayment = Math.min(draft ? draft.caDeduction : caRepaymentFor(person.caRepayment, balance), balance);
   const { basic, ...pay } = receptionistPayroll({
     days: result.days,
-    gov: weeklyDeductions(person, rates, week.end),
+    gov: weeklyDeductions(person, rates, week.end, as.ends),
     caRepayment: repayment,
     adjustments: sumOf(adjustments.get(person.id)),
   });
@@ -423,10 +443,13 @@ async function bonusRefunds(db: Db, y: number): Promise<Map<string, number>> {
 const withNames = async (db: Db, rows: PayrollRow[], withReasons = false) => {
   const ids = [...new Set(rows.map((r) => r.staffId))];
   const weeks = [...new Set(rows.map((r) => r.weekStart))];
-  const [people, adjustments, ledger, refunds, releases] = await Promise.all([
-    ids.length ? db.select().from(staff).where(inArray(staff.id, ids)) : Promise.resolve([]),
+  const people = ids.length ? await db.select().from(staff).where(inArray(staff.id, ids)) : [];
+  const terms = await termsFor(db, people);
+  // Deferred Deductions stay owed after a change from Therapist, so they show on the later role's Payslips too (ADR 0011).
+  const owing = (staffId: string) => terms.get(staffId)!.some((t) => t.kind === 'therapist');
+  const [adjustments, ledger, refunds, releases] = await Promise.all([
     Promise.all(weeks.map(async (w) => [w, await adjustmentsFor(db, w, ids)] as const)).then((xs) => new Map(xs)),
-    ledgerLines(db, [...new Set(rows.filter((r) => r.kind === 'therapist').map((r) => r.staffId))]),
+    ledgerLines(db, ids.filter(owing)),
     ids.length ? db.select().from(deductionRefunds).where(inArray(deductionRefunds.staffId, ids)) : Promise.resolve([]),
     releasesOf(db, rows.filter((r) => r.status !== 'draft').map((r) => r.id)),
   ]);
@@ -436,12 +459,13 @@ const withNames = async (db: Db, rows: PayrollRow[], withReasons = false) => {
     const days = JSON.parse(breakdownJson) as (TherapistDay | ReceptionistDay)[];
     const adj = (adjustments.get(r.weekStart)?.get(r.staffId) ?? []).map((a) => ({ id: a.id, label: a.label, amount: a.amount, ...(withReasons ? { reason: a.reason } : {}) }));
     const lines = payLines({ ...(r as unknown as PayrollTotals), govDeferred: r.govDeferred, govCollected: r.govCollected, commissionBefore: r.commissionBefore, kind: r.kind, days, adjustments: sumOf(adj) } as Parameters<typeof payLines>[0]);
-    const deferredOwed = r.kind === 'therapist' ? deductionsOwed(ledger, r.staffId, r.status === 'draft' ? r : undefined) : null;
+    const deferredOwed = r.kind === 'therapist' ? deductionsOwed(ledger, r.staffId, r.status === 'draft' ? r : undefined) : owing(r.staffId) ? deductionsOwed(ledger, r.staffId) : null;
     return {
       ...r,
       displayName: p.displayName,
       fullName: `${p.firstName} ${p.lastName}`,
-      therapistClass: p.therapistClass,
+      // The class they held that week, not today's role.
+      therapistClass: asOf(p, termIn(terms.get(p.id)!, r.kind, weekFrom(r.weekStart))).therapistClass,
       days,
       adjustments: adj,
       lines,
@@ -488,6 +512,7 @@ async function setUnpaidDay(c: Context<AuthedEnv>, reason: string | null) {
   const day = c.req.param('day')!;
   if (!daysOf(week).includes(day)) return fail(c, 422, 'invalid_day', 'That day is not in this Pay Week.');
   const person = (await db.select().from(staff).where(eq(staff.id, row.staffId)).get())!;
+  if (kindOn(person, await termsOf(db, person), day) !== 'receptionist') return fail(c, 409, 'other_role', `${person.displayName} held another role on ${day}; it is paid on that role’s Payroll.`);
   const before = await db.select().from(unpaidDays).where(and(eq(unpaidDays.staffId, person.id), eq(unpaidDays.day, day))).get();
   await db.batch([
     reason === null
@@ -526,7 +551,8 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     if (!person) return c.json({ staff: null, payslips: [], pastPayslips: [], ca: null });
     const [released, ledger, advances, balance, past] = await Promise.all([
       db
-        .select({ id: payrolls.id, weekStart: payrolls.weekStart, net: payrolls.net, releasedAt: payrolls.releasedAt })
+        // Every role's Payslips: one record per person (ADR 0011).
+        .select({ id: payrolls.id, weekStart: payrolls.weekStart, kind: payrolls.kind, net: payrolls.net, releasedAt: payrolls.releasedAt })
         .from(payrolls)
         .where(and(eq(payrolls.staffId, person.id), eq(payrolls.status, 'released')))
         .orderBy(desc(payrolls.weekStart)),
@@ -708,19 +734,16 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     const [unclosed] = await unclosedDaysIn(db, week);
     if (unclosed) return fail(c, 409, 'day_open', `The Business Day of ${unclosed.date} is not closed yet. Close it first.`);
 
-    const [people, existing] = await Promise.all([
-      db
-        .select()
-        .from(staff)
-        .where(
-          kind === 'therapist'
-            ? and(eq(staff.kind, 'therapist'), eq(staff.isOnCall, false))
-            : kind === 'reliever'
-              ? and(eq(staff.kind, 'reliever'), eq(staff.reliefPay, 'weekly'))
-              : eq(staff.kind, 'receptionist'),
-        ),
+    const [everyone, existing] = await Promise.all([
+      db.select().from(staff),
       db.select().from(payrolls).where(and(eq(payrolls.weekStart, week.start), eq(payrolls.kind, kind))),
     ]);
+    // Whoever held this role on a day of the week, on that role's pay terms (ADR 0011).
+    const terms = await termsFor(db, everyone);
+    const people = everyone
+      .map((p) => weekAs(p, terms.get(p.id)!, kind, week))
+      .filter((a) => a.term && (kind === 'therapist' ? !a.person.isOnCall : kind === 'reliever' ? a.person.reliefPay === 'weekly' : true))
+      .map((a) => a.person);
     const fixed = new Set(existing.filter((p) => p.status !== 'draft').map((p) => p.staffId));
     const now = nowIso();
     const rows: (typeof payrolls.$inferInsert)[] = [];
@@ -1175,12 +1198,15 @@ export const payrollRoutes = new Hono<AuthedEnv>()
   .get('/deferred-deductions', async (c) => {
     if (!can(c.var.user.role, 'payroll.therapist.approve')) return fail(c, 403, 'forbidden', 'You do not have access to this.');
     const db = c.var.db;
-    const [people, balances, weeks, goLive] = await Promise.all([
-      db.select().from(staff).where(and(eq(staff.kind, 'therapist'), eq(staff.isOnCall, false))).orderBy(asc(staff.lastName), asc(staff.firstName)),
+    const [everyone, balances, weeks, goLive] = await Promise.all([
+      db.select().from(staff).where(eq(staff.isOnCall, false)).orderBy(asc(staff.lastName), asc(staff.firstName)),
       deductionBalances(db),
       db.select().from(pastTherapistWeeks),
       goLiveDate(db),
     ]);
+    // Everyone who has been a Therapist: what they owe stays with them after a role change (ADR 0011).
+    const terms = await termsFor(db, everyone);
+    const people = everyone.filter((p) => terms.get(p.id)!.some((t) => t.kind === 'therapist' && !t.isOnCall));
     const ledger = await ledgerLines(db, people.map((p) => p.id));
     const firstWeek = payWeekOf(goLive, 'therapist').start;
     return c.json({
@@ -1214,7 +1240,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     const db = c.var.db;
     const { staffId, amount, weeks } = c.req.valid('json');
     const person = await db.select().from(staff).where(eq(staff.id, staffId)).get();
-    if (person?.kind !== 'therapist') return fail(c, 404, 'not_found', 'Therapist not found.');
+    if (!person || !(await termsOf(db, person)).some((t) => t.kind === 'therapist')) return fail(c, 404, 'not_found', 'Therapist not found.');
     const before = await db.select().from(deductionLedger).where(and(eq(deductionLedger.staffId, staffId), eq(deductionLedger.entry, 'opening'))).get();
     await db.batch([
       auditInsert(db, { actorUserId: c.var.user.id, action: 'deferred_deductions.opening', entity: 'staff', entityId: staffId, before: before?.amount ?? 0, after: amount }),
@@ -1230,18 +1256,16 @@ export const payrollRoutes = new Hono<AuthedEnv>()
   .get('/deduction-refunds', async (c) => {
     if (!canRefund(c)) return fail(c, 403, 'forbidden', 'Only the Super Admin sets refunds.');
     const db = c.var.db;
-    const [people, balances, refunds] = await Promise.all([
-      db
-        .select()
-        .from(staff)
-        .where(and(inArray(staff.kind, ['therapist', 'receptionist']), eq(staff.isOnCall, false)))
-        .orderBy(asc(staff.lastName), asc(staff.firstName)),
+    const [everyone, balances, refunds] = await Promise.all([
+      db.select().from(staff).where(eq(staff.isOnCall, false)).orderBy(asc(staff.lastName), asc(staff.firstName)),
       deductionBalances(db),
       db.select().from(deductionRefunds),
     ]);
+    const kinds = await refundKinds(db, everyone);
+    const people = everyone.filter((p) => ['therapist', 'receptionist'].includes(kinds.get(p.id)!));
     const yebs = await db.select().from(bonuses).where(and(eq(bonuses.year, refundBonusYear()), eq(bonuses.kind, 'year_end_bonus')));
     const shown = people.filter((p) => refunds.some((r) => r.staffId === p.id) || (p.active && !p.notEnrolled));
-    const ledger = await ledgerLines(db, shown.filter((p) => p.kind === 'therapist').map((p) => p.id));
+    const ledger = await ledgerLines(db, shown.filter((p) => kinds.get(p.id) === 'therapist').map((p) => p.id));
     const rows = shown.length
       ? await db
           .select({ staffId: payrolls.staffId, weekStart: payrolls.weekStart, status: payrolls.status })
@@ -1252,7 +1276,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     return c.json({
       plan: await refundStatus(db, today()),
       people: shown.map((p) => {
-        const kind = p.kind as 'therapist' | 'receptionist';
+        const kind = kinds.get(p.id) as 'therapist' | 'receptionist';
         const refund = refunds.find((r) => r.staffId === p.id);
         // The last finished Pay Week and the four after it.
         const first = lastCompletedPayWeek(today(), kind).start;
@@ -1298,8 +1322,8 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     const db = c.var.db;
     const input = c.req.valid('json');
     const person = await db.select().from(staff).where(eq(staff.id, input.staffId)).get();
-    if (!person || (person.kind !== 'therapist' && person.kind !== 'receptionist') || person.isOnCall) return fail(c, 404, 'not_found', 'Staff member not found.');
-    const kind = person.kind;
+    const kind = person ? (await refundKinds(db, [person])).get(person.id)! : null;
+    if (!person || (kind !== 'therapist' && kind !== 'receptionist') || person.isOnCall) return fail(c, 404, 'not_found', 'Staff member not found.');
     const total = input.sss + input.phic + input.pagibig;
     if (total <= 0) return fail(c, 422, 'nothing_to_refund', 'The refund must be more than zero. Someone who was not over-deducted gets nothing.');
     if (await db.select({ id: deductionRefunds.id }).from(deductionRefunds).where(eq(deductionRefunds.staffId, person.id)).get())

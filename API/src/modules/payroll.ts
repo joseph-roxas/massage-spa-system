@@ -315,7 +315,12 @@ async function receptionistRow(db: Db, record: Staff, week: PayWeek, draft: Payr
   if (!result.days) return { status: 'open' as const, openEntryDay: result.openEntryDay };
   if (!keep && !person.active && !result.days.some((d) => d.worked)) return { status: 'skip' as const };
   const balance = balances.get(person.id) ?? 0;
-  const repayment = Math.min(draft ? draft.caDeduction : caRepaymentFor(person.caRepayment, balance), balance);
+  // Cash Advances taken against this week come off in full, as a Therapist's do. Only a balance from before
+  // that rule (an opening or older advance) is still repaid by the standing CA Repayment.
+  const taken = await advancesAgainst(db, person.id, week.start);
+  const older = Math.max(0, balance - taken);
+  const olderPart = older > 0 ? (draft ? Math.min(Math.max(0, draft.caDeduction - taken), older) : caRepaymentFor(person.caRepayment, older)) : 0;
+  const repayment = Math.min(taken + olderPart, balance);
   const { basic, ...pay } = receptionistPayroll({
     days: result.days,
     gov: weeklyDeductions(person, rates, week.end, as.ends),
@@ -332,11 +337,11 @@ async function receptionistRow(db: Db, record: Staff, week: PayWeek, draft: Payr
  * A Therapist's approved Payroll not yet fully released: while one exists, money for them goes out as a
  * Release on it, not a Cash Advance, which would land on a later week.
  */
-async function unreleasedPayroll(db: Db, staffId: string) {
+async function unreleasedPayroll(db: Db, staffId: string, kind: 'therapist' | 'receptionist' = 'therapist') {
   const row = await db
     .select()
     .from(payrolls)
-    .where(and(eq(payrolls.staffId, staffId), eq(payrolls.kind, 'therapist'), eq(payrolls.status, 'approved')))
+    .where(and(eq(payrolls.staffId, staffId), eq(payrolls.kind, kind), eq(payrolls.status, 'approved')))
     .orderBy(asc(payrolls.weekStart))
     .get();
   if (!row) return null;
@@ -360,6 +365,36 @@ async function therapistCap(db: Db, person: Staff) {
   const netBefore = pay.net + taken;
   return { week, net: netBefore, taken, cap: cashAdvanceCap(netBefore, taken), open: true, reason: null, nextWeek: null, nextFrom: null };
 }
+
+/** The Cash Advances taken against one Pay Week's Payroll. */
+async function advancesAgainst(db: Db, staffId: string, weekStart: string) {
+  const rows = await db.select({ amount: cashAdvances.amount }).from(cashAdvances).where(and(eq(cashAdvances.staffId, staffId), eq(cashAdvances.againstWeekStart, weekStart)));
+  return rows.reduce((s, a) => s + a.amount, 0);
+}
+
+/**
+ * What a Receptionist may take as a Cash Advance: the same rule as a Therapist's, so no balance runs on.
+ * Only out of last week's (Sunday to Saturday) Payroll once it is generated and while it is still a draft,
+ * up to its net pay before advances; that Payroll then takes it back in full.
+ */
+async function receptionistCap(db: Db, person: Staff) {
+  const week = lastCompletedPayWeek(today(), 'receptionist');
+  const row = await db
+    .select({ status: payrolls.status, net: payrolls.net })
+    .from(payrolls)
+    .where(and(eq(payrolls.staffId, person.id), eq(payrolls.weekStart, week.start), eq(payrolls.kind, 'receptionist')))
+    .get();
+  if (!row || row.status !== 'draft') {
+    const next = payWeekOf(today(), 'receptionist');
+    return { week, net: 0, taken: 0, cap: 0, open: false, reason: row ? ('approved' as const) : ('not_generated' as const), nextWeek: next.start, nextFrom: shiftWeek(next.start, 1) };
+  }
+  const taken = await advancesAgainst(db, person.id, week.start);
+  const netBefore = row.net + taken;
+  return { week, net: netBefore, taken, cap: cashAdvanceCap(netBefore, taken), open: true, reason: null, nextWeek: null, nextFrom: null };
+}
+
+/** A Cash Advance's limit for either kind that takes one. */
+const advanceCap = (db: Db, person: Staff, kind: Kind) => (kind === 'receptionist' ? receptionistCap(db, person) : therapistCap(db, person));
 
 function canSee(c: Context<AuthedEnv>, kind: Kind) {
   return can(c.var.user.role, PREPARE[kind]);
@@ -787,7 +822,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     if (!row || !canSee(c, row.kind)) return fail(c, 404, 'not_found', 'Payroll not found.');
     const [payroll] = await withNames(db, [row], can(c.var.user.role, APPROVE[row.kind]));
     const advances =
-      row.kind === 'therapist'
+      row.kind === 'therapist' || row.kind === 'receptionist'
         ? await db.select().from(cashAdvances).where(and(eq(cashAdvances.staffId, row.staffId), eq(cashAdvances.againstWeekStart, row.weekStart))).orderBy(asc(cashAdvances.createdAt))
         : [];
     const deferred = row.kind === 'therapist' ? ((await deductionBalances(db, [row.staffId])).get(row.staffId) ?? 0) : 0;
@@ -804,6 +839,8 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     const { amount } = c.req.valid('json');
     const balance = await caBalance(db, row.staffId);
     if (amount > balance) return fail(c, 400, 'above_balance', 'That is more than the CA balance.');
+    const taken = await advancesAgainst(db, row.staffId, row.weekStart);
+    if (amount < taken) return fail(c, 400, 'below_advances', `This week’s Cash Advances (₱${(taken / 100).toFixed(2)}) come off in full.`);
     const net = row.net + row.caDeduction - amount;
     await db.batch([
       db.update(payrolls).set({ caDeduction: amount, net }).where(eq(payrolls.id, row.id)),
@@ -1009,7 +1046,14 @@ export const payrollRoutes = new Hono<AuthedEnv>()
         kind: kindOf(p),
         balance,
         active: p.active,
-        ...(kindOf(p) === 'therapist' ? { cap: await therapistCap(db, p), unreleased: await unreleasedPayroll(db, p.id) } : { caRepayment: p.caRepayment, suggestedOpening: recorded.find((r) => r.staffId === p.id)?.caBalance ?? null }),
+        ...(kindOf(p) === 'therapist'
+          ? { cap: await therapistCap(db, p), unreleased: await unreleasedPayroll(db, p.id) }
+          : {
+              cap: await receptionistCap(db, p),
+              unreleased: await unreleasedPayroll(db, p.id, 'receptionist'),
+              caRepayment: p.caRepayment,
+              suggestedOpening: recorded.find((r) => r.staffId === p.id)?.caBalance ?? null,
+            }),
       });
     }
     return c.json({ balances: out });
@@ -1036,8 +1080,8 @@ export const payrollRoutes = new Hono<AuthedEnv>()
 
     let against: string | null = null;
     let overrideBy: string | null = null;
-    if (kind === 'therapist') {
-      const held = await unreleasedPayroll(db, person.id);
+    if (kind === 'therapist' || kind === 'receptionist') {
+      const held = await unreleasedPayroll(db, person.id, kind);
       if (held) {
         return fail(
           c,
@@ -1046,7 +1090,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
           `${person.displayName}’s payroll for the week of ${held.weekStart} is approved but not fully released (₱${(held.left / 100).toLocaleString('en-PH', { minimumFractionDigits: 2 })} to go). Use Hand over part on that payroll; Cash Advances open again once it is fully released.`,
         );
       }
-      const cap = await therapistCap(db, person);
+      const cap = await advanceCap(db, person, kind);
       if (!cap.open) {
         return fail(
           c,

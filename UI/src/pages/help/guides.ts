@@ -375,10 +375,12 @@ export const GUIDES: HelpGuide[] = [
     title: 'The Receptionist’s cash advance',
     roles: RECEPTIONIST,
     steps: [
-      'Each payroll takes the CA Repayment toward the balance, usually ₱500.',
-      'The balance and every repayment are under My Pay.',
-      'Ask the owner to change the repayment for a week.',
+      'It follows the same rule as a therapist’s: only out of last week’s payroll (Sunday to Saturday), once it is made and while it is still a draft.',
+      'The most is that payroll’s net pay, and that payroll takes it back in full.',
+      'Only the owner can give it.',
+      'There is no advance on pay not earned yet, and no balance paid back over several weeks.',
     ],
+    notes: ['My Pay shows every advance and repayment.'],
   },
   {
     id: 'deferred',

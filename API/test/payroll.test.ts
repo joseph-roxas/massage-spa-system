@@ -333,6 +333,47 @@ describe('therapist payroll', () => {
 });
 
 describe('receptionist payroll', () => {
+  it('gives a Cash Advance only out of last week’s draft Payroll, which takes it back in full', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const r = await newStaff(admin, { kind: 'receptionist', dailyRate: 69200 });
+    const [, mon] = lastDays();
+    await punched(r, mon!, '14:00', '23:00');
+    type Balance = { staffId: string; balance: number; cap: { open: boolean; cap: number; reason: string | null } };
+    const row = async () => (await json<{ balances: Balance[] }>(await admin.get('/cash-advances/balances'))).balances.find((b) => b.staffId === r)!;
+
+    // Nothing earned on a computed payroll yet: no advance, not even a small one.
+    expect((await row()).cap).toMatchObject({ open: false, reason: 'not_generated' });
+    expect(await json(await admin.post('/cash-advances', { staffId: r, amount: 1000 }))).toMatchObject({ error: 'no_payroll' });
+
+    await admin.post(`/payroll/weeks/${last().start}/generate`, { kind: 'receptionist' });
+    const draft = mine(await weekOf(admin), r);
+    expect(draft.caDeduction).toBe(0);
+    expect((await row()).cap).toMatchObject({ open: true, cap: draft.net });
+    // The desk can't give the Receptionist one; above the net pay is refused.
+    expect((await desk.post('/cash-advances', { staffId: r, amount: 1000 })).status).toBe(403);
+    expect(await json(await admin.post('/cash-advances', { staffId: r, amount: draft.net + 1 }))).toMatchObject({ error: 'above_cap' });
+    expect(await json(await admin.post('/cash-advances', { staffId: r, amount: 10000, fromDrawer: false }))).toMatchObject({ againstWeekStart: last().start });
+
+    // That draft takes it back in full, and the rest of the net pay is what can still be advanced.
+    let p = mine(await weekOf(admin), r);
+    expect(p).toMatchObject({ caDeduction: 10000, net: draft.net - 10000 });
+    expect((await row()).cap).toMatchObject({ open: true, cap: draft.net - 10000 });
+    // Generating again keeps it; the repayment can't go below this week's advances.
+    await admin.post(`/payroll/weeks/${last().start}/generate`, { kind: 'receptionist' });
+    p = mine(await weekOf(admin), r);
+    expect(p).toMatchObject({ caDeduction: 10000, net: draft.net - 10000 });
+    expect(await json(await admin.send('PUT', `/payrolls/${p.id}/ca-repayment`, { amount: 5000 }))).toMatchObject({ error: 'below_advances' });
+
+    // Approved: no advance until it is fully paid and next week's payroll is generated.
+    expect((await admin.post(`/payrolls/${p.id}/approve`)).status).toBe(200);
+    expect(await json(await admin.post('/cash-advances', { staffId: r, amount: 1000 }))).toMatchObject({ error: 'payroll_unreleased' });
+    expect((await admin.post(`/payrolls/${p.id}/release`, { fromShopCash: false })).status).toBe(200);
+    expect(await json(await admin.post('/cash-advances', { staffId: r, amount: 1000 }))).toMatchObject({ error: 'no_payroll' });
+    // Nothing runs on: the balance is back to zero.
+    expect((await json<{ balance: number }>(await admin.get(`/cash-advances?staffId=${r}`))).balance).toBe(0);
+  });
+
   it('is for the Super Admin only, and repays the standing CA Repayment or a chosen amount', async () => {
     const admin = await loggedIn('super_admin');
     const desk = await loggedIn('receptionist');
@@ -501,34 +542,42 @@ describe('Clock-in Screen', () => {
 describe('Cash Advance corrections', () => {
   const shop = async (c: Client) => (await json<{ salesCash: number }>(await c.get('/cash/summary'))).salesCash;
   const owes = async (c: Client, staffId: string) => (await json<{ balance: number }>(await c.get(`/cash-advances?staffId=${staffId}`))).balance;
+  /** A Receptionist with last week's Payroll generated and still a draft, so a Cash Advance can come out of it. */
+  const receptionistWithDraft = async (admin: Client) => {
+    const r = await newStaff(admin, { kind: 'receptionist', dailyRate: 69200 });
+    const [, mon] = lastDays();
+    await punched(r, mon!, '14:00', '23:00');
+    expect((await admin.post(`/payroll/weeks/${last().start}/generate`, { kind: 'receptionist' })).status).toBe(200);
+    return r;
+  };
 
   it('records a Cash Advance as not from the shop’s cash, giving Sales Cash back and keeping what is owed', async () => {
     const admin = await loggedIn('super_admin');
     const desk = await loggedIn('receptionist');
-    const r = await newStaff(admin, { kind: 'receptionist', dailyRate: 69200 });
+    const r = await receptionistWithDraft(admin);
     const before = await shop(desk);
-    const { id } = await json<{ id: string }>(await admin.post('/cash-advances', { staffId: r, amount: 300000, note: 'Cash missing at Day Close' }));
-    expect(await shop(desk)).toBe(before - 300000);
+    const { id } = await json<{ id: string }>(await admin.post('/cash-advances', { staffId: r, amount: 20000, note: 'Cash missing at Day Close' }));
+    expect(await shop(desk)).toBe(before - 20000);
 
     expect((await desk.post(`/cash-advances/${id}/not-from-shop`, { reason: 'Already counted short' })).status).toBe(403);
     expect((await admin.post(`/cash-advances/${id}/not-from-shop`, { reason: '' })).status).toBe(400);
     expect((await admin.post(`/cash-advances/${id}/not-from-shop`, { reason: 'Already counted short' })).status).toBe(200);
     expect(await shop(desk)).toBe(before);
-    expect(await owes(admin, r)).toBe(300000);
+    expect(await owes(admin, r)).toBe(20000);
     expect((await env.DB.prepare(`SELECT count(*) AS n FROM cash_outs`).first<{ n: number }>())!.n).toBe(0);
     expect(await json(await admin.post(`/cash-advances/${id}/not-from-shop`, { reason: 'Again' }))).toMatchObject({ error: 'not_from_shop' });
   });
 
   it('moves a closed day’s expected cash and variance with it', async () => {
     const admin = await loggedIn('super_admin');
-    const r = await newStaff(admin, { kind: 'receptionist', dailyRate: 69200 });
-    const { id } = await json<{ id: string }>(await admin.post('/cash-advances', { staffId: r, amount: 300000 }));
+    const r = await receptionistWithDraft(admin);
+    const { id } = await json<{ id: string }>(await admin.post('/cash-advances', { staffId: r, amount: 20000 }));
     const { day } = (await env.DB.prepare(`SELECT business_day AS day FROM cash_outs`).first<{ day: string }>())!;
     // Closed counting ₱3,000 short of the ₱10,000 expected after the advance.
     await env.DB.prepare(`UPDATE business_days SET closed_at = '2026-01-01T12:00:00Z', expected_cash = 1000000, counted_cash = 700000, variance = -300000 WHERE date = ?`).bind(day).run();
     expect((await admin.post(`/cash-advances/${id}/not-from-shop`, { reason: 'Already counted short' })).status).toBe(200);
     const d = (await env.DB.prepare(`SELECT expected_cash AS e, variance AS v FROM business_days WHERE date = ?`).bind(day).first<{ e: number; v: number }>())!;
-    expect(d).toEqual({ e: 1300000, v: -600000 });
+    expect(d).toEqual({ e: 1020000, v: -320000 });
   });
 
   it('lets the Super Admin write off what someone owes, with the reason, even after they leave', async () => {

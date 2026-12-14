@@ -238,9 +238,9 @@ export function CashAdvances() {
     <Card title="Cash Advances">
       {error && <Alert>{error.message}</Alert>}
       <p className="mb-3 text-sm text-stone-500">
-        A Therapist can only advance what they have earned: up to last week&rsquo;s net pay, once that payroll is generated and while it is still a draft. Before it is
-        generated, and from its approval until the next week&rsquo;s payroll is generated, there is no Cash Advance. While an approved payroll is not fully released,
-        give them money with Hand over part on that payroll instead.
+        Therapists and the Receptionist can only advance what they have earned: up to last week&rsquo;s net pay, once that payroll is generated and while it is still a
+        draft, and that payroll takes it back in full. Before it is generated, and from its approval until the next week&rsquo;s payroll is generated, there is no Cash
+        Advance. While an approved payroll is not fully released, give them money with Hand over part on that payroll instead.
       </p>
       <table className="w-full">
         <thead>
@@ -283,7 +283,8 @@ export function CashAdvances() {
                 </td>
                 <td className={`${td} text-right`}>
                   <div className="flex flex-wrap justify-end gap-2">
-                    {b.kind === 'receptionist' && canOpening && (
+                    {/* Only a balance from before the Therapist rule is still repaid a fixed amount each week. */}
+                    {b.kind === 'receptionist' && canOpening && b.balance > (b.cap?.taken ?? 0) && (
                       <button type="button" className="text-xs text-stone-500 underline" onClick={() => setRepaying(b)}>
                         Repays {peso(b.caRepayment ?? 0)} a week
                       </button>

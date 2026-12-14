@@ -62,4 +62,13 @@ describe('export', () => {
     expect(text).toContain('<t>Ana &amp; Co</t>');
     expect(text).toContain('<c r="C2" s="2"><v>450</v></c>');
   });
+
+  it('writes a bold column in bold, money or not', () => {
+    const cols = COLS.map((c) => ({ ...c, bold: c.key !== 'services' }));
+    const text = new TextDecoder().decode(toXlsx('Therapist sales', cols, [{ name: 'Ana', services: 3, commission: 45000 }]));
+    expect(text).toContain('<c r="A2" t="inlineStr" s="1"><is><t>Ana</t></is></c>');
+    expect(text).toContain('<c r="B2"><v>3</v></c>');
+    expect(text).toContain('<c r="C2" s="3"><v>450</v></c>');
+    expect(text).toContain('<cellXfs count="4">');
+  });
 });

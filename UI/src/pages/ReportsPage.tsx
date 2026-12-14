@@ -46,7 +46,7 @@ export function ReportTable({ report }: { report: Report }) {
         <thead>
           <tr className="border-b border-stone-200">
             {report.columns.map((c) => (
-              <th key={c.key} title={c.definition} className={`${headClass} ${num(c) ? 'text-right' : ''} ${c.definition ? 'cursor-help underline decoration-dotted underline-offset-2' : ''}`}>
+              <th key={c.key} title={c.definition} className={`${headClass} ${num(c) ? 'text-right' : ''} ${c.definition ? 'cursor-help underline decoration-dotted underline-offset-2' : ''} ${c.bold ? 'font-bold text-stone-900' : ''}`}>
                 {c.label}
               </th>
             ))}
@@ -61,7 +61,7 @@ export function ReportTable({ report }: { report: Report }) {
                   <td
                     key={c.key}
                     title={warning ? String(warning) : undefined}
-                    className={`${cellClass} ${num(c) ? 'whitespace-nowrap text-right tabular-nums' : ''} ${warning ? 'cursor-help font-semibold text-red-700' : ''}`}
+                    className={`${cellClass} ${num(c) ? 'whitespace-nowrap text-right tabular-nums' : ''} ${warning ? 'cursor-help font-semibold text-red-700' : c.bold ? 'font-bold text-stone-900' : ''}`}
                   >
                     {cell(c, r[c.key])}
                   </td>
@@ -74,7 +74,7 @@ export function ReportTable({ report }: { report: Report }) {
           <tfoot>
             <tr className="border-t-2 border-stone-200 font-semibold">
               {report.columns.map((c) => (
-                <td key={c.key} className={`${cellClass} ${num(c) ? 'whitespace-nowrap text-right tabular-nums' : ''}`}>
+                <td key={c.key} className={`${cellClass} ${num(c) ? 'whitespace-nowrap text-right tabular-nums' : ''} ${c.bold ? 'font-bold text-stone-900' : ''}`}>
                   {report.totals![c.key] === null ? '' : cell(c, report.totals![c.key])}
                 </td>
               ))}

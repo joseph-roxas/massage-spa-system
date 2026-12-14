@@ -170,7 +170,7 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
     col('discounts', 'Discounts & FOCs', 'money', 'The amount taken off guests’ bills for discounts and free services. The shop covers this amount.'),
     col('services', 'Services paid', 'money', 'The amount guests paid for services, after discounts.'),
     col('vouchers', 'Vouchers sold', 'money', 'The amount received for vouchers sold that day.'),
-    col('totalSales', 'Total sales', 'money', 'The day’s sales: Services paid plus Vouchers sold.'),
+    { ...col('totalSales', 'Total sales', 'money', 'The day’s sales: Services paid plus Vouchers sold.'), bold: true },
     col('gcash', 'GCash in', 'money', 'The amount received by GCash for services and vouchers.'),
     col('cash', 'Cash in', 'money', 'The amount received in cash for services and vouchers.'),
     col('paidOut', 'Paid out of cash', 'money', 'Cash taken from the day’s sales for laundry, cash advances, on-call and relief pay, payroll, and refilling the petty cash. Spending from the petty cash itself is not included.'),

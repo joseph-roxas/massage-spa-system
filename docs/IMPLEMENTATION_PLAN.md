@@ -1275,6 +1275,6 @@ Asked 2026-12-14. The owner wants a menu that is easy to scan and a Help page th
 
 8. **Staff list filter** (Settings → Staff): Active (the default), Inactive or All, each with its count. UI only; Merge… shows on inactive records, so an old record to merge is under Inactive.
 
-9. **Daily sales: Total sales** after Vouchers sold, before GCash in: Services paid plus Vouchers sold, on imported days too. Tests in `sales.test.ts`, `reports.test.ts` and `backfill.test.ts`.
+9. **Daily sales: Total sales** after Vouchers sold, before GCash in: Services paid plus Vouchers sold, on imported days too. Tests in `sales.test.ts`, `reports.test.ts` and `backfill.test.ts`. It is bold on the screen and in the Excel download: a report column can now say `bold`.
 
 **Still to do on this branch:** the staff printouts (Staff profile, Certificate, COE): samples shown to the owner, waiting for approval.

@@ -626,6 +626,7 @@ describe('Sales Cash, petty cash and handovers', () => {
     expect(report.totals.toHandOver).toBe(inShop);
     expect(report.columns.map((c) => c.key)).toEqual(['date', 'guests', 'discounts', 'services', 'vouchers', 'totalSales', 'gcash', 'cash', 'paidOut', 'toHandOver', 'handedOver', 'closeNote']);
     expect(report.columns.every((c) => c.definition)).toBe(true);
+    expect(report.columns.filter((c) => (c as { bold?: boolean }).bold).map((c) => c.key)).toEqual(['totalSales']);
   });
 
   it('lists the cash built up since the last handover, adding up to what is in the shop, and flags a short handover', async () => {

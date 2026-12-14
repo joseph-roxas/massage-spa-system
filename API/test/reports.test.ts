@@ -55,7 +55,7 @@ describe('reports', () => {
 
     const daily = (await json<{ report: Report }>(await report(desk, 'daily-sales'))).report;
     expect(daily.rows).toEqual([
-      expect.objectContaining({ date: today(), guests: 2, discounts: 10000, services: 90000, cash: 50000, gcash: 40000, paidOut: 0, handedOver: 0 }),
+      expect.objectContaining({ date: today(), guests: 2, discounts: 10000, services: 90000, totalSales: 90000, cash: 50000, gcash: 40000, paidOut: 0, handedOver: 0 }),
     ]);
 
     const people = (await json<{ report: Report }>(await report(admin, 'therapist-sales'))).report;

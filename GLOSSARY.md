@@ -321,11 +321,11 @@ _Avoid_: Carry-over, double deduction, missing deductions
 The least a Therapist should take home from a Payroll; Government Deductions stop there and the rest becomes Deferred Deductions. Set by the Super Admin, who alone can override it on a single Payroll, for example when the Therapist agrees to have the week taken anyway.
 
 **Cash Advance (CA)**:
-Money given to a staff member ahead of Payroll and deducted from a later Payroll. A Therapist can only advance what they have earned: up to the net pay of last week's Payroll once it is generated and while it is still a draft. None can be given before it is generated, or from its approval until the next week's Payroll is generated; while an approved Payroll is not fully released, that money goes out as a Release instead; the Receptionist repays her CA Repayment each Payroll against a running balance.
+Money given to a Therapist or the Receptionist ahead of Payroll, which that Payroll takes back in full. Only what they have earned can be advanced: up to the net pay of last week's Payroll (their own Pay Week) once it is generated and while it is still a draft. None can be given before it is generated, or from its approval until the next week's Payroll is generated; while an approved Payroll is not fully released, that money goes out as a Release instead. So no balance runs on from week to week (ADR 0012).
 _Avoid_: Vale, loan
 
 **CA Repayment**:
-The amount taken from each of the Receptionist's Payrolls toward her Cash Advance balance: a standing amount the Super Admin sets (usually ₱500, sometimes ₱750 or ₱1,000), changeable for any single Payroll, never more than the balance left.
+What a Receptionist's Payroll takes toward a Cash Advance balance left from before ADR 0012 (an opening balance or older advances): a standing amount the Super Admin sets (usually ₱500), changeable for any single Payroll, never more than that balance and never less than the advances taken against that week, which come off in full.
 _Avoid_: Amortization, installment
 
 **Overtime**:

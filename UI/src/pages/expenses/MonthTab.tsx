@@ -104,16 +104,19 @@ export function MonthTab() {
       {error && <Alert>{error.message}</Alert>}
 
       {t && (
-        <div className="grid grid-cols-4 gap-4">
-          {[
-            ['Spent', total],
-            ['Expenses', t.confirmed],
-            ['Cash-outs', t.cashOuts],
-            ['Inventory purchases', t.purchases],
-          ].map(([label, value]) => (
-            <div key={label as string} className="rounded-lg border border-stone-200 bg-white p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">{label}</p>
-              <p className="mt-1 text-xl font-semibold tabular-nums">{peso(value as number)}</p>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {(
+            [
+              [`Total spent in ${monthLabel(month)}`, total, 'Expenses + Cash-outs + Inventory purchases, each counted once. Payroll is not included.'],
+              ['Expenses', t.confirmed, 'Bills and costs entered here (rent, electricity, royalty), once marked Paid.'],
+              ['Cash-outs', t.cashOuts, 'Cash taken from the drawer or Petty Cash at the Front Desk: laundry, food, transport and the like.'],
+              ['Inventory purchases', t.purchases, 'Stock bought, from Inventory deliveries and purchases, including those paid at the Front Desk.'],
+            ] as const
+          ).map(([label, value, note], i) => (
+            <div key={label} className={i === 0 ? 'rounded-lg bg-teal-700 p-4 text-white' : 'rounded-lg border border-stone-200 bg-white p-4'}>
+              <p className={`text-xs font-semibold uppercase tracking-wide ${i === 0 ? 'opacity-90' : 'text-stone-500'}`}>{label}</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums">{peso(value)}</p>
+              <p className={`mt-1 text-xs ${i === 0 ? 'opacity-80' : 'text-stone-500'}`}>{note}</p>
             </div>
           ))}
         </div>

@@ -1299,5 +1299,7 @@ Wording rules live in `packages/domain/src/staff-print.ts` with tests. API tests
 
 8. **Front Desk: Today's Cash In** beside Today's Sales: the Cash part of today's payments for services and vouchers, with the GCash part under it ("not in the drawer"); Today's Sales now says it is Cash and GCash, vouchers included. The desk mixed up Sales with the cash it holds. `GET /front-desk` sends `today.cash`. Not the same as Sales cash in the shop, which also counts cash kept from before and takes off what was paid out. Test in `reports.test.ts`.
 
+9. **Expenses → Spending: what each tile counts.** "Spent" becomes "Total spent in <month>" (highlighted): Expenses + Cash-outs + Inventory purchases, each counted once, Payroll not included. Each tile gets a one-line description. UI only.
+
 **After deploy:** the owner sets Signatory and title in Settings → Business, and adds resign dates and scan links where wanted.
 

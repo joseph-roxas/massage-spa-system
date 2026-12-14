@@ -8,6 +8,8 @@ function BusinessForm({ saved }: { saved: Branding & BrandingDetails }) {
   const [logo, setLogo] = useState(saved.logo);
   const [contactNumber, setContactNumber] = useState(saved.contactNumber ?? '');
   const [address, setAddress] = useState(saved.address ?? '');
+  const [signatoryName, setSignatoryName] = useState(saved.signatoryName ?? '');
+  const [signatoryTitle, setSignatoryTitle] = useState(saved.signatoryTitle ?? '');
   const [problem, setProblem] = useState<string | null>(null);
 
   async function pick(file: File | undefined) {
@@ -23,7 +25,7 @@ function BusinessForm({ saved }: { saved: Branding & BrandingDetails }) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    save.mutate({ businessName: businessName.trim() || null, logo, contactNumber: contactNumber.trim() || null, address: address.trim() || null });
+    save.mutate({ businessName: businessName.trim() || null, logo, contactNumber: contactNumber.trim() || null, address: address.trim() || null, signatoryName: signatoryName.trim() || null, signatoryTitle: signatoryTitle.trim() || null });
   }
 
   return (
@@ -45,12 +47,20 @@ function BusinessForm({ saved }: { saved: Branding & BrandingDetails }) {
           )}
         </div>
       </Field>
-      <Field label="Contact number" hint="Printed on the payroll summary">
+      <Field label="Contact number" hint="Printed on the payroll summary and staff printouts">
         <Input maxLength={40} value={contactNumber} onChange={(e) => setContactNumber(e.target.value)} />
       </Field>
-      <Field label="Address" hint="Printed on the payroll summary">
+      <Field label="Address" hint="Printed on the payroll summary and staff printouts">
         <Input maxLength={200} value={address} onChange={(e) => setAddress(e.target.value)} />
       </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Signatory" hint="Signs the Certificate of Employment">
+          <Input maxLength={120} value={signatoryName} onChange={(e) => setSignatoryName(e.target.value)} />
+        </Field>
+        <Field label="Signatory’s title" hint="E.g. Owner">
+          <Input maxLength={80} value={signatoryTitle} onChange={(e) => setSignatoryTitle(e.target.value)} />
+        </Field>
+      </div>
       <Button type="submit" disabled={save.isPending}>Save</Button>
     </form>
   );

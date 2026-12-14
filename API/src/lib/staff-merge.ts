@@ -100,6 +100,7 @@ function joinedRecord(keeps: Staff, goes: Staff) {
   return {
     ...Object.fromEntries(personal.map((k) => [k, keeps[k] ?? goes[k]])),
     ...termFieldsOf(goes),
+    resignedOn: goes.resignedOn,
     userId: goes.userId ?? keeps.userId,
     pinHash: goes.pinHash ?? keeps.pinHash,
     pinFailedCount: 0,

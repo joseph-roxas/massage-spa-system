@@ -211,6 +211,37 @@ describe('staff', () => {
     expect((await admin.send('DELETE', `/settings/certificates/${cert}`)).status).toBe(200);
     expect((await mine()).certificates).toHaveLength(1);
   });
+
+  it('keeps a link to the scanned certificate, https only', async () => {
+    const admin = await loggedIn('super_admin');
+    const { id } = await json<{ id: string }>(
+      await admin.post('/settings/staff', { ...PERSON, firstName: 'Bea', lastName: 'Lim', displayName: 'Bea L', kind: 'therapist', therapistClass: 'regular', qualification: 'nc2' }),
+    );
+    const nc2 = { type: 'nc2', number: 'NC-1', issuedOn: '2025-01-10', expiresOn: '2030-01-10' };
+    expect((await admin.post(`/settings/staff/${id}/certificates`, { ...nc2, scanUrl: 'http://example.com/scan.jpg' })).status).toBe(400);
+    const { id: cert } = await json<{ id: string }>(await admin.post(`/settings/staff/${id}/certificates`, { ...nc2, scanUrl: 'https://example.com/scan.jpg' }));
+    type Row = { id: string; certificates: { id: string; scanUrl: string | null }[] };
+    const scan = async () => (await json<{ staff: Row[] }>(await admin.get('/settings/staff'))).staff.find((s) => s.id === id)!.certificates[0]!.scanUrl;
+    expect(await scan()).toBe('https://example.com/scan.jpg');
+    expect((await admin.send('PATCH', `/settings/certificates/${cert}`, { scanUrl: '' })).status).toBe(200);
+    expect(await scan()).toBeNull();
+  });
+
+  it('takes a resign date only for someone who has left, not before they were hired', async () => {
+    const admin = await loggedIn('super_admin');
+    const { id } = await json<{ id: string }>(
+      await admin.post('/settings/staff', { ...PERSON, hireDate: '2024-03-01', firstName: 'Cora', lastName: 'Diaz', displayName: 'Cora D', kind: 'receptionist', dailyRate: 60000 }),
+    );
+    expect((await admin.send('PATCH', `/settings/staff/${id}`, { resignedOn: '2026-11-30' })).status).toBe(400);
+    expect((await admin.send('PATCH', `/settings/staff/${id}`, { active: false, resignedOn: '2024-01-31' })).status).toBe(400);
+    expect((await admin.send('PATCH', `/settings/staff/${id}`, { active: false, resignedOn: '2026-11-30' })).status).toBe(200);
+    type Row = { id: string; active: boolean; resignedOn: string | null };
+    const row = async () => (await json<{ staff: Row[] }>(await admin.get('/settings/staff'))).staff.find((s) => s.id === id)!;
+    expect(await row()).toMatchObject({ active: false, resignedOn: '2026-11-30' });
+    // Back at work: the resign date goes with it.
+    expect((await admin.send('PATCH', `/settings/staff/${id}`, { active: true, resignedOn: null })).status).toBe(200);
+    expect(await row()).toMatchObject({ active: true, resignedOn: null });
+  });
 });
 
 describe('commission rates and pay rules', () => {

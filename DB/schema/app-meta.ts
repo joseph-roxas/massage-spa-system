@@ -15,6 +15,9 @@ export const branding = sqliteTable('branding', {
   /** On the printed payroll summary; not shown publicly. */
   contactNumber: text('contact_number'),
   address: text('address'),
+  /** Who signs a Certificate of Employment, e.g. the owner; kept here so no name is written into the code. */
+  signatoryName: text('signatory_name'),
+  signatoryTitle: text('signatory_title'),
   updatedAt: text('updated_at').notNull(),
   updatedBy: text('updated_by'),
 });

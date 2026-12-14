@@ -38,6 +38,9 @@ const body = z.object({
     .nullable(),
   contactNumber: z.string().trim().max(40).nullable().optional(),
   address: z.string().trim().max(200).nullable().optional(),
+  /** Who signs a Certificate of Employment, and their title. */
+  signatoryName: z.string().trim().max(120).nullable().optional(),
+  signatoryTitle: z.string().trim().max(80).nullable().optional(),
 });
 
 /** The business's name and logo. Reading is public because the login page shows them. */
@@ -46,15 +49,16 @@ export const brandingRoutes = new Hono<AuthedEnv>()
     const row = await c.var.db.select().from(branding).where(eq(branding.id, ROW)).get();
     return c.json({ businessName: row?.businessName ?? null, logo: row?.logo ?? null });
   })
-  /** The contact number and address, for whoever manages the settings; the login page doesn't need them. */
+  /** The contact number, address and signatory, for whoever manages the settings; the login page doesn't need them. */
   .get('/branding/details', requireAuth, requireCapability('settings.manage'), async (c) => {
     const row = await c.var.db.select().from(branding).where(eq(branding.id, ROW)).get();
-    return c.json({ contactNumber: row?.contactNumber ?? null, address: row?.address ?? null });
+    return c.json({ contactNumber: row?.contactNumber ?? null, address: row?.address ?? null, signatoryName: row?.signatoryName ?? null, signatoryTitle: row?.signatoryTitle ?? null });
   })
   .put('/branding', requireAuth, requireCapability('settings.manage'), zValidator('json', body, invalidInput), async (c) => {
     const db = c.var.db;
     const input = c.req.valid('json');
-    const details = { ...(input.contactNumber !== undefined ? { contactNumber: input.contactNumber || null } : {}), ...(input.address !== undefined ? { address: input.address || null } : {}) };
+    const optional = ['contactNumber', 'address', 'signatoryName', 'signatoryTitle'] as const;
+    const details = Object.fromEntries(optional.filter((k) => input[k] !== undefined).map((k) => [k, input[k] || null]));
     const values = { businessName: input.businessName || null, logo: input.logo, ...details, updatedAt: nowIso(), updatedBy: c.var.user.id };
     await db.batch([
       db.insert(branding).values({ id: ROW, ...values }).onConflictDoUpdate({ target: branding.id, set: values }),

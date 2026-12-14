@@ -1260,7 +1260,7 @@ Asked 2026-12-14: a role change made the owner deactivate a record and add a sec
 
 ## 39. Grouped menu, Help page, the owner's Cash, Correct sales and Daily sales changes, and the Receptionist's Cash Advance (`cr-23`)
 
-**Status (2026-12-14): start here.** `cr-22` (§38) is merged (`main` `d580fe3`); `cr-23` starts from it. Pushed, not merged. No migration (next is still 0046). 286 domain and 267 API tests pass (after item 9); typecheck, lint and build are clean.
+**Status (2026-12-14), superseded by §40's status:** `cr-23` is merged (`main` `1695ceb`) and deployed. **Before:** `cr-22` (§38) is merged (`main` `d580fe3`); `cr-23` starts from it. Pushed, not merged. No migration (next is still 0046). 286 domain and 267 API tests pass (after item 9); typecheck, lint and build are clean.
 
 Asked 2026-12-14. The owner wants a menu that is easy to scan and a Help page the new Receptionist can look things up in, after three real mix-ups at Day Close: payroll paid from the drawer after the count was typed, a payroll payment typed ₱100 too high (the ₱100 paid the next day), and the handover amount typed as the drawer count.
 
@@ -1277,4 +1277,21 @@ Asked 2026-12-14. The owner wants a menu that is easy to scan and a Help page th
 
 9. **Daily sales: Total sales** after Vouchers sold, before GCash in: Services paid plus Vouchers sold, on imported days too. Tests in `sales.test.ts`, `reports.test.ts` and `backfill.test.ts`. It is bold on the screen and in the Excel download: a report column can now say `bold`.
 
-**Still to do on this branch:** the staff printouts (Staff profile, Certificate, COE): samples shown to the owner, waiting for approval.
+The staff printouts moved to §40 (`cr-24`).
+
+## 40. Staff printouts: Staff profile, certificate on file, Certificate of Employment (`cr-24`)
+
+**Status (2026-12-14): start here.** `cr-23` (§39) is merged (`main` `1695ceb`); `cr-24` starts from it. Pushed, not merged. Migration `0046_staff_printouts` (next 0047). 292 domain and 270 API tests pass; typecheck, lint and build are clean.
+
+The owner approved the samples (Staff profile, certificate, COE) and asked for a header like the payroll printouts with the owner as signatory. Settings → Staff → a staff member → **Print…** opens `/staff/:id/print?doc=profile|certificate|coe` (Super Admin, `settings.manage`), with a Print button; the app's menu is left off the paper.
+
+1. **Letterhead** on all three: logo, business name, address and contact number from Settings → Business.
+2. **Staff profile** (like a resume): name, current role, in service since (with years and months), personal details, date hired and resigned, Employment History oldest role last (back-to-back rows of one role joined), certificates with Valid / Expired / Renewed (a later one of its kind) and "scan on file", government numbers. No pay amounts.
+3. **Certificate on file**: its number and dates; the scan prints full width when the link is an image (JPG, PNG, WebP, GIF), otherwise the page offers Open the scanned certificate.
+4. **COE**: "This is to certify that Ms./Mr. … has been employed by … from <hire date> to the present" (or "was employed … to <resign date>"), each role with its dates, the purpose typed when printing (empty → "whatever legal purpose it may serve"), pay only if Include pay is ticked (daily rate, commission, or the Minimum Wage Rate). Signed by the Signatory set in Settings → Business, so no name is written into the code. Refused until the hire date, and for someone who has left the resign date, are on file.
+5. **New fields** (0046): `staff.resigned_on` (Edit, shown when Currently working here is unticked, cleared when ticked again; refused while active or before the hire date; a merge takes the newer record's); `certificates.scan_url` (https only; add with the certificate or Add/Change scan link later; Certificates opens for anyone with certificates on file, adding new ones still Therapists only); `branding.signatory_name` and `signatory_title`.
+
+Wording rules live in `packages/domain/src/staff-print.ts` with tests. API tests: scan link https only and cleared by an empty link, resign date rules, signatory saved and left alone when not sent. Checked in a browser on a local copy with a made-up person: profile, COE with pay and purpose, certificate page with a non-image link, the Print… panel.
+
+**After deploy:** the owner sets Signatory and title in Settings → Business, and adds resign dates and scan links where wanted.
+

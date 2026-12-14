@@ -40,7 +40,7 @@ export type Holiday = { date: string; name: string; type: 'regular' | 'special';
 
 export type Qualification = 'nc2' | 'doh' | 'nuat_thai_trained' | 'experience';
 
-export type Certificate = { id: string; staffId: string; type: 'nc2' | 'doh'; number: string | null; issuedOn: string | null; expiresOn: string | null };
+export type Certificate = { id: string; staffId: string; type: 'nc2' | 'doh'; number: string | null; issuedOn: string | null; expiresOn: string | null; scanUrl: string | null };
 
 export type StaffMember = {
   id: string;
@@ -61,6 +61,8 @@ export type StaffMember = {
   tin: string | null;
   pagibigNo: string | null;
   hireDate: string | null;
+  /** The last day worked, once they have left. */
+  resignedOn: string | null;
   qualification: Qualification | null;
   certificates: Certificate[];
   kind: 'therapist' | 'receptionist' | 'reliever';

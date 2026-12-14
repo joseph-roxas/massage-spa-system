@@ -1,0 +1,403 @@
+import type { HelpGuide } from '@spa/domain';
+
+/**
+ * The Help page's guides: short steps for each situation, in plain words, for the roles each is written for.
+ * Rules come from GLOSSARY.md, docs/adr and docs/IMPLEMENTATION_PLAN.md; keep them in step when a rule changes.
+ */
+const DESK = ['receptionist', 'reliever', 'super_admin'] as const;
+const RECEPTIONIST = ['receptionist', 'super_admin'] as const;
+const OWNER = ['super_admin'] as const;
+/** The desk's version of a fix only the owner can make. */
+const DESK_ONLY = ['receptionist', 'reliever'] as const;
+
+export const TOPICS = ['Daily routine', 'Closing the day', 'Fixing mistakes', 'Time records', 'Relief days', 'Pay and cash advances'] as const;
+
+export const GUIDES: HelpGuide[] = [
+  // Daily routine
+  {
+    id: 'opening',
+    topic: 'Daily routine',
+    title: 'Opening and clocking in',
+    roles: DESK,
+    steps: [
+      'The shop opens at 2:00pm.',
+      'On the front desk PC, open the Clock-in Screen from the login page. Each staff member taps their name and types their own PIN to clock in.',
+      'Therapists who arrive first can clock in before anyone logs in.',
+      'Log in as yourself on the front desk PC and open Front Desk.',
+      'Check the Front Desk for amber or red messages, such as Top up petty cash or things to receive.',
+    ],
+    notes: ['A Therapist relieving the front desk ticks Relieving the front desk today when clocking in. See Relief days.'],
+  },
+  {
+    id: 'walk-in',
+    topic: 'Daily routine',
+    title: 'Walk-ins and scheduled bookings',
+    roles: DESK,
+    steps: [
+      'Walk-in: press New walk-in, pick the Guest (or save a new one), the service and how long.',
+      'Leave the therapist on Next in Rotation unless the Guest asks for someone by name; then tick The guest asked for this therapist.',
+      'Pick a free room when the service starts. Use the Guest’s favourite room if they ask.',
+      'Booking for later: press Schedule booking. Only a booking that names a therapist holds that therapist.',
+      'From 30 minutes before a booking, its therapist shows as Reserved. They can only take another Guest whose service ends before then.',
+      'A Guest who has not arrived 15 minutes after their time is closed as a No-show by itself. If they come later, book them as a walk-in.',
+    ],
+  },
+  {
+    id: 'rotation',
+    topic: 'Daily routine',
+    title: 'Rotation: who takes the next Guest',
+    roles: DESK,
+    steps: [
+      'Therapists take Guests in the order they clocked in.',
+      'A Licensed Massage Therapist (LMT) goes first from clock-in until they finish their first Guest who did not ask for them.',
+      'A therapist who finishes a service goes to the back of the line.',
+      'A Guest who asks for a therapist by name does not use up that therapist’s place.',
+      'No-shows and cancellations never change anyone’s place.',
+    ],
+  },
+  {
+    id: 'checkout',
+    topic: 'Daily routine',
+    title: 'Checkout with Cash or GCash',
+    roles: DESK,
+    steps: [
+      'When the service is done, press Done on the room, then Check out.',
+      'Pick the discount if any. Senior Citizen and PWD need the ID number.',
+      'Enter how the Guest paid: Cash, GCash, or part of each.',
+      'For GCash, always type the GCash reference number from the Guest’s phone.',
+      'One person paying for several Guests with one GCash transfer: each Guest’s sale is GCash, with the same reference.',
+    ],
+    notes: ['A mistake at checkout while the day is still open can be voided with a reason and checked out again.'],
+  },
+  {
+    id: 'added-service',
+    topic: 'Daily routine',
+    title: 'Added time and Added Services',
+    roles: DESK,
+    steps: [
+      'More time on the same massage: press Add time on the room, in 30-minute steps.',
+      'A combo (C1–C7) cannot get added time. Add a 30-minute massage as a new service instead.',
+      'Another service after this one: press Add service on the room. It starts by itself when the first one ends, in the same room.',
+      'The whole stay is paid together at checkout.',
+    ],
+  },
+  {
+    id: 'vouchers',
+    topic: 'Daily routine',
+    title: 'Selling and using vouchers',
+    roles: DESK,
+    steps: [
+      'Selling: press Sell vouchers, pick the buyer, the service and how many paid. Every 5 paid get 1 free.',
+      'Pick each card you hand over. You can only sell cards you have received from the owner.',
+      'Using one: at checkout choose Voucher and type the Voucher serial number. It must be for that exact service.',
+      'A voucher is used once only. No upgrades, and no paying the difference.',
+    ],
+  },
+  {
+    id: 'cash-outs',
+    topic: 'Daily routine',
+    title: 'Cash-outs and laundry',
+    roles: DESK,
+    steps: [
+      'Any cash taken out during the day is a Cash-out: press Cash-outs, choose what it is for, then Record Cash-out.',
+      'Small buys (rice, pens, phone load) come from the petty cash.',
+      'Laundry is paid from sales cash. Enter it day by day under Laundry per day, never as one total.',
+      'On-call therapists are paid their commission at Day Close by the system.',
+    ],
+  },
+  {
+    id: 'petty-cash',
+    topic: 'Daily routine',
+    title: 'Topping up the petty cash',
+    roles: DESK,
+    steps: [
+      'The petty cash is always ₱800, kept apart from sales cash.',
+      'When it is below ₱800, the Front Desk shows Top up petty cash in amber.',
+      'Press it to move that amount from sales cash into the petty cash.',
+      'Do it any day it shows, and at the latest on Saturday before the handover.',
+    ],
+  },
+  {
+    id: 'payroll-payments',
+    topic: 'Daily routine',
+    title: 'Paying therapists their payroll',
+    roles: RECEPTIONIST,
+    steps: [
+      'Open Payroll and find the therapist’s approved payroll for last week.',
+      'Paying all of it: press Paid in full. Paying some now and the rest later: press Hand over part and type the amount.',
+      'Leave Paid from shop cash ticked only when the money came out of the drawer.',
+      'Type the amount you really handed over. Check it before saving.',
+      'Record every payment before you count the drawer at Day Close.',
+    ],
+    notes: ['If you typed a wrong amount, don’t edit the payment. See “A payroll payment typed wrong”.'],
+  },
+  {
+    id: 'handover-days',
+    topic: 'Daily routine',
+    title: 'Cash Handover days',
+    roles: DESK,
+    steps: [
+      'Sunday to Wednesday: hand over the sales cash whenever it builds up.',
+      'Thursday and Friday: don’t hand over unless the owner asks. That cash is kept for payroll, laundry and the petty cash.',
+      'Saturday: hand over once last week’s payroll is paid, laundry is paid and the petty cash is back to ₱800.',
+      'To hand over, press Hand over cash to the owner on the Front Desk and type the amount you give.',
+      'Giving less than the shop should hold? Say why in the note.',
+      'The handover shows Waiting for confirmation until the owner presses Received.',
+    ],
+    notes: ['A Reliever hands over all the sales cash at the end of every relief shift.'],
+  },
+
+  // Closing the day
+  {
+    id: 'day-close',
+    topic: 'Closing the day',
+    title: 'Day Close, step by step',
+    roles: DESK,
+    steps: [
+      'Make sure every Guest is finished and checked out. Mark Guests who never came as No-show.',
+      'Record every payment that came out of the drawer today: payroll, laundry, cash advances, petty cash top-up.',
+      'If you are handing cash to the owner today, record the handover first.',
+      'Now count only the cash left in the drawer, not the petty cash.',
+      'Press Close the day and type that count in Cash counted.',
+      'If the count is over or short, write in the note why.',
+      'Press Yes, close the day.',
+    ],
+    notes: [
+      'Never type the handover amount as the count. The count is only what stays in the drawer after the handover.',
+      'Close on time: any time after 11:00pm is Overtime.',
+      'Everyone still clocked in is clocked out at the close time.',
+    ],
+  },
+  {
+    id: 'early-close',
+    topic: 'Closing the day',
+    title: 'Closing early',
+    roles: DESK,
+    steps: ['Closing before 11:00pm (for example a power cut or a storm)? Press Early Close, give the reason, then Record Early Close.', 'Then close the day as usual.'],
+  },
+
+  // Fixing mistakes
+  {
+    id: 'cancel-added',
+    topic: 'Fixing mistakes',
+    title: 'Cancel an Added Service before it is paid',
+    roles: DESK,
+    steps: [
+      'Press Cancel added service on the room, or on its line at checkout.',
+      'Type the reason.',
+      'The Guest pays nothing for it and the therapist earns nothing for it.',
+    ],
+    notes: [
+      'Cancel after 15 minutes only if it was entered by mistake. A Guest who stops after 15 minutes still pays the whole service.',
+      'The owner sees every cancelled Added Service.',
+      'Already paid? Only the owner can take it out.',
+    ],
+  },
+  {
+    id: 'wrong-paid-desk',
+    topic: 'Fixing mistakes',
+    title: 'A wrong or forgotten service, already paid',
+    roles: DESK_ONLY,
+    steps: ['Don’t record it again or void anything after the day is closed.', 'Tell the owner which Guest, which service and what really happened. The owner fixes it under Correct sales.'],
+  },
+  {
+    id: 'remove-service',
+    topic: 'Fixing mistakes',
+    title: 'Remove a wrong service that was already paid',
+    roles: OWNER,
+    steps: [
+      'Open Correct sales and pick the day.',
+      'On the wrong Added Service, choose Correct… → Remove service.',
+      'Type the reason and save.',
+    ],
+    notes: [
+      'It then counts in no sales, commission or royalty. On a closed day the expected cash drops; the count stays as it was.',
+      'Not possible once that therapist’s payroll for the week is approved.',
+    ],
+  },
+  {
+    id: 'add-service',
+    topic: 'Fixing mistakes',
+    title: 'Add a service the desk forgot',
+    roles: OWNER,
+    steps: [
+      'Open Correct sales and pick the day.',
+      'On the last service of that Guest’s stay, choose Correct… → Add a service after this.',
+      'Pick the service, the therapist, when it started and how it was paid. Check the preview line.',
+      'Type the reason and save.',
+    ],
+  },
+  {
+    id: 'payment-method',
+    topic: 'Fixing mistakes',
+    title: 'A wrong payment method or amount',
+    roles: DESK,
+    steps: [
+      'Day still open: void the checkout with a reason, then check out again with the right method and amount.',
+      'Day already closed: tell the owner. Don’t record the sale again.',
+    ],
+  },
+  {
+    id: 'payment-method-owner',
+    topic: 'Fixing mistakes',
+    title: 'Correct a payment method on a closed day',
+    roles: OWNER,
+    steps: [
+      'Open Correct sales and pick the day.',
+      'On the sale, choose Correct… → Payment method.',
+      'Pick Cash or GCash for each part. GCash needs the reference.',
+      'Type the reason and save. The day’s expected cash and GCash move; the count stays.',
+    ],
+    notes: ['A wrong service or time: use Correct… → Service or Added time on that sale.'],
+  },
+  {
+    id: 'count-desk',
+    topic: 'Fixing mistakes',
+    title: 'The cash count was typed wrong',
+    roles: DESK_ONLY,
+    steps: [
+      'Once the day is closed, only the owner can change the count.',
+      'Tell the owner what was really in the drawer and why it was typed wrong.',
+      'Write it in the next Day Close note too.',
+    ],
+  },
+  {
+    id: 'count-owner',
+    topic: 'Fixing mistakes',
+    title: 'Correct the cash count',
+    roles: OWNER,
+    steps: [
+      'Open Correct sales and pick the day.',
+      'On the Day Close card, press Correct count.',
+      'Type the cash that was really left in the drawer and the reason. Press Save count.',
+      'The day’s variance follows, and the next days start from the corrected count.',
+    ],
+    notes: [
+      'Payroll paid after the drawer was counted: correct the count to what was left after the payment.',
+      'The handover amount typed as the count: correct it to what stayed in the drawer after the handover.',
+      'Every correction is listed under the day’s close note.',
+    ],
+  },
+  {
+    id: 'payroll-typed-wrong',
+    topic: 'Fixing mistakes',
+    title: 'A payroll payment typed wrong',
+    roles: RECEPTIONIST,
+    steps: [
+      'Example: ₱1,500 was typed, but ₱1,400 was really given. The other ₱100 was paid the next day.',
+      'Don’t edit or remove the payment.',
+      'At each Day Close, count what is really in the drawer.',
+      'The first day shows over by ₱100 and the next day short by ₱100. Together they cancel out.',
+      'Write a Day Close note on both days, for example “₱100 of a payroll payment was typed today but paid tomorrow”.',
+    ],
+    notes: ['Paid with money that was not from the drawer? Tell the owner, who marks the payment Not from the shop’s cash.'],
+  },
+  {
+    id: 'not-from-shop',
+    topic: 'Fixing mistakes',
+    title: 'Pay or a cash advance not paid from the drawer',
+    roles: OWNER,
+    steps: [
+      'Open the payslip (for payroll) or Payroll → Cash Advances (for a cash advance).',
+      'On that payment, press Not from the shop’s cash and give the reason.',
+      'The sales cash gets that amount back. On a closed day the expected cash and variance follow.',
+    ],
+  },
+
+  // Time records
+  {
+    id: 'forgot-clock-out',
+    topic: 'Time records',
+    title: 'Forgotten clock-outs and Auto Clock-out',
+    roles: DESK,
+    steps: [
+      'Anyone still clocked in is clocked out by the system at Day Close.',
+      'If the day was never closed, they are clocked out at 6:00am, at that day’s close time (or 11:00pm).',
+      'Fix a wrong time on Time Records: press Edit on the entry, type the real time and the reason.',
+      'Every one of these goes to the owner to check.',
+    ],
+  },
+  {
+    id: 'dtr-review',
+    topic: 'Time records',
+    title: 'DTR Review',
+    roles: OWNER,
+    steps: [
+      'Time Records lists every entry added by hand, corrected, clocked out by the system, or still missing a clock-out.',
+      'Check each one. Correct it if needed, or tick Reviewed.',
+      'Once reviewed, the desk can no longer change it.',
+    ],
+  },
+  {
+    id: 'late-walk-in',
+    topic: 'Time records',
+    title: 'A Guest served before you could record them',
+    roles: DESK,
+    steps: [
+      'Press New walk-in and tick Already served before I could record it (late entry).',
+      'Enter the therapist, room, and the real start and finish times.',
+      'It counts in the rotation by its real times. The owner sees it as entered late.',
+    ],
+  },
+
+  // Relief days
+  {
+    id: 'relief',
+    topic: 'Relief days',
+    title: 'Relief days and Relievers',
+    roles: DESK,
+    steps: [
+      'On the Receptionist’s rest day or absence, a Reliever runs the front desk.',
+      'The Reliever clocks in on the Clock-in Screen and ticks Relieving the front desk today.',
+      'Then log in with the shared Reliever login. It only works while someone is clocked in on a relief shift.',
+      'A therapist on relief does no massages that day and is out of the rotation.',
+      'At the end: close the day, then hand over all the sales cash to the owner. The petty cash stays at ₱800.',
+    ],
+    notes: ['The Reliever login cannot pay payroll or see payslips.'],
+  },
+
+  // Pay and cash advances
+  {
+    id: 'ca-therapist',
+    topic: 'Pay and cash advances',
+    title: 'Cash advances for therapists',
+    roles: RECEPTIONIST,
+    steps: [
+      'A therapist can only get a cash advance after last week’s payroll is made and while it is still a draft.',
+      'The most they can get is that payroll’s net pay.',
+      'Once that payroll is approved but not fully paid, there is no cash advance. Give them their pay with Hand over part instead.',
+      'Give it from Payroll → Cash Advances with Give CA. It comes off that payroll.',
+    ],
+  },
+  {
+    id: 'ca-receptionist',
+    topic: 'Pay and cash advances',
+    title: 'The Receptionist’s cash advance',
+    roles: RECEPTIONIST,
+    steps: [
+      'Each payroll takes the CA Repayment toward the balance, usually ₱500.',
+      'The balance and every repayment are under My Pay.',
+      'Ask the owner to change the repayment for a week.',
+    ],
+  },
+  {
+    id: 'deferred',
+    topic: 'Pay and cash advances',
+    title: 'Deferred Deductions',
+    roles: RECEPTIONIST,
+    steps: [
+      'SSS, PhilHealth and Pag-IBIG are taken from each therapist’s weekly pay.',
+      'In a slow week they stop where the therapist would take home less than the set minimum. The rest is owed: a Deferred Deduction.',
+      'A week away with no work is owed in full, because the shop still pays the agencies.',
+      'What is owed comes off the last working week’s pay or the Year-end Bonus, or sooner if the therapist asks.',
+      'Every payslip shows the weeks still owed and the total.',
+    ],
+  },
+  {
+    id: 'overtime',
+    topic: 'Pay and cash advances',
+    title: 'Overtime',
+    roles: RECEPTIONIST,
+    steps: ['Any time worked after 11:00pm is Overtime.', 'Close the day on time, so you don’t run overtime without need.'],
+  },
+];

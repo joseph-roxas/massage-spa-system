@@ -39,6 +39,7 @@ import { HiddenPagesSettings } from './pages/settings/HiddenPagesSettings';
 import { BackfillPage } from './pages/BackfillPage';
 import { PastPayslipPage } from './pages/PastPayslipPage';
 import { BrandingEffect } from './components/Brand';
+import { HelpPage } from './pages/HelpPage';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
@@ -77,6 +78,7 @@ const router = createBrowserRouter([
     children: [
       { path: '/', element: <Landing /> },
       { path: '/front-desk', element: <HomePage /> },
+      { path: '/help', element: <HelpPage /> },
       { path: '/price-list', element: <PriceListPage /> },
       {
         path: '/vouchers',

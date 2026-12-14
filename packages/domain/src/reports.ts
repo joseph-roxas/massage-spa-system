@@ -3,8 +3,8 @@ import type { Role } from './permissions';
 
 /** Every report is a table: typed columns and rows keyed by column. */
 export type ColumnType = 'text' | 'int' | 'money' | 'date';
-/** `definition` explains the column in plain words, under the table and on its header. */
-export type Column = { key: string; label: string; type: ColumnType; definition?: string };
+/** `definition` explains the column in plain words, under the table and on its header; `bold` makes a key figure easy to spot. */
+export type Column = { key: string; label: string; type: ColumnType; definition?: string; bold?: boolean };
 export type Row = Record<string, string | number | null>;
 
 /**

@@ -1258,9 +1258,9 @@ Asked 2026-12-14: a role change made the owner deactivate a record and add a sec
 
 **Pick up here:** the owner approves and pushes; Deploy all applies 0045. After the last Therapist Payroll before the change is released and the Year-end Bonuses are paid, merge the production pair from Settings → Staff (details in the local `docs/HANDOFF.md`). In January, recompute 2026 13th Month Pay to add the December days after the change.
 
-## 39. Grouped menu, Help page, and the owner's Cash, Correct sales and Daily sales changes (`cr-22`, continued)
+## 39. Grouped menu, Help page, the owner's Cash, Correct sales and Daily sales changes, and the Receptionist's Cash Advance (`cr-23`)
 
-**Status (2026-12-14): on `cr-22` after §38, not pushed.** No migration (next is still 0046). 286 domain and 267 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-14): branch `cr-23`, not pushed.** It starts from `cr-22` (§38, `8863f6d`) and holds its commits, so `cr-22` must be merged first; after that, `cr-23`'s PR shows only its own changes. No migration (next is still 0046). 286 domain and 267 API tests pass; typecheck, lint and build are clean.
 
 Asked 2026-12-14. The owner wants a menu that is easy to scan and a Help page the new Receptionist can look things up in, after three real mix-ups at Day Close: payroll paid from the drawer after the count was typed, a payroll payment typed ₱100 too high (the ₱100 paid the next day), and the handover amount typed as the drawer count.
 

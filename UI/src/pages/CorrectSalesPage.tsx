@@ -33,6 +33,8 @@ type Detail = {
     sale: { id: string; regularPrice: number; discountType: string; discountAmount: number; amountDue: number; topUpsTotal: number; payments: PaymentLine[] } | null;
   }[];
   voucherSales: { id: string; serviceName: string; buyerName: string | null; qtyPaid: number; qtyFree: number; total: number; createdAt: string; serials: string[]; payments: PaymentLine[] }[];
+  /** Every correction made to this day, oldest first. */
+  corrections: { id: number; at: string; byName: string | null; label: string; detail: string | null; counted: { before: number | null; after: number | null } | null; reason: string | null }[];
 };
 type ServiceRow = Detail['services'][number];
 type What = 'start' | 'service' | 'room' | 'added' | 'payment' | 'remove' | 'add';
@@ -72,7 +74,9 @@ export function CorrectSalesPage() {
   const [reason, setReason] = useState('');
   const [counting, setCounting] = useState(false);
   const [counted, setCounted] = useState('');
+  const [section, setSection] = useState<'services' | 'vouchers'>('services');
   const d = detail.data?.day;
+  const corrections = detail.data?.corrections ?? [];
   const rows = detail.data?.services ?? [];
   const soldVouchers = detail.data?.voucherSales ?? [];
 
@@ -275,8 +279,30 @@ export function CorrectSalesPage() {
             )}
           </div>
         )}
+        {corrections.length > 0 && <CorrectionsList corrections={corrections} />}
       </Card>
 
+      <div className="flex w-fit flex-wrap gap-0.5 rounded-md border border-stone-300 bg-white p-0.5 text-sm" role="tablist">
+        {(
+          [
+            ['services', `Services finished (${rows.length})`],
+            ['vouchers', `Vouchers sold (${soldVouchers.length})`],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={section === key}
+            onClick={() => (setSection(key), close())}
+            className={`rounded px-3 py-1.5 ${section === key ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {section === 'services' && (
       <Card title={`Services finished (${rows.length})`}>
         {rows.length === 0 ? (
           <p className="text-sm text-stone-500">No finished services on this day.</p>
@@ -365,6 +391,9 @@ export function CorrectSalesPage() {
         </p>
       </Card>
 
+      )}
+
+      {section === 'vouchers' && (
       <Card title={`Vouchers sold (${soldVouchers.length})`}>
         {soldVouchers.length === 0 ? (
           <p className="text-sm text-stone-500">No Vouchers sold on this day.</p>
@@ -394,7 +423,7 @@ export function CorrectSalesPage() {
                           {v.qtyFree ? ` + ${v.qtyFree} free` : ''}
                         </span>
                       </td>
-                      <td className={`${td} tabular-nums`}>{serialRange(v.serials)}</td>
+                      <td className={`${td} tabular-nums`}>{serialList(v.serials)}</td>
                       <td className={`${td} text-right tabular-nums`}>{v.payments.length ? paidText(v.payments) : peso(v.total)}</td>
                       <td className={`${td} text-right`}>
                         <CorrectMenu options={[{ value: 'payment', label: 'Payment method', blocked: v.payments.length ? null : 'nothing was paid' }]} onPick={(what) => open(v.id, what)} />
@@ -414,6 +443,7 @@ export function CorrectSalesPage() {
           </table>
         )}
       </Card>
+      )}
     </div>
   );
 }
@@ -698,12 +728,9 @@ function varianceText(v: number) {
 }
 
 /** NTL-SM-0271 … NTL-SM-0276 as "NTL-SM-0271 to 0276"; a single card as itself. */
-function serialRange(serials: string[]) {
-  if (serials.length === 0) return '—';
-  if (serials.length === 1) return serials[0];
-  const last = serials[serials.length - 1]!;
-  const tail = last.match(/(\d+)$/)?.[1];
-  return `${serials[0]} to ${tail ?? last}`;
+/** Each card sold, as entered: the cards handed over are not always one after another. */
+function serialList(serials: string[]) {
+  return serials.length ? serials.join(', ') : '—';
 }
 
 /** 30 → "30 min", 60 → "1 hr", 90 → "1 hr 30 min". */
@@ -716,4 +743,28 @@ function hoursText(min: number) {
 /** An ISO instant as HH:MM in Manila, for a time box. */
 function manilaTime24(iso: string) {
   return new Date(iso).toLocaleTimeString('en-GB', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Each correction made to the day, under the close note: when, by whom, what changed and why. */
+function CorrectionsList({ corrections }: { corrections: Detail['corrections'] }) {
+  return (
+    <div className="border-t border-stone-100 pt-3 text-sm">
+      <p className="mb-1 font-medium">Corrections ({corrections.length})</p>
+      <ul className="space-y-1.5">
+        {corrections.map((x) => (
+          <li key={x.id}>
+            <span className="text-stone-500">
+              {new Date(x.at).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              {x.byName && ` · ${x.byName}`}
+            </span>
+            <span className="block">
+              <span className="font-medium">{x.label}</span>
+              {x.detail && <> · {x.detail}</>}
+            </span>
+            {x.reason && <span className="block text-stone-600">Why: {x.reason}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }

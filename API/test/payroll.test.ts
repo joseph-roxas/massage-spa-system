@@ -168,6 +168,14 @@ describe('therapist payroll', () => {
     expect(await now()).toMatchObject({ status: 'released', paid: 79750, releases: [{ amount: 50000 }, { amount: 29750 }] });
     const { results } = await env.DB.prepare(`SELECT amount FROM cash_transfers WHERE kind = 'payroll' AND payroll_id = ? ORDER BY amount DESC`).bind(p.id).all<{ amount: number }>();
     expect(results.map((r) => r.amount)).toEqual([50000, 29750]);
+    // The Cash history names who each payroll payment went to, and its Pay Week.
+    const { transfers } = await json<{ transfers: { kind: string; payrollId: string | null; paidToName: string | null; payWeekStart: string | null }[] }>(
+      await admin.get(`/cash/transfers?from=${tw().start}&to=${businessDayOf(new Date())}`),
+    );
+    const staffRow = await env.DB.prepare(`SELECT first_name || ' ' || last_name AS name FROM staff WHERE id = ?`).bind(t).first<{ name: string }>();
+    const paid = transfers.filter((x) => x.payrollId === p.id);
+    expect(paid).toHaveLength(2);
+    for (const x of paid) expect(x).toMatchObject({ kind: 'payroll', paidToName: staffRow!.name, payWeekStart: tw().start });
     expect((await desk.post(`/payrolls/${p.id}/releases`, { amount: 1 })).status).toBe(409);
   });
 

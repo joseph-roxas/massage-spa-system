@@ -624,7 +624,7 @@ describe('Sales Cash, petty cash and handovers', () => {
     expect(inShop).toBe(320000);
     expect(report.rows).toEqual([expect.objectContaining({ date: today(), guests: 1, services: 50000, cash: 50000, paidOut: 30000, handedOver: 200000, toHandOver: inShop })]);
     expect(report.totals.toHandOver).toBe(inShop);
-    expect(report.columns.map((c) => c.key)).toEqual(['date', 'guests', 'discounts', 'services', 'vouchers', 'gcash', 'cash', 'paidOut', 'handedOver', 'short', 'toHandOver', 'closeNote']);
+    expect(report.columns.map((c) => c.key)).toEqual(['date', 'guests', 'discounts', 'services', 'vouchers', 'gcash', 'cash', 'paidOut', 'toHandOver', 'handedOver', 'closeNote']);
     expect(report.columns.every((c) => c.definition)).toBe(true);
   });
 
@@ -654,12 +654,11 @@ describe('Sales Cash, petty cash and handovers', () => {
     const row = report.rows.find((r) => r.date === today())!;
     expect(row.handedOver).toBe(585000);
     expect(row['handedOver:warn']).toBe('₱350.00 handed over; ₱400.00 was in the shop. Reason: Kept 50 for change');
-    // Nothing was left to hand over from the day before, so nothing is Short.
-    expect(row.short).toBeNull();
-    expect(row['short:warn']).toBeUndefined();
+    // There is no Short column any more.
+    expect('short' in row).toBe(false);
   });
 
-  it('shows as Short the previous day’s Cash to hand over less the day’s Handed over', async () => {
+  it('runs Cash to hand over from the day before, less the day’s Handed over', async () => {
     const desk = await loggedIn('receptionist');
     const admin = await loggedIn('super_admin');
     await admin.post('/cash/opening', { amount: 500000 });
@@ -675,10 +674,10 @@ describe('Sales Cash, petty cash and handovers', () => {
     );
     const before = report.rows.find((r) => r.date === yesterday)!;
     const row = report.rows.find((r) => r.date === today())!;
-    expect(before).toMatchObject({ handedOver: 0, short: null, toHandOver: 500000 });
-    expect(row).toMatchObject({ handedOver: 300000, short: 200000, toHandOver: 200000 });
-    expect(row['short:warn']).toBe('₱5,000.00 was left to hand over from the day before; ₱3,000.00 handed over.');
-    expect(report.totals.short).toBe(200000);
+    expect(before).toMatchObject({ handedOver: 0, toHandOver: 500000 });
+    expect(row).toMatchObject({ handedOver: 300000, toHandOver: 200000 });
+    expect('short' in row).toBe(false);
+    expect(report.totals.toHandOver).toBe(200000);
   });
 
   it('shows each Pay Week on the Cash summary: the Therapists’ and the Receptionist’s', async () => {
@@ -1089,6 +1088,7 @@ describe('Correcting a payment method', () => {
     day: { expectedCash: number; expectedGcash: number; countedCash: number; variance: number };
     services: { bookingId: string; sale: { payments: Line[] } | null }[];
     voucherSales: { id: string; serials: string[]; total: number; payments: Line[] }[];
+    corrections: { label: string; detail: string | null; reason: string | null; byName: string | null; counted: { before: number | null; after: number | null } | null }[];
   };
 
   it('moves a closed day’s Cash to GCash when a sale was entered as the wrong method; Commission stays', async () => {
@@ -1128,6 +1128,20 @@ describe('Correcting a payment method', () => {
     detail = await (await admin.get(`/sales/day-detail?day=${day}`)).json<Detail>();
     expect(detail.day).toMatchObject({ expectedCash: 75000, expectedGcash: 0, variance: -75000 });
     expect(detail.services.find((s) => s.bookingId === bookingId)?.sale?.payments[0]).toMatchObject({ method: 'cash', gcashRef: null });
+
+    // Every correction to the day is listed, oldest first, with what changed, the count and the reason.
+    expect((await admin.post(`/days/${day}/counted`, { countedCash: 75000, reason: 'Recounted the drawer' })).status).toBe(200);
+    detail = await (await admin.get(`/sales/day-detail?day=${day}`)).json<Detail>();
+    expect(detail.corrections.map((x) => [x.label, x.detail, x.reason])).toEqual([
+      ['Payment method corrected', 'Swedish Massage · Cash → GCash', 'Companion paid both by GCash'],
+      ['Payment method corrected', 'Swedish Massage · GCash → Cash', 'Was cash after all'],
+      ['Cash count corrected', 'Count ₱0.00 → ₱750.00', 'Recounted the drawer'],
+    ]);
+    expect(detail.corrections[2]).toMatchObject({ counted: { before: 0, after: 75000 } });
+    expect(detail.corrections[0]!.byName).toBeTruthy();
+    // Another day lists none of them.
+    const other = await (await admin.get(`/sales/day-detail?day=${today()}`)).json<Detail>();
+    expect(other.corrections.filter((x) => ['Companion paid both by GCash', 'Was cash after all', 'Recounted the drawer'].includes(x.reason ?? ''))).toEqual([]);
   });
 
   it('corrects a Voucher sale’s payment, which the open day’s Day Close then counts as GCash', async () => {

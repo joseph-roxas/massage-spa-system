@@ -3,7 +3,7 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { businessDayOf, lastCompletedPayWeek, topUpNeeded } from '@spa/domain';
-import { cashTransfers, payrolls, users } from '@spa/db';
+import { cashTransfers, payrolls, staff, users } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { requireOpenDay } from '../lib/business-days';
@@ -75,9 +75,17 @@ export const cashRoutes = new Hono<AuthedEnv>()
   .get('/cash/transfers', zValidator('query', z.object({ from: isoDate, to: isoDate }), invalidInput), async (c) => {
     const { from, to } = c.req.valid('query');
     const rows = await c.var.db
-      .select({ t: cashTransfers, createdByName: sql<string>`${users.firstName} || ' ' || ${users.lastName}` })
+      .select({
+        t: cashTransfers,
+        createdByName: sql<string>`${users.firstName} || ' ' || ${users.lastName}`,
+        // Who a payroll payment went to, and which Pay Week it was for.
+        paidToName: sql<string | null>`${staff.firstName} || ' ' || ${staff.lastName}`,
+        payWeekStart: payrolls.weekStart,
+      })
       .from(cashTransfers)
       .leftJoin(users, eq(users.id, cashTransfers.createdBy))
+      .leftJoin(payrolls, eq(payrolls.id, cashTransfers.payrollId))
+      .leftJoin(staff, eq(staff.id, payrolls.staffId))
       .where(and(gte(cashTransfers.businessDay, from), lte(cashTransfers.businessDay, to)))
       .orderBy(desc(cashTransfers.createdAt))
       .limit(300);
@@ -92,6 +100,8 @@ export const cashRoutes = new Hono<AuthedEnv>()
       transfers: rows.map((r) => ({
         ...r.t,
         createdByName: r.createdByName,
+        paidToName: r.paidToName,
+        payWeekStart: r.payWeekStart,
         confirmedByName: confirmers.find((u) => u.id === r.t.confirmedBy)?.name ?? null,
       })),
     });

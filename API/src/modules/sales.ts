@@ -31,6 +31,7 @@ import {
   type TopUpPart,
 } from '@spa/domain';
 import {
+  auditLog,
   bookings,
   bookingTopUps,
   businessDays,
@@ -46,10 +47,12 @@ import {
   serviceSetAsides,
   services,
   staff,
+  users,
   voucherPayments,
   vouchers,
   voucherSales,
 } from '@spa/db';
+import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { openDayFor, requireOpenDay } from '../lib/business-days';
@@ -487,8 +490,10 @@ export const salesRoutes = new Hono<AuthedEnv>()
           .orderBy(asc(vouchers.serial))
       : [];
     const paymentLine = (p: { id: string; method: string; amount: number; gcashRef: string | null }) => ({ id: p.id, method: p.method, amount: p.amount, gcashRef: p.gcashRef });
+    const corrections = await dayCorrections(db, day);
     return c.json({
       day: dayRow ?? null,
+      corrections,
       voucherSales: soldVouchers.map(({ sale: v, serviceName }) => ({
         id: v.id,
         serviceName,
@@ -1108,3 +1113,123 @@ export const salesRoutes = new Hono<AuthedEnv>()
       })),
     });
   });
+
+/** What each correction on Correct sales is called on the day's list. */
+const CORRECTION_LABELS: Record<string, string> = {
+  'day.counted_corrected': 'Cash count corrected',
+  'day.reopen': 'Day reopened',
+  'sale.void': 'Checkout voided',
+  'booking.correct_start': 'Start time corrected',
+  'booking.correct_room': 'Room corrected',
+  'sale.correct_service': 'Service corrected',
+  'sale.remove_added_time': 'Added time removed',
+  'sale.remove_service': 'Service removed',
+  'sale.add_service': 'Service added',
+  'payment.correct_method': 'Payment method corrected',
+  'voucher_payment.correct_method': 'Voucher payment method corrected',
+  'payroll.release_not_from_shop': 'Payroll payment marked not from the shop’s cash',
+  'cash_advance.not_from_shop': 'Cash advance marked not from the shop’s cash',
+};
+
+type Json = Record<string, unknown> | null;
+const parse = (s: string | null): Json => {
+  try {
+    return s ? (JSON.parse(s) as Json) : null;
+  } catch {
+    return null;
+  }
+};
+const pesoText = (v: unknown) => (typeof v === 'number' ? `₱${(v / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—');
+const methodText = (m: unknown) => (m === 'gcash' ? 'GCash' : m === 'cash' ? 'Cash' : String(m ?? '—'));
+
+/**
+ * Every correction made to one Business Day, oldest first: when, by whom, what changed (with the count when it
+ * was the count that changed) and the reason given. Read from the audit log, so nothing new is stored.
+ */
+async function dayCorrections(db: DrizzleD1Database, day: string) {
+  const [dayBookings, daySales, dayPays] = await Promise.all([
+    db
+      .select({ id: bookings.id, guestName: bookings.guestName, serviceName: services.name })
+      .from(bookings)
+      .innerJoin(services, eq(services.id, bookings.serviceId))
+      .where(eq(bookings.businessDay, day)),
+    db.select({ id: sales.id, bookingId: sales.bookingId }).from(sales).where(eq(sales.businessDay, day)),
+    db.select({ id: payments.id, saleId: payments.saleId }).from(payments).where(eq(payments.businessDay, day)),
+  ]);
+  // Subqueries, not lists of ids: D1 allows only 100 bound values in a query.
+  const ofDay = (entity: string, table: typeof bookings | typeof sales | typeof payments | typeof voucherPayments) =>
+    sql`(${auditLog.entity} = ${entity} AND ${auditLog.entityId} IN (SELECT ${table.id} FROM ${table} WHERE ${table.businessDay} = ${day}))`;
+  const rows = await db
+    .select({ log: auditLog, byName: sql<string | null>`${users.firstName} || ' ' || ${users.lastName}` })
+    .from(auditLog)
+    .leftJoin(users, eq(users.id, auditLog.actorUserId))
+    .where(
+      and(
+        inArray(auditLog.action, Object.keys(CORRECTION_LABELS)),
+        sql`(
+          (${auditLog.entity} = 'business_day' AND ${auditLog.entityId} = ${day})
+          OR ${ofDay('booking', bookings)}
+          OR ${ofDay('sale', sales)}
+          OR ${ofDay('payment', payments)}
+          OR ${ofDay('voucher_payment', voucherPayments)}
+          OR (${auditLog.action} = 'payroll.release_not_from_shop' AND json_extract(${auditLog.beforeJson}, '$.release.businessDay') = ${day})
+          OR (${auditLog.action} = 'cash_advance.not_from_shop' AND json_extract(${auditLog.beforeJson}, '$.advance.businessDay') = ${day})
+        )`,
+      ),
+    )
+    .orderBy(asc(auditLog.createdAt));
+  const bookingOf = (saleId: string) => daySales.find((x) => x.id === saleId)?.bookingId ?? null;
+  const serviceLine = (bookingId: string | null) => {
+    const b = dayBookings.find((x) => x.id === bookingId);
+    return b ? `${b.serviceName}${b.guestName ? ` · ${b.guestName}` : ''}` : null;
+  };
+  return rows.map(({ log, byName }) => {
+    const before = parse(log.beforeJson);
+    const after = parse(log.afterJson);
+    let detail: string | null = null;
+    let counted: { before: number | null; after: number | null } | null = null;
+    switch (log.action) {
+      case 'day.counted_corrected':
+        counted = { before: (before?.countedCash as number | null) ?? null, after: (after?.countedCash as number | null) ?? null };
+        detail = `Count ${pesoText(counted.before)} → ${pesoText(counted.after)}`;
+        break;
+      case 'booking.correct_start':
+      case 'booking.correct_room':
+        detail = serviceLine(log.entityId);
+        break;
+      case 'sale.correct_service':
+      case 'sale.remove_added_time':
+      case 'sale.void': {
+        const line = serviceLine(bookingOf(log.entityId));
+        const price = before?.amountDue !== undefined && after?.amountDue !== undefined ? `${pesoText(before.amountDue)} → ${pesoText(after.amountDue)}` : null;
+        detail = [line, price].filter(Boolean).join(' · ') || null;
+        break;
+      }
+      case 'sale.remove_service':
+        detail = [serviceLine((after?.bookingId as string) ?? bookingOf(log.entityId)), before?.amountDue !== undefined ? pesoText(before.amountDue) : null].filter(Boolean).join(' · ') || null;
+        break;
+      case 'sale.add_service':
+        detail = [serviceLine((after?.bookingId as string) ?? null), after?.amountDue !== undefined ? pesoText(after.amountDue) : null].filter(Boolean).join(' · ') || null;
+        break;
+      case 'payment.correct_method': {
+        const sale = dayPays.find((p) => p.id === log.entityId)?.saleId;
+        detail = [serviceLine(sale ? bookingOf(sale) : null), `${methodText(before?.method)} → ${methodText(after?.method)}`].filter(Boolean).join(' · ');
+        break;
+      }
+      case 'voucher_payment.correct_method':
+        detail = `${methodText(before?.method)} → ${methodText(after?.method)}`;
+        break;
+      case 'payroll.release_not_from_shop': {
+        const release = before?.release as { amount?: number } | undefined;
+        detail = release?.amount !== undefined ? pesoText(release.amount) : null;
+        break;
+      }
+      case 'cash_advance.not_from_shop': {
+        const advance = before?.advance as { amount?: number } | undefined;
+        detail = advance?.amount !== undefined ? pesoText(advance.amount) : null;
+        break;
+      }
+    }
+    return { id: log.id, at: log.createdAt, byName, action: log.action, label: CORRECTION_LABELS[log.action]!, detail, counted, reason: log.reason };
+  });
+}

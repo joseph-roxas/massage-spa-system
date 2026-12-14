@@ -175,25 +175,43 @@ function Adjustments({ payroll: p }: { payroll: Payroll }) {
 const shortDay = (d: string) => new Date(`${d}T00:00:00+08:00`).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', weekday: 'short', month: 'short', day: 'numeric' });
 
 function TherapistDays({ days }: { days: TherapistDay[] }) {
+  const relief = days.some((d) => d.reliefPay);
+  const shifts = days.flatMap((d) => (d.relief ? [d.relief] : []));
   return (
-    <table className="w-full">
-      <thead>
-        <tr className="border-b border-stone-200">
-          <th className={th}>Day</th>
-          <th className={`${th} text-right`}>Guests</th>
-          <th className={`${th} text-right`}>Commission</th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-stone-100">
-        {days.map((d) => (
-          <tr key={d.date} className={d.services ? '' : 'text-stone-400'}>
-            <td className={td}>{shortDay(d.date)}</td>
-            <td className={`${td} text-right tabular-nums`}>{d.services || '—'}</td>
-            <td className={`${td} text-right tabular-nums`}>{d.commission ? peso(d.commission) : '—'}</td>
+    <div className="space-y-4">
+      <table className="w-full">
+        <thead>
+          <tr className="border-b border-stone-200">
+            <th className={th}>Day</th>
+            <th className={`${th} text-right`}>Guests</th>
+            <th className={`${th} text-right`}>Commission</th>
+            {relief && <th className={`${th} text-right`}>Relief pay</th>}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody className="divide-y divide-stone-100">
+          {days.map((d) => (
+            <tr key={d.date} className={d.services || d.reliefPay ? '' : 'text-stone-400'}>
+              <td className={td}>
+                {shortDay(d.date)}
+                {d.reliefPay ? <span className="block text-xs text-stone-500">Relief Shift (front desk)</span> : null}
+              </td>
+              <td className={`${td} text-right tabular-nums`}>{d.services || '—'}</td>
+              <td className={`${td} text-right tabular-nums`}>{d.commission ? peso(d.commission) : '—'}</td>
+              {relief && <td className={`${td} text-right tabular-nums`}>{d.reliefPay ? peso(d.reliefPay) : '—'}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {shifts.length > 0 && (
+        <div className="space-y-1">
+          <h3 className="text-sm font-semibold">Relief Shifts</h3>
+          <p className="text-xs text-stone-500">
+            Paid at the Minimum Wage Rate of {peso(shifts[0]!.dailyRate)} a day under the Receptionist&rsquo;s shift rules: late and undertime come off, Overtime and Holiday premiums are added.
+          </p>
+          <ReceptionistDays days={shifts} />
+        </div>
+      )}
+    </div>
   );
 }
 

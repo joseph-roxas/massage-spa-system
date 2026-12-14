@@ -1281,7 +1281,7 @@ The staff printouts moved to §40 (`cr-24`).
 
 ## 40. Staff printouts: Staff profile, certificate on file, Certificate of Employment (`cr-24`)
 
-**Status (2026-12-14): start here.** `cr-23` (§39) is merged (`main` `1695ceb`); `cr-24` starts from it. Pushed, not merged. Migration `0046_staff_printouts` (next 0047). 292 domain and 270 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-14): start here.** `cr-23` (§39) is merged (`main` `1695ceb`); `cr-24` starts from it. Pushed, not merged. Migration `0046_staff_printouts` (next 0047). 293 domain and 270 API tests pass; typecheck, lint and build are clean.
 
 The owner approved the samples (Staff profile, certificate, COE) and asked for a header like the payroll printouts with the owner as signatory. Settings → Staff → a staff member → **Print…** opens `/staff/:id/print?doc=profile|certificate|coe` (Super Admin, `settings.manage`), with a Print button; the app's menu is left off the paper.
 
@@ -1294,6 +1294,8 @@ The owner approved the samples (Staff profile, certificate, COE) and asked for a
 Wording rules live in `packages/domain/src/staff-print.ts` with tests. API tests: scan link https only and cleared by an empty link, resign date rules, signatory saved and left alone when not sent. Checked in a browser on a local copy with a made-up person: profile, COE with pay and purpose, certificate page with a non-image link, the Print… panel.
 
 6. **Inventory search** (Stock tab): a search box over item names (every word must appear). Typing the first letter sets the kind to All kinds, the stock filter to All items and unticks Only low, so e.g. every towel shows; the filters can be narrowed again while searching. UI only.
+
+7. **A Therapist's Relief Shifts on the Payslip.** Relief pay was worked out per day (Receptionist rules at the Minimum Wage Rate) but only the day's total was kept, so the Payslip showed one Relief pay line. Each Therapist day now keeps the Relief Shift's own figures (`TherapistDay.relief`, in `breakdown_json`), and the Payslip shows a Relief pay column, "Relief Shift (front desk)" on those days, and a Relief Shifts table: late / undertime, Overtime minutes and pay, and each day's pay. Drafts pick it up when generated again; approved Payrolls keep what they had. No migration. Tests in `payroll.test.ts` (domain) and `relief.test.ts`.
 
 **After deploy:** the owner sets Signatory and title in Settings → Business, and adds resign dates and scan links where wanted.
 

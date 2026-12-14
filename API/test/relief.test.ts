@@ -79,11 +79,16 @@ describe('Relief Shifts', () => {
     await punched(t, mon!, '14:00', '17:00', true);
     await punched(t, mon!, '17:00', '23:00');
     await desk.post(`/payroll/weeks/${tw().start}/generate`, { kind: 'therapist' });
-    const { payrolls } = await json<{ payrolls: { staffId: string; gross: number; lines: { earnings: Record<string, number> } }[] }>(await desk.get(`/payroll/weeks/${tw().start}`));
+    const { payrolls } = await json<{ payrolls: { id: string; staffId: string; gross: number; lines: { earnings: Record<string, number> } }[] }>(await desk.get(`/payroll/weeks/${tw().start}`));
     const p = payrolls.find((x) => x.staffId === t)!;
     // ₱582 + ₱582 × 180/480
     expect(p.lines.earnings).toMatchObject({ reliefPay: 58200 + 21825, commission: 0 });
     expect(p.gross).toBe(80025);
+    // The Payslip shows how each Relief Shift was paid, day by day.
+    const { payroll } = await json<{ payroll: { days: { date: string; reliefPay?: number; relief?: { total: number; dailyRate: number; worked: boolean; overtimeMin: number } }[] } }>(await owner.get(`/payrolls/${p.id}`));
+    const day = (d: string) => payroll.days.find((x) => x.date === d)!;
+    expect(day(sun!)).toMatchObject({ reliefPay: 58200, relief: { total: 58200, dailyRate: 58200, worked: true, overtimeMin: 0 } });
+    expect(day(mon!).relief).toMatchObject({ total: 21825, worked: true });
   });
 
   it('pay a short-cover Outside Reliever in cash when the Receptionist returns', async () => {

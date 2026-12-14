@@ -242,7 +242,7 @@ async function therapistWeek(db: Db, record: Staff, week: PayWeek, override?: nu
     gov: weeklyDeductions(person, rates, week.end, as.ends),
     cashAdvances: taken,
     adjustments: sumOf(adjustments.get(person.id)),
-    relief: relief.filter((d) => mine(d.date)).map((d) => ({ date: d.date, pay: d.total })),
+    relief: relief.filter((d) => mine(d.date)).map((d) => ({ date: d.date, pay: d.total, detail: d })),
     commissionBefore: before?.gross ?? 0,
     // Away for the whole week still owes its Government Deductions; someone who has left or not yet started doesn't.
     // A Therapist term that ended in a role change is not leaving (ADR 0011).

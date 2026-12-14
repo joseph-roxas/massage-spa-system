@@ -63,6 +63,8 @@ export type TherapistDay = {
   holidayExtra: Centavos;
   /** Pay for a Relief Shift that day, at the Minimum Wage Rate; not Commission. */
   reliefPay?: Centavos;
+  /** How that Relief pay was worked out (late, undertime, Overtime, Holiday premium), for the Payslip. */
+  relief?: ReceptionistDay;
 };
 
 export type PayrollTotals = {
@@ -102,8 +104,8 @@ export function therapistPayroll(input: {
   cashAdvances: number;
   /** Σ of the week's Adjustments, signed. */
   adjustments?: number;
-  /** Relief pay per Business Day, for Relief Shifts this week. */
-  relief?: readonly { date: IsoDate; pay: number }[];
+  /** Relief pay per Business Day, for Relief Shifts this week, with how each was worked out. */
+  relief?: readonly { date: IsoDate; pay: number; detail?: ReceptionistDay }[];
   /** Commission for this week's days before Go-live, entered by hand. */
   commissionBefore?: number;
   /**
@@ -115,12 +117,14 @@ export function therapistPayroll(input: {
   const days = daysOf(input.week).map((date) => {
     const mine = input.commissions.filter((c) => c.businessDay === date);
     const reliefPay = sum((input.relief ?? []).filter((r) => r.date === date).map((r) => r.pay));
+    const detail = (input.relief ?? []).find((r) => r.date === date && r.detail)?.detail;
     return {
       date,
       services: mine.length,
       commission: sum(mine.map((c) => c.amount)) as Centavos,
       holidayExtra: sum(mine.map((c) => c.holidayExtra ?? 0)) as Centavos,
       ...(reliefPay ? { reliefPay: reliefPay as Centavos } : {}),
+      ...(reliefPay && detail ? { relief: detail } : {}),
     };
   });
   const commissionBefore = (input.commissionBefore ?? 0) as Centavos;

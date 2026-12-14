@@ -1237,6 +1237,8 @@ Asked 2026-12-12: the owner was unsure how to split each Therapist's refund by a
 
 **The refunds** (worked out 2026-12-12 from production payrolls, read-only): each enrolled Therapist was charged ₱204.50 a week (SSS ₱92, PhilHealth ₱62.50, Pag-IBIG ₱50) until go-live and ₱170 a week (₱80, ₱50, ₱40) for the November system weeks; the true monthly share is ₱850 (₱400, ₱250, ₱200). January–October: SSS −₱44, PhilHealth +₱187.50, Pag-IBIG +₱150; November (one flat week and four system weeks): +₱12, +₱12.50, +₱10. So **₱328.00: SSS −₱32.00, PhilHealth +₱200.00, Pag-IBIG +₱160.00**, the same for each, except one Therapist whose March was not remitted (₱155.50: −₱92.00, +₱137.50, +₱110.00, if March stays unremitted and those weeks come off what they owe). The Not Enrolled Therapist has none. Names and the open question are in the local `docs/HANDOFF.md`.
 
+**Not built:** recording a collection of leftover Deferred Deductions on a Receptionist Payroll (the deduction ledger only takes collections from Therapist Payrolls and the Year-end Bonus). Not needed for the production pair, whose bonus clears what is owed.
+
 **Pick up here:** the owner approves and pushes; Deploy all applies 0044. Then load the refunds on production (local scratch script, see `docs/HANDOFF.md`); the owner sets the refund payout date to Dec 16, checks the Year-end Bonus table (no recompute needed: recomputing after Dec 13 would stretch the period), prints and pays on Dec 16.
 
 ## 38. One Staff record per person, with an Employment History (`cr-23`)
@@ -1251,6 +1253,8 @@ Asked 2026-12-14: a role change made the owner deactivate a record and add a sec
 4. **Merge** (`GET`/`POST /settings/staff/:id/merge`, Super Admin): the older record keeps its id; every row of the other moves onto it (`STAFF_REFS`, checked by a test against the database's foreign keys), the audit log is re-pointed, the other is deleted and a `staff.merge` audit row keeps it, all in one D1 batch with `defer_foreign_keys`. The preview lists what moves and the history after; it refuses clashes and work on the wrong side of the date.
 5. **Screens:** Settings → Staff → Role & history (the history, Change role with where the Pay Weeks fall, Undo) and Merge… on an inactive record; My Pay labels each Payslip's role when there is more than one.
 6. Tests: domain (the shared Sunday, a mid-week change, the month split, merging terms) and API (both Pay Weeks around a change, the guards and undo, DTR rights, merge without changing a figure, clashes, every Staff id column listed).
+
+**Not built:** recording a collection of leftover Deferred Deductions on a Receptionist Payroll (the deduction ledger only takes collections from Therapist Payrolls and the Year-end Bonus). Not needed for the production pair, whose bonus clears what is owed.
 
 **Pick up here:** the owner approves and pushes; Deploy all applies 0045. After the last Therapist Payroll before the change is released and the Year-end Bonuses are paid, merge the production pair from Settings → Staff (details in the local `docs/HANDOFF.md`). In January, recompute 2026 13th Month Pay to add the December days after the change.
 

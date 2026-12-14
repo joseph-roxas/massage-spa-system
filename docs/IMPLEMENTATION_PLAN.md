@@ -1293,5 +1293,7 @@ The owner approved the samples (Staff profile, certificate, COE) and asked for a
 
 Wording rules live in `packages/domain/src/staff-print.ts` with tests. API tests: scan link https only and cleared by an empty link, resign date rules, signatory saved and left alone when not sent. Checked in a browser on a local copy with a made-up person: profile, COE with pay and purpose, certificate page with a non-image link, the Print… panel.
 
+6. **Inventory search** (Stock tab): a search box over item names (every word must appear). Typing the first letter sets the kind to All kinds, the stock filter to All items and unticks Only low, so e.g. every towel shows; the filters can be narrowed again while searching. UI only.
+
 **After deploy:** the owner sets Signatory and title in Settings → Business, and adds resign dates and scan links where wanted.
 

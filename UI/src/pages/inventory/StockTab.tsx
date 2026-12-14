@@ -371,10 +371,22 @@ export function StockTab() {
   const [lowOnly, setLowOnly] = useState(false);
   // Opens on what is in storage, the stock that can still be sent to the shop.
   const [where, setWhere] = useState<Where>('storage');
+  const [search, setSearch] = useState('');
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (i: Item) => words.every((w) => i.name.toLowerCase().includes(w));
+  // Typing a search looks through every item, whatever the kind or where it is kept.
+  function typeSearch(text: string) {
+    if (text.trim() && !search.trim()) {
+      setKind('');
+      setWhere('all');
+      setLowOnly(false);
+    }
+    setSearch(text);
+  }
   const items = data?.items ?? [];
   const all = items.filter((i) => i.active || i.shop > 0 || i.storage > 0);
   const rows = all
-    .filter((i) => (!kind || i.kind === kind) && (!lowOnly || i.low) && WHERE[where].keep(i))
+    .filter((i) => (!kind || i.kind === kind) && (!lowOnly || i.low) && WHERE[where].keep(i) && matches(i))
     .sort((a, b) => a.name.localeCompare(b.name));
   // Counts what ticking the box would list, so the number matches.
   const lowCount = all.filter((i) => i.low && (!kind || i.kind === kind) && WHERE[where].keep(i)).length;
@@ -398,6 +410,7 @@ export function StockTab() {
       >
         {error && <Alert>{error.message}</Alert>}
         <div className="mb-3 flex flex-wrap items-center gap-4 text-sm">
+          <Input type="search" value={search} onChange={(e) => typeSearch(e.target.value)} placeholder="Search items, e.g. towel" aria-label="Search items" className="w-56" />
           <Select value={kind} onChange={(e) => setKind(e.target.value as ItemKind | '')} className="w-48">
             <option value="">All kinds</option>
             {Object.entries(ITEM_KIND_LABELS).map(([k, label]) => (
@@ -432,6 +445,13 @@ export function StockTab() {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={6} className={`${td} text-stone-500`}>
+                    {words.length ? `No items match “${search.trim()}”.` : 'No items here.'}
+                  </td>
+                </tr>
+              )}
               {rows.map((i) => (
                 <Fragment key={i.id}>
                   <tr>

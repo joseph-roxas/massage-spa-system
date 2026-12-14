@@ -218,7 +218,7 @@ describe('Merging two records of one person', () => {
 
     const figures = async () =>
       env.DB.prepare(
-        `SELECT (SELECT group_concat(week_start || ':' || kind || ':' || gross || ':' || net, ',') FROM (SELECT * FROM payrolls ORDER BY week_start)) AS p,
+        `SELECT (SELECT group_concat(week_start || ':' || kind || ':' || gross || ':' || net, ',') FROM (SELECT * FROM payrolls ORDER BY week_start, kind, gross, net)) AS p,
                 (SELECT sum(amount) FROM deduction_ledger) AS d, (SELECT sum(amount) FROM ca_ledger) AS ca, (SELECT sum(commission_amount) FROM sales) AS s`,
       ).first();
     const before = await figures();

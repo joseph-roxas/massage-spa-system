@@ -541,6 +541,10 @@ function StaffRow({ member }: { member: StaffMember }) {
 export function StaffSettings() {
   const { data, error } = useStaff();
   const [adding, setAdding] = useState(false);
+  const [show, setShow] = useState<'active' | 'inactive' | 'all'>('active');
+  const everyone = data?.staff ?? [];
+  const counts = { active: everyone.filter((s) => s.active).length, inactive: everyone.filter((s) => !s.active).length, all: everyone.length };
+  const shown = everyone.filter((s) => show === 'all' || s.active === (show === 'active'));
   return (
     <Card title="Staff" actions={!adding && <Button onClick={() => setAdding(true)}>Add staff member</Button>}>
       <p className="mb-4 text-sm text-stone-500">
@@ -555,8 +559,30 @@ export function StaffSettings() {
       )}
       {data?.staff.length === 0 && !adding && <p className="text-sm text-stone-500">No staff yet. Add your therapists and receptionist.</p>}
       {!!data?.staff.length && (
-        <div>
-          <table className="w-full">
+        <div className="space-y-3">
+          <div className="flex w-fit flex-wrap gap-0.5 rounded-md border border-stone-300 bg-white p-0.5 text-sm" role="group" aria-label="Show">
+            {(
+              [
+                ['active', 'Active'],
+                ['inactive', 'Inactive'],
+                ['all', 'All'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={show === key}
+                onClick={() => setShow(key)}
+                className={`rounded px-3 py-1.5 ${show === key ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}
+              >
+                {label} ({counts[key]})
+              </button>
+            ))}
+          </div>
+          {shown.length === 0 ? (
+            <p className="text-sm text-stone-500">{show === 'inactive' ? 'No inactive staff.' : 'No active staff.'}</p>
+          ) : (
+            <table className="w-full">
             <thead>
               <tr className="border-b border-stone-200">
                 <th className={th}>Name</th>
@@ -568,9 +594,10 @@ export function StaffSettings() {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
-              {data.staff.map((s) => <StaffRow key={s.id} member={s} />)}
+              {shown.map((s) => <StaffRow key={s.id} member={s} />)}
             </tbody>
           </table>
+          )}
         </div>
       )}
     </Card>

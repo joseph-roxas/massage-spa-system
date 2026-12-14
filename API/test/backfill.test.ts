@@ -90,6 +90,10 @@ describe('Backfill', () => {
     await admin.send('PUT', `/backfill/months/${M}`, month());
     const { report } = await json<{ report: { rows: { date: string; guests: number; paidOut: number | null; toHandOver: number | null }[] } }>(await admin.get(`/reports/daily-sales?from=${M}-02&to=${M}-02`));
     expect(report.rows).toEqual([expect.objectContaining({ date: `${M}-02`, guests: 12, paidOut: null, handedOver: null, toHandOver: null })]);
+    // Total sales is Services paid plus Vouchers sold, on an imported day too.
+    const [only] = report.rows as unknown as { services: number; vouchers: number; totalSales: number }[];
+    expect(only!.vouchers).toBeGreaterThan(0);
+    expect(only!.totalSales).toBe(only!.services + only!.vouchers);
     const guests = await json<{ report: { rows: { guests: number }[] } }>(await admin.get(`/reports/guests?from=${M}-02&to=${M}-03`));
     expect(guests.report.rows.map((r) => r.guests)).toEqual([12, 12]);
   });

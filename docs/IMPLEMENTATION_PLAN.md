@@ -1260,7 +1260,7 @@ Asked 2026-12-14: a role change made the owner deactivate a record and add a sec
 
 ## 39. Grouped menu, Help page, the owner's Cash, Correct sales and Daily sales changes, and the Receptionist's Cash Advance (`cr-23`)
 
-**Status (2026-12-14): start here.** `cr-22` (§38) is merged (`main` `d580fe3`); `cr-23` starts from it. Pushed, not merged. No migration (next is still 0046). 286 domain and 267 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-14): start here.** `cr-22` (§38) is merged (`main` `d580fe3`); `cr-23` starts from it. Pushed, not merged. No migration (next is still 0046). 286 domain and 267 API tests pass (after item 9); typecheck, lint and build are clean.
 
 Asked 2026-12-14. The owner wants a menu that is easy to scan and a Help page the new Receptionist can look things up in, after three real mix-ups at Day Close: payroll paid from the drawer after the count was typed, a payroll payment typed ₱100 too high (the ₱100 paid the next day), and the handover amount typed as the drawer count.
 
@@ -1274,5 +1274,7 @@ Asked 2026-12-14. The owner wants a menu that is easy to scan and a Help page th
 7. **The Receptionist's Cash Advance follows the Therapist rule** (owner's decision 2026-12-14, ADR 0012): only out of last week's (Sunday to Saturday) Payroll once it is generated and while it is still a draft, up to its net pay before advances, and that Payroll takes it back in full. Refused before it is generated (`no_payroll`), once it is approved (`no_payroll`), and while an approved Receptionist Payroll is not fully released (`payroll_unreleased`). Still Super Admin only (`payroll.receptionist.manage`). `receptionistCap` in `payroll.ts`; `GET /cash-advances/balances` sends `cap` and `unreleased` for the Receptionist too; the payslip lists the week's advances. A balance from before this rule (opening or older advances) is still repaid by the standing CA Repayment, and `PUT /payrolls/:id/ca-repayment` can't go below the week's own advances (`below_advances`); the Cash Advances tab shows "Repays ₱X a week" only while such a balance remains. GLOSSARY (Cash Advance, CA Repayment) and the Help guide follow. Test: refused before the payroll exists, capped at its net, taken back in full and kept when generated again, refused while approved and unreleased and after release, balance back to zero. The merge test in `employment.test.ts` now sorts payrolls fully (it failed now and then on ties).
 
 8. **Staff list filter** (Settings → Staff): Active (the default), Inactive or All, each with its count. UI only; Merge… shows on inactive records, so an old record to merge is under Inactive.
+
+9. **Daily sales: Total sales** after Vouchers sold, before GCash in: Services paid plus Vouchers sold, on imported days too. Tests in `sales.test.ts`, `reports.test.ts` and `backfill.test.ts`.
 
 **Still to do on this branch:** the staff printouts (Staff profile, Certificate, COE): samples shown to the owner, waiting for approval.

@@ -622,9 +622,9 @@ describe('Sales Cash, petty cash and handovers', () => {
     const { report } = await json<{ report: Daily }>(await desk.get(`/reports/daily-sales?from=${today()}&to=${today()}`));
     const inShop = (await json<Summary>(await desk.get('/cash/summary'))).salesCash;
     expect(inShop).toBe(320000);
-    expect(report.rows).toEqual([expect.objectContaining({ date: today(), guests: 1, services: 50000, cash: 50000, paidOut: 30000, handedOver: 200000, toHandOver: inShop })]);
+    expect(report.rows).toEqual([expect.objectContaining({ date: today(), guests: 1, services: 50000, totalSales: 50000, cash: 50000, paidOut: 30000, handedOver: 200000, toHandOver: inShop })]);
     expect(report.totals.toHandOver).toBe(inShop);
-    expect(report.columns.map((c) => c.key)).toEqual(['date', 'guests', 'discounts', 'services', 'vouchers', 'gcash', 'cash', 'paidOut', 'toHandOver', 'handedOver', 'closeNote']);
+    expect(report.columns.map((c) => c.key)).toEqual(['date', 'guests', 'discounts', 'services', 'vouchers', 'totalSales', 'gcash', 'cash', 'paidOut', 'toHandOver', 'handedOver', 'closeNote']);
     expect(report.columns.every((c) => c.definition)).toBe(true);
   });
 

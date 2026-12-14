@@ -1243,7 +1243,7 @@ Asked 2026-12-12: the owner was unsure how to split each Therapist's refund by a
 
 ## 38. One Staff record per person, with an Employment History (`cr-22`)
 
-**Status (2026-12-14): pushed, not merged.** Starts from `main` `cb0c89d` (§37). Migration `0045_employment_terms` (next 0046). The grouped menu and Help page, planned but not started, takes the next CR and touches none of these files.
+**Status (2026-12-14), superseded by §39's status:** `cr-22` is merged (`main` `d580fe3`). **Before:** pushed, not merged. Starts from `main` `cb0c89d` (§37). Migration `0045_employment_terms` (next 0046). The grouped menu and Help page, planned but not started, takes the next CR and touches none of these files.
 
 Asked 2026-12-14: a role change made the owner deactivate a record and add a second one for the same person; the owner wants one record per person (ADR 0011). Owner's choices: history on its own table with a copy of the current role on `staff`; join existing pairs with a Merge action; Deferred Deductions kept after a change and collected only when the owner chooses; 13th Month Pay for the days after a change in December carried into January (recompute the year in January: paid lines stay); My Pay shows every role's Payslips; no future-dated changes.
 
@@ -1260,7 +1260,7 @@ Asked 2026-12-14: a role change made the owner deactivate a record and add a sec
 
 ## 39. Grouped menu, Help page, the owner's Cash, Correct sales and Daily sales changes, and the Receptionist's Cash Advance (`cr-23`)
 
-**Status (2026-12-14): branch `cr-23`, not pushed.** It starts from `cr-22` (§38, `8863f6d`) and holds its commits, so `cr-22` must be merged first; after that, `cr-23`'s PR shows only its own changes. No migration (next is still 0046). 286 domain and 267 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-14): start here.** `cr-22` (§38) is merged (`main` `d580fe3`); `cr-23` starts from it. Pushed, not merged. No migration (next is still 0046). 286 domain and 267 API tests pass; typecheck, lint and build are clean.
 
 Asked 2026-12-14. The owner wants a menu that is easy to scan and a Help page the new Receptionist can look things up in, after three real mix-ups at Day Close: payroll paid from the drawer after the count was typed, a payroll payment typed ₱100 too high (the ₱100 paid the next day), and the handover amount typed as the drawer count.
 

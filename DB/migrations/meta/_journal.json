@@ -337,6 +337,13 @@
       "when": 1797314635798,
       "tag": "0047_staff_leaving_phonebook",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1797321006632,
+      "tag": "0048_leave",
+      "breakpoints": true
     }
   ]
 }

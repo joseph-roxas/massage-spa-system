@@ -25,6 +25,8 @@ import { CorrectSalesPage } from './pages/CorrectSalesPage';
 import { PaperSheetPage } from './pages/PaperSheetPage';
 import { PayslipPage } from './pages/payroll/PayslipPage';
 import { MyPayPage, MyPayslipPage } from './pages/MyPayPage';
+import { LeavePage } from './pages/LeavePage';
+import { MyLeavePage } from './pages/MyLeavePage';
 import { GuestPage, GuestsPage } from './pages/GuestsPage';
 import { PhonebookPage } from './pages/PhonebookPage';
 import { SettingsLayout } from './pages/settings/SettingsLayout';
@@ -224,6 +226,22 @@ const router = createBrowserRouter([
         element: (
           <RequireCapability capability="payroll.view_own">
             <MyPayslipPage />
+          </RequireCapability>
+        ),
+      },
+      {
+        path: '/my-leave',
+        element: (
+          <RequireCapability capability="leave.file">
+            <MyLeavePage />
+          </RequireCapability>
+        ),
+      },
+      {
+        path: '/leave',
+        element: (
+          <RequireCapability capability="leave.approve">
+            <LeavePage />
           </RequireCapability>
         ),
       },

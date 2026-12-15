@@ -344,6 +344,21 @@ Receptionist time missing from the 2:00–11:00pm shift (late arrival or early l
 **Rest Day**:
 The Receptionist's weekly day off (Sunday); working it earns a Rest Day premium.
 
+**Leave Request**:
+One day off that the Receptionist files, as Paid Leave or Unpaid Leave, with a reason. The Super Admin approves or declines it; the Receptionist can withdraw it until then. Not filed for a Rest Day.
+_Avoid_: Leaving (that is a Staff member's last day)
+
+**Paid Leave**:
+A day off paid at the Receptionist's daily rate, 5 each calendar year from 2027 (the contract's service incentive leave). Approved, it is on its Pay Week's Payroll, or the next one not yet approved, and counts toward 13th Month Pay.
+_Avoid_: SIL, vacation leave, sick leave
+
+**Unpaid Leave**:
+An approved day off without pay; never counted against the 5 days of Paid Leave.
+
+**Unused Leave**:
+Paid Leave earned and not taken, paid in cash after the year ends, or on Leaving or a Role change away from Receptionist, pro-rated for the part of the year held. Put on a Payroll as an Adjustment, so not part of 13th Month Pay.
+_Avoid_: Leave conversion, SIL pay
+
 **Year-end Bonus**:
 A Therapist's discretionary December payment: their total Commission since last year's cut-off times a percentage chosen by the Super Admin, less any Deferred Deductions, plus their Government Deduction Refund in 2026. Its printout says in plain words why each is there. The Receptionist gets 13th Month Pay instead.
 _Avoid_: Therapist 13th month

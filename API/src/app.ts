@@ -17,6 +17,7 @@ import { salesRoutes } from './modules/sales';
 import { dayRoutes } from './modules/days';
 import { voucherRoutes } from './modules/vouchers';
 import { payrollRoutes } from './modules/payroll';
+import { leaveRoutes } from './modules/leave';
 import { payrollTotalsRoutes } from './modules/payrollTotals';
 import { inventoryRoutes } from './modules/inventory';
 import { expenseRoutes } from './modules/expenses';
@@ -72,6 +73,7 @@ export function createApp(deps: AppDeps = {}) {
     .route('/', dayRoutes)
     .route('/', voucherRoutes)
     .route('/', payrollRoutes)
+    .route('/', leaveRoutes)
     .route('/', payrollTotalsRoutes)
     .route('/', inventoryRoutes)
     .route('/', expenseRoutes)

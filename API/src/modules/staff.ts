@@ -34,6 +34,8 @@ import { nowIso } from '../lib/time';
 import { basisPoints, centavos, hhmm, isoDate, notInPast, personName } from '../lib/validation';
 import { requireAuth, requireCapability } from '../auth/middleware';
 import { hashPassword } from '../auth/password';
+import { cancelLeaveFrom, openPayout, strandedLeave } from '../lib/leave';
+import { refreshDraftFor } from './payroll';
 import { endAllSessions } from '../auth/session';
 
 const manage = requireCapability('settings.manage');
@@ -283,6 +285,9 @@ const mergeBody = z.object({ otherId: z.string().min(1), from: isoDate });
 
 const roleName = (k: TermRow['kind']) => (k === 'therapist' ? 'Therapist' : k === 'receptionist' ? 'Receptionist' : 'Outside Reliever');
 const wasTherapist = (terms: readonly TermRow[]) => terms.some((t) => t.kind === 'therapist');
+/** Unused leave was worked out from their role and last day, so neither changes while it waits on a draft. */
+const payoutFirst = (name: string) => `${name}’s unused leave is on a Payroll not approved yet. Take it off on the Leave page first, then pay it again after this change.`;
+const dayAfter = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 const termOut = ({ createdBy: _b, ...t }: TermRow) => t;
 
 type TermSource = Pick<TermFields, 'kind' | 'therapistClass' | 'isOnCall' | 'dailyRate' | 'govSss' | 'govPhic' | 'govPagibig'> & Partial<TermFields>;
@@ -402,6 +407,9 @@ export const staffRoutes = new Hono<AuthedEnv>()
     const login = person.active && person.userId ? await db.select({ id: users.id, status: users.status }).from(users).where(eq(users.id, person.userId)).get() : undefined;
     const after = { active: false, resignedOn: lastDay, leaveReason: reason, leaveNote: note ?? null };
     const disabling = login?.status === 'active';
+    if (!person.active && lastDay !== person.resignedOn && (await openPayout(db, person.id))) return fail(c, 409, 'leave_payout', payoutFirst(person.displayName));
+    // Leave after the last day goes; what they earned and didn't use shows under Leave, pro-rated.
+    const leave = await cancelLeaveFrom(db, person.id, dayAfter(lastDay), c.var.user.id, 'After the last day worked');
     await db.batch([
       db.update(staff).set(after).where(eq(staff.id, person.id)),
       auditInsert(db, {
@@ -419,7 +427,9 @@ export const staffRoutes = new Hono<AuthedEnv>()
             auditInsert(db, { actorUserId: c.var.user.id, action: 'user.disable', entity: 'user', entityId: login.id, before: { status: 'active' }, after: { status: 'disabled' } }),
           ]
         : []),
+      ...leave.statements,
     ]);
+    for (const week of leave.weeks) await refreshDraftFor(db, person.id, week, c.var.user.id);
     return c.json({ ok: true, loginDisabled: disabling });
   })
 
@@ -429,6 +439,7 @@ export const staffRoutes = new Hono<AuthedEnv>()
     const person = await db.select().from(staff).where(eq(staff.id, c.req.param('id'))).get();
     if (!person) return fail(c, 404, 'not_found', 'Staff member not found.');
     if (person.active) return fail(c, 409, 'active', `${person.displayName} is already active.`);
+    if (await openPayout(db, person.id)) return fail(c, 409, 'leave_payout', payoutFirst(person.displayName));
     const after = { active: true, resignedOn: null, leaveReason: null, leaveNote: null };
     await db.batch([
       db.update(staff).set(after).where(eq(staff.id, person.id)),
@@ -506,6 +517,10 @@ export const staffRoutes = new Hono<AuthedEnv>()
       const served = await db.select({ day: sales.businessDay }).from(sales).where(and(eq(sales.therapistId, person.id), gte(sales.businessDay, input.from))).orderBy(asc(sales.businessDay)).get();
       if (served) return fail(c, 409, 'has_services', `${person.displayName} has services as a Therapist on ${served.day}. Pick a date after it.`);
     }
+    if (await openPayout(db, person.id)) return fail(c, 409, 'leave_payout', payoutFirst(person.displayName));
+    const stranded = await strandedLeave(db, person.id, input.from);
+    if (stranded) return fail(c, 409, 'leave_unpaid', `${person.displayName}’s paid leave on ${stranded.day} is still to be paid on the Receptionist Payroll for the week of ${stranded.payWeekStart}. Pick a date after that week starts.`);
+    const leave = await cancelLeaveFrom(db, person.id, input.from, c.var.user.id, 'Changed role');
     const now = nowIso();
     const id = crypto.randomUUID();
     // Someone from before Employment History gets their first term written down now.
@@ -517,7 +532,9 @@ export const staffRoutes = new Hono<AuthedEnv>()
       db.insert(employmentTerms).values({ id, staffId: person.id, startsOn: input.from, endsOn: null, ...fields, note: input.note || null, createdAt: now, createdBy: c.var.user.id }),
       db.update(staff).set(fields).where(eq(staff.id, person.id)),
       auditInsert(db, { actorUserId: c.var.user.id, action: 'staff.role_change', entity: 'staff', entityId: person.id, before: termFieldsOf(person), after: { from: input.from, ...fields, note: input.note || null } }),
+      ...leave.statements,
     ]);
+    for (const week of leave.weeks) await refreshDraftFor(db, person.id, week, c.var.user.id);
     return c.json({ id }, 201);
   })
 
@@ -532,6 +549,7 @@ export const staffRoutes = new Hono<AuthedEnv>()
     if (!latest || !previous) return fail(c, 409, 'nothing_to_undo', 'There is no role change to undo.');
     const paid = await paidFrom(db, person.id, latest.kind, latest.startsOn);
     if (paid) return fail(c, 409, 'payroll_fixed', `The ${roleName(latest.kind)} Payroll for the week of ${paid} is already approved. Send it back to draft first.`);
+    if (await openPayout(db, person.id)) return fail(c, 409, 'leave_payout', payoutFirst(person.displayName));
     await db.batch([
       db.delete(employmentTerms).where(eq(employmentTerms.id, latest.id)),
       db.update(employmentTerms).set({ endsOn: null }).where(eq(employmentTerms.id, previous.id)),

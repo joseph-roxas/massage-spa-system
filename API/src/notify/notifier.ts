@@ -6,8 +6,12 @@ export type UserRequestNotice = {
   email: string;
 };
 
+export type LeaveNotice = { name: string; day: string; kind: 'paid' | 'unpaid' };
+
 export interface Notifier {
   userRequested(notice: UserRequestNotice): Promise<void>;
+  /** The Receptionist filed leave that needs the Super Admin's approval. */
+  leaveFiled(notice: LeaveNotice): Promise<void>;
 }
 
 function body(env: Env, n: UserRequestNotice): string {
@@ -20,34 +24,43 @@ function body(env: Env, n: UserRequestNotice): string {
   ].join('\n');
 }
 
+function leaveBody(env: Env, n: LeaveNotice): string {
+  return [`${n.name} filed ${n.kind} leave for ${n.day}.`, '', `Approve or decline it here: ${env.APP_URL}/leave`, '', 'Opening the link requires logging in; nothing is approved from this email.'].join('\n');
+}
+
 /** Used locally and whenever no email binding is configured: approvals still work in-app. */
 export function consoleNotifier(env: Env): Notifier {
   return {
     async userRequested(n) {
       console.log(`[notify -> ${env.SUPER_ADMIN_EMAIL}] New User Request\n${body(env, n)}`);
     },
+    async leaveFiled(n) {
+      console.log(`[notify -> ${env.SUPER_ADMIN_EMAIL}] Leave to approve\n${leaveBody(env, n)}`);
+    },
   };
 }
 
 /** Sends through the Cloudflare send_email binding (needs Email Routing on a domain; see ADR 0002). */
 export function emailNotifier(env: Env, email: SendEmail, from: string): Notifier {
+  async function send(subject: string, text: string) {
+    const { EmailMessage } = await import('cloudflare:email');
+    const domain = from.split('@')[1] ?? 'localhost';
+    const raw = [
+      `From: Spa System <${from}>`,
+      `To: ${env.SUPER_ADMIN_EMAIL}`,
+      `Subject: ${subject}`,
+      `Message-ID: <${crypto.randomUUID()}@${domain}>`,
+      `Date: ${new Date().toUTCString()}`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      text,
+    ].join('\r\n');
+    await email.send(new EmailMessage(from, env.SUPER_ADMIN_EMAIL, raw));
+  }
   return {
-    async userRequested(n) {
-      const { EmailMessage } = await import('cloudflare:email');
-      const domain = from.split('@')[1] ?? 'localhost';
-      const raw = [
-        `From: Spa System <${from}>`,
-        `To: ${env.SUPER_ADMIN_EMAIL}`,
-        `Subject: New user request: ${n.firstName} ${n.lastName}`,
-        `Message-ID: <${crypto.randomUUID()}@${domain}>`,
-        `Date: ${new Date().toUTCString()}`,
-        'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=utf-8',
-        '',
-        body(env, n),
-      ].join('\r\n');
-      await email.send(new EmailMessage(from, env.SUPER_ADMIN_EMAIL, raw));
-    },
+    userRequested: (n) => send(`New user request: ${n.firstName} ${n.lastName}`, body(env, n)),
+    leaveFiled: (n) => send('Leave to approve', leaveBody(env, n)),
   };
 }
 

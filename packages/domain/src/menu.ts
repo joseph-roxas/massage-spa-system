@@ -25,8 +25,10 @@ const MENU: { heading: string | null; items: MenuItem[] }[] = [
     items: [
       { to: '/dtr', label: 'Time Records', capability: 'dtr.correct.therapist' },
       { to: '/payroll', label: 'Payroll', capability: 'payroll.therapist.generate' },
+      { to: '/leave', label: 'Leave', capability: 'leave.approve' },
       // The Super Admin holds every capability but has no payslips of her own.
       { to: '/my-pay', label: 'My Pay', capability: 'payroll.view_own', hideFor: ['super_admin'] },
+      { to: '/my-leave', label: 'My Leave', capability: 'leave.file', hideFor: ['super_admin'] },
     ],
   },
   {

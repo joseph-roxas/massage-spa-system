@@ -38,6 +38,10 @@ export const CAPABILITIES = [
   'staff.add_on_call',
   /** See the Phonebook, and add or edit its entries. */
   'phonebook.use',
+  /** File one's own leave and see it (My Leave). */
+  'leave.file',
+  /** Approve or decline leave, and pay out unused paid leave. */
+  'leave.approve',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -55,10 +59,11 @@ const RECEPTIONIST: readonly Capability[] = [
   'reports.daily',
   'staff.add_on_call',
   'phonebook.use',
+  'leave.file',
 ];
 
-/** The Receptionist's powers minus Payroll and adding staff; a Reliever still records the Cash Handover. */
-const RELIEVER = RECEPTIONIST.filter((c) => c !== 'payroll.therapist.generate' && c !== 'payroll.view_own' && c !== 'staff.add_on_call');
+/** The Receptionist's powers minus Payroll, leave and adding staff; a Reliever still records the Cash Handover. */
+const RELIEVER = RECEPTIONIST.filter((c) => c !== 'payroll.therapist.generate' && c !== 'payroll.view_own' && c !== 'leave.file' && c !== 'staff.add_on_call');
 
 const GRANTS: Record<Role, ReadonlySet<Capability>> = {
   super_admin: new Set(CAPABILITIES),

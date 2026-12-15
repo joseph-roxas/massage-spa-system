@@ -14,6 +14,7 @@ import {
   commissionRateOn,
   daysOf,
   lastCompletedPayWeek,
+  onPaidLeave,
   openingWeeks,
   weekNumber,
   weeksOwed,
@@ -54,6 +55,7 @@ import {
   deductionRefunds,
   dtr,
   holidays,
+  leavePayouts,
   openingBasicPay,
   payrollAdjustments,
   payrollReleases,
@@ -73,6 +75,7 @@ import { openDayFor, requireOpenDay } from '../lib/business-days';
 import { fail, invalidInput } from '../lib/http';
 import { contributionRates, weeklyDeductions } from '../lib/contributions';
 import { asOf, kindOn, termsFor, termsOf, weekAs } from '../lib/employment';
+import { leaveOnWeek } from '../lib/leave';
 import { REFUND_PLAN_KEY, refundKinds, refundStatus } from '../lib/refund';
 import { goLiveDate, takeHomeFloor } from '../lib/pay-rules';
 import { currentTransferDay, salesCashNow } from '../lib/sales-cash';
@@ -269,9 +272,13 @@ async function refreshDraft(db: Db, row: PayrollRow) {
   await db.update(payrolls).set(therapistColumns(pay)).where(eq(payrolls.id, row.id));
 }
 
-/** The Receptionist's days, or the first DTR entry still missing its clock-out. Days chosen not to be paid pay nothing. */
+/**
+ * The Receptionist's days, or what stops them being worked out: a DTR entry with no clock-out, or paid leave on a
+ * day worked or already paid. Days chosen not to be paid pay nothing; approved paid leave pays the daily rate,
+ * and a leave day from an earlier week, approved before the leave was, comes first as a day of its own.
+ */
 async function receptionistDays(db: Db, person: Staff, week: PayWeek, rules: ReceptionistRules, mine: readonly string[]) {
-  const [allEntries, hols, days, unpaid] = await Promise.all([
+  const [allEntries, hols, days, unpaid, leave] = await Promise.all([
     db
       .select()
       .from(dtr)
@@ -279,6 +286,7 @@ async function receptionistDays(db: Db, person: Staff, week: PayWeek, rules: Rec
     db.select().from(holidays).where(and(gte(holidays.date, week.start), lte(holidays.date, week.end))),
     db.select().from(businessDays).where(and(gte(businessDays.date, week.start), lte(businessDays.date, week.end))),
     db.select().from(unpaidDays).where(and(eq(unpaidDays.staffId, person.id), gte(unpaidDays.day, week.start), lte(unpaidDays.day, week.end))),
+    leaveOnWeek(db, person.id, week.start),
   ]);
   const notPaid = new Map(unpaid.map((u) => [u.day, u.reason]));
   // A day in another role (ADR 0011) pays nothing here, and its time records belong to that role's Payroll.
@@ -286,9 +294,17 @@ async function receptionistDays(db: Db, person: Staff, week: PayWeek, rules: Rec
   const all = allEntries.filter((e) => mine.includes(e.businessDay));
   const entries = all.filter((e) => !notPaid.has(e.businessDay));
   const open = entries.find((e) => !e.clockOut);
-  if (open) return { openEntryDay: open.businessDay };
+  if (open) return { problem: { code: 'dtr_open', message: `${person.displayName} has no clock-out on ${open.businessDay}. Fix the DTR first.` } };
+  const onLeave = new Set(leave.map((l) => l.day));
+  const worked = all.find((e) => onLeave.has(e.businessDay));
+  if (worked) return { problem: { code: 'leave_worked', message: `${person.displayName} has a time record on ${worked.businessDay}, a day of approved paid leave. Cancel that leave under Leave, or correct the time record.` } };
+  const holiday = hols.find((h) => h.type === 'regular' && onLeave.has(h.date));
+  if (holiday) return { problem: { code: 'leave_holiday', message: `${holiday.date} is a Regular Holiday, which is already paid, and also approved paid leave. Cancel that leave under Leave.` } };
+  const leaveDay = (date: string) => onPaidLeave(receptionistDay({ date, holiday: hols.find((h) => h.date === date)?.type ?? null, entries: [], earlyCloseAt: null, dailyRate: person.dailyRate ?? 0, rules }));
   const result: ReceptionistDay[] = daysOf(week).map((date) => {
     const bd = days.find((d) => d.date === date);
+    // Approved leave is paid even past the last working day picked for Final pay.
+    if (onLeave.has(date)) return leaveDay(date);
     const reason = notPaid.get(date);
     if (reason !== undefined) return unpaidDay(receptionistDay({ date, holiday: hols.find((h) => h.date === date)?.type ?? null, entries: [], earlyCloseAt: null, dailyRate: person.dailyRate ?? 0, rules }), reason);
     return receptionistDay({
@@ -300,7 +316,7 @@ async function receptionistDays(db: Db, person: Staff, week: PayWeek, rules: Rec
       rules,
     });
   });
-  return { days: result };
+  return { days: [...leave.filter((l) => l.day < week.start).map((l) => leaveDay(l.day)), ...result] };
 }
 
 /**
@@ -312,8 +328,12 @@ async function receptionistRow(db: Db, record: Staff, week: PayWeek, draft: Payr
   const person = as.person;
   const [rules, balances, rates, adjustments] = await Promise.all([receptionistRules(db), caBalances(db, [person.id]), contributionRates(db), adjustmentsFor(db, week.start, [person.id])]);
   const result = await receptionistDays(db, person, week, rules, as.days);
-  if (!result.days) return { status: 'open' as const, openEntryDay: result.openEntryDay };
-  if (!keep && !person.active && !result.days.some((d) => d.worked)) return { status: 'skip' as const };
+  if (!result.days) return { status: 'problem' as const, ...result.problem };
+  if (!keep && !person.active && !result.days.some((d) => d.worked || d.leavePay)) {
+    // Someone who has left still gets a Payroll for unused leave put on this week.
+    const payout = await db.select({ id: leavePayouts.id }).from(leavePayouts).where(and(eq(leavePayouts.staffId, person.id), eq(leavePayouts.weekStart, week.start))).get();
+    if (!payout) return { status: 'skip' as const };
+  }
   const balance = balances.get(person.id) ?? 0;
   // Cash Advances taken against this week come off in full, as a Therapist's do. Only a balance from before
   // that rule (an opening or older advance) is still repaid by the standing CA Repayment.
@@ -331,6 +351,27 @@ async function receptionistRow(db: Db, record: Staff, week: PayWeek, draft: Payr
     status: 'ok' as const,
     row: { id: crypto.randomUUID(), weekStart: week.start, staffId: person.id, kind: 'receptionist' as const, ...pay, basic, breakdownJson: JSON.stringify(result.days), generatedAt: nowIso(), generatedBy: userId },
   };
+}
+
+/**
+ * Works out one person's draft for a Pay Week again, after leave or unused leave on it changed. Returns why it
+ * couldn't, or null; with no draft there is nothing to do, since generating the week takes the change in.
+ */
+export async function refreshDraftFor(db: Db, staffId: string, weekStart: string, userId: string): Promise<{ code: string; message: string } | null> {
+  const row = await db.select().from(payrolls).where(and(eq(payrolls.staffId, staffId), eq(payrolls.weekStart, weekStart))).get();
+  if (row?.status !== 'draft') return null;
+  if (row.kind !== 'receptionist') {
+    await refreshDraft(db, row);
+    return null;
+  }
+  const person = (await db.select().from(staff).where(eq(staff.id, staffId)).get())!;
+  const result = await receptionistRow(db, person, weekFrom(weekStart), row, userId, true);
+  if (result.status === 'problem') return { code: result.code, message: result.message };
+  if (result.status === 'ok') {
+    const { id: _, generatedAt: _g, generatedBy: _b, ...fields } = result.row;
+    await db.update(payrolls).set(fields).where(eq(payrolls.id, row.id));
+  }
+  return null;
 }
 
 /**
@@ -482,17 +523,18 @@ const withNames = async (db: Db, rows: PayrollRow[], withReasons = false) => {
   const terms = await termsFor(db, people);
   // Deferred Deductions stay owed after a change from Therapist, so they show on the later role's Payslips too (ADR 0011).
   const owing = (staffId: string) => terms.get(staffId)!.some((t) => t.kind === 'therapist');
-  const [adjustments, ledger, refunds, releases] = await Promise.all([
+  const [adjustments, ledger, refunds, releases, payouts] = await Promise.all([
     Promise.all(weeks.map(async (w) => [w, await adjustmentsFor(db, w, ids)] as const)).then((xs) => new Map(xs)),
     ledgerLines(db, ids.filter(owing)),
     ids.length ? db.select().from(deductionRefunds).where(inArray(deductionRefunds.staffId, ids)) : Promise.resolve([]),
     releasesOf(db, rows.filter((r) => r.status !== 'draft').map((r) => r.id)),
+    ids.length ? db.select({ adjustmentId: leavePayouts.adjustmentId }).from(leavePayouts).where(inArray(leavePayouts.staffId, ids)) : Promise.resolve([]),
   ]);
   return rows.map(({ breakdownJson, ...r }) => {
     const refund = refunds.find((x) => x.staffId === r.staffId && x.weekStart === r.weekStart);
     const p = people.find((x) => x.id === r.staffId)!;
     const days = JSON.parse(breakdownJson) as (TherapistDay | ReceptionistDay)[];
-    const adj = (adjustments.get(r.weekStart)?.get(r.staffId) ?? []).map((a) => ({ id: a.id, label: a.label, amount: a.amount, ...(withReasons ? { reason: a.reason } : {}) }));
+    const adj = (adjustments.get(r.weekStart)?.get(r.staffId) ?? []).map((a) => ({ id: a.id, label: a.label, amount: a.amount, ...(withReasons ? { reason: a.reason, unusedLeave: payouts.some((p) => p.adjustmentId === a.id) } : {}) }));
     const lines = payLines({ ...(r as unknown as PayrollTotals), govDeferred: r.govDeferred, govCollected: r.govCollected, commissionBefore: r.commissionBefore, kind: r.kind, days, adjustments: sumOf(adj) } as Parameters<typeof payLines>[0]);
     const deferredOwed = r.kind === 'therapist' ? deductionsOwed(ledger, r.staffId, r.status === 'draft' ? r : undefined) : owing(r.staffId) ? deductionsOwed(ledger, r.staffId) : null;
     return {
@@ -548,6 +590,7 @@ async function setUnpaidDay(c: Context<AuthedEnv>, reason: string | null) {
   if (!daysOf(week).includes(day)) return fail(c, 422, 'invalid_day', 'That day is not in this Pay Week.');
   const person = (await db.select().from(staff).where(eq(staff.id, row.staffId)).get())!;
   if (kindOn(person, await termsOf(db, person), day) !== 'receptionist') return fail(c, 409, 'other_role', `${person.displayName} held another role on ${day}; it is paid on that role’s Payroll.`);
+  if ((await leaveOnWeek(db, person.id, week.start)).some((l) => l.day === day)) return fail(c, 409, 'on_leave', `${day} is approved paid leave. To stop paying it, cancel it under Leave.`);
   const before = await db.select().from(unpaidDays).where(and(eq(unpaidDays.staffId, person.id), eq(unpaidDays.day, day))).get();
   await db.batch([
     reason === null
@@ -558,12 +601,8 @@ async function setUnpaidDay(c: Context<AuthedEnv>, reason: string | null) {
           .onConflictDoUpdate({ target: [unpaidDays.staffId, unpaidDays.day], set: { reason } }),
     auditInsert(db, { actorUserId: c.var.user.id, action: reason === null ? 'payroll.day_paid' : 'payroll.day_unpaid', entity: 'payroll', entityId: row.id, before: before ?? null, after: { day, reason } }),
   ]);
-  const result = await receptionistRow(db, person, week, row, c.var.user.id, true);
-  if (result.status === 'open') return fail(c, 409, 'dtr_open', `${person.displayName} has no clock-out on ${result.openEntryDay}. Fix the DTR first.`);
-  if (result.status === 'ok') {
-    const { id: _, generatedAt: _g, generatedBy: _b, ...fields } = result.row;
-    await db.update(payrolls).set(fields).where(eq(payrolls.id, row.id));
-  }
+  const problem = await refreshDraftFor(db, person.id, week.start, c.var.user.id);
+  if (problem) return fail(c, 409, problem.code, problem.message);
   return c.json({ ok: true });
 }
 
@@ -739,7 +778,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
           .onConflictDoNothing();
       }
       const result = await receptionistRow(db, person, week, current, c.var.user.id);
-      if (result.status === 'open') return fail(c, 409, 'dtr_open', `${person.displayName} has no clock-out on ${result.openEntryDay}. Fix the DTR first.`);
+      if (result.status === 'problem') return fail(c, 409, result.code, result.message);
       if (result.status !== 'ok') return fail(c, 409, 'nothing_to_pay', `${person.displayName} has no paid day this week.`);
       await db.batch([
         auditInsert(db, { actorUserId: c.var.user.id, action: 'payroll.final_pay', entity: 'payroll', entityId: result.row.id, after: { staffId: person.id, week: week.start, lastDay, net: result.row.net } }),
@@ -803,7 +842,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     } else {
       for (const person of people.filter((p) => !fixed.has(p.id))) {
         const result = await receptionistRow(db, person, week, existing.find((p) => p.staffId === person.id), c.var.user.id);
-        if (result.status === 'open') return fail(c, 409, 'dtr_open', `${person.displayName} has no clock-out on ${result.openEntryDay}. Fix the DTR first.`);
+        if (result.status === 'problem') return fail(c, 409, result.code, result.message);
         if (result.status === 'ok') rows.push({ ...result.row, generatedAt: now });
       }
     }
@@ -901,6 +940,8 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     if (!adj) return fail(c, 404, 'not_found', 'Adjustment not found.');
     const refund = await db.select({ id: deductionRefunds.id }).from(deductionRefunds).where(eq(deductionRefunds.adjustmentId, adj.id)).get();
     if (refund) return fail(c, 409, 'refund', 'This is a Government Deduction Refund. Remove it on the Deferred Deductions page.');
+    const payout = await db.select({ id: leavePayouts.id }).from(leavePayouts).where(eq(leavePayouts.adjustmentId, adj.id)).get();
+    if (payout) return fail(c, 409, 'leave_payout', 'This is unused paid leave. Take it off on the Leave page.');
     await db.batch([
       db.delete(payrollAdjustments).where(eq(payrollAdjustments.id, adj.id)),
       db.update(payrolls).set({ gross: row.gross - adj.amount, net: row.net - adj.amount }).where(eq(payrolls.id, row.id)),
@@ -918,6 +959,12 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     if (row.status !== 'draft') return fail(c, 409, 'not_draft', 'This Payroll is already approved.');
     const set = { status: 'approved' as const, approvedAt: nowIso(), approvedBy: c.var.user.id };
     const ledger: (typeof deductionLedger.$inferInsert)[] = [];
+    if (row.kind === 'receptionist') {
+      // Leave approved or cancelled since: the draft must pay exactly the leave on this week.
+      const onSlip = (JSON.parse(row.breakdownJson) as ReceptionistDay[]).filter((d) => d.leavePay !== undefined).map((d) => d.date);
+      const leave = (await leaveOnWeek(db, row.staffId, row.weekStart)).map((l) => l.day);
+      if (onSlip.join() !== leave.join()) return fail(c, 409, 'stale', 'Paid leave on this week has changed. Generate the payroll again first.');
+    }
     if (row.kind === 'therapist') {
       const person = (await db.select().from(staff).where(eq(staff.id, row.staffId)).get())!;
       const week = weekFrom(row.weekStart);

@@ -128,7 +128,11 @@ function Adjustments({ payroll: p }: { payroll: Payroll }) {
                 {a.reason && <span className="text-stone-500"> · {a.reason}</span>}
               </span>
               <span className="tabular-nums">{peso(a.amount)}</span>
-              {a.id === p.refund?.adjustmentId ? (
+              {a.unusedLeave ? (
+                <Link to="/leave" className="text-xs text-stone-500 underline">
+                  Take off under Leave
+                </Link>
+              ) : a.id === p.refund?.adjustmentId ? (
                 <span className="text-xs text-stone-500">Remove under Deferred Deductions</span>
               ) : (
                 <button
@@ -235,7 +239,9 @@ function ReceptionistDays({ days, dayAction }: { days: ReceptionistDay[]; dayAct
           <tr key={d.date} className={d.total ? '' : 'text-stone-400'}>
             <td className={td}>{shortDay(d.date)}</td>
             <td className={td}>
-              {d.notPaid !== undefined ? (
+              {d.leavePay !== undefined ? (
+                <span className="text-stone-600">Paid leave</span>
+              ) : d.notPaid !== undefined ? (
                 <span className="text-stone-600">Not paid · {d.notPaid}</span>
               ) : (
                 [d.kind === 'ordinary' ? null : DAY_KIND_LABELS[d.kind], d.worked ? null : d.holidayPay ? 'not worked, paid' : 'off'].filter(Boolean).join(' · ')
@@ -454,7 +460,7 @@ export function PayslipPage() {
         dayAction={
           p.kind === 'receptionist' && p.status === 'draft' && canApprove
             ? (d) =>
-                d.notPaid !== undefined ? (
+                d.leavePay !== undefined ? null : d.notPaid !== undefined ? (
                   <button type="button" className="text-xs text-teal-800 underline" disabled={act.isPending} onClick={() => act.mutate({ path: `/payrolls/${p.id}/unpaid-days/${d.date}`, method: 'DELETE' })}>
                     Pay this day
                   </button>

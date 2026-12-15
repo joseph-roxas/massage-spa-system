@@ -177,6 +177,7 @@ function ReceptionistSlip() {
         <div className="space-y-1">
           <Blank label="Basic pay (___ days × daily rate)" />
           <Blank label="Rest Day premium" />
+          <Blank label="Paid leave (days × daily rate)" />
           <Blank label="Holiday premium (worked)" />
           <Blank label="Holiday pay (not worked)" />
           <Blank label="Overtime" />

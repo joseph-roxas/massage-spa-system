@@ -68,8 +68,8 @@ function VendorForm({ vendor, onDone }: { vendor?: Vendor; onDone: () => void })
         <Field label="Vendor">
           <Input required value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />
         </Field>
-        <Field label="Contact (optional)">
-          <Input value={d.contact} onChange={(e) => setD({ ...d, contact: e.target.value })} placeholder="Phone, address, Facebook page" />
+        <Field label="Contact numbers (optional)" hint="The rest of their details are in the Phonebook">
+          <Input value={d.contact} onChange={(e) => setD({ ...d, contact: e.target.value })} placeholder="E.g. 0917 000 0000" />
         </Field>
       </div>
       {vendor && <Checkbox label="Still buying from them" checked={d.active} onChange={(e) => setD({ ...d, active: e.target.checked })} />}
@@ -133,6 +133,8 @@ function OpeningCount({ items, onDone }: { items: Item[]; onDone: () => void }) 
 export function CatalogTab() {
   const items = useItems();
   const vendors = useVendors();
+  // Repairers and other services are in the Phonebook only.
+  const sellers = (vendors.data?.vendors ?? []).filter((v) => v.sellsItems);
   const [editItem, setEditItem] = useState<Item | 'new' | null>(null);
   const [editVendor, setEditVendor] = useState<Vendor | 'new' | null>(null);
   const [counting, setCounting] = useState(false);
@@ -212,9 +214,9 @@ export function CatalogTab() {
             <VendorForm onDone={() => setEditVendor(null)} />
           </div>
         )}
-        {vendors.data?.vendors.length === 0 && editVendor !== 'new' && <p className="text-sm text-stone-500">No vendors yet.</p>}
+        {vendors.data && sellers.length === 0 && editVendor !== 'new' && <p className="text-sm text-stone-500">No vendors yet.</p>}
         <ul className="divide-y divide-stone-100">
-          {vendors.data?.vendors.map((v) =>
+          {sellers.map((v) =>
             editVendor !== 'new' && editVendor?.id === v.id ? (
               <li key={v.id} className="py-2">
                 <VendorForm vendor={v} onDone={() => setEditVendor(null)} />

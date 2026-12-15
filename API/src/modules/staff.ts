@@ -16,6 +16,7 @@ import {
   CIVIL_STATUSES,
   commissionRates,
   GENDERS,
+  LEAVE_REASONS,
   payRules,
   QUALIFICATIONS,
   staff,
@@ -33,6 +34,7 @@ import { nowIso } from '../lib/time';
 import { basisPoints, centavos, hhmm, isoDate, notInPast, personName } from '../lib/validation';
 import { requireAuth, requireCapability } from '../auth/middleware';
 import { hashPassword } from '../auth/password';
+import { endAllSessions } from '../auth/session';
 
 const manage = requireCapability('settings.manage');
 
@@ -94,13 +96,15 @@ const staffFields = z.object({
   religion: optText(60),
   address: optText(300),
   email: z.string().trim().email('Enter a valid email address.').max(120).or(z.literal('')).transform((s) => s || null).nullable().optional(),
+  contactNumber: optText(60),
+  emergencyName: optText(120),
+  emergencyRelationship: optText(40),
+  emergencyNumber: optText(60),
   sssNo: optText(30),
   phicNo: optText(30),
   tin: optText(30),
   pagibigNo: optText(30),
   hireDate: isoDate.nullable(),
-  /** The last day worked, once they have left. */
-  resignedOn: isoDate.nullable().optional(),
   qualification: z.enum(QUALIFICATIONS).nullable().optional(),
   kind: z.enum(STAFF_KINDS),
   therapistClass: z.enum(THERAPIST_CLASSES).nullable(),
@@ -144,8 +148,6 @@ function staffProblem(s: StaffFields, wasTherapist = false): string | null {
     if (!s.reliefPay) return 'Say when the Outside Reliever is paid.';
   }
   if (s.kind !== 'reliever' && s.reliefPay) return 'Only an Outside Reliever has a relief pay schedule.';
-  if (s.resignedOn && s.active) return 'Someone still working here has no resign date. Untick Currently working here first.';
-  if (s.resignedOn && s.hireDate && s.resignedOn < s.hireDate) return 'The resign date is before the hire date.';
   if (s.isOnCall && s.contributionBase != null) return 'On-call therapists have no government contributions.';
   if (s.isOnCall && s.govSss + s.govPhic + s.govPagibig > 0) {
     return 'On-call therapists have no government deductions.';
@@ -196,12 +198,18 @@ const staffColumns = {
   religion: staff.religion,
   address: staff.address,
   email: staff.email,
+  contactNumber: staff.contactNumber,
+  emergencyName: staff.emergencyName,
+  emergencyRelationship: staff.emergencyRelationship,
+  emergencyNumber: staff.emergencyNumber,
   sssNo: staff.sssNo,
   phicNo: staff.phicNo,
   tin: staff.tin,
   pagibigNo: staff.pagibigNo,
   hireDate: staff.hireDate,
   resignedOn: staff.resignedOn,
+  leaveReason: staff.leaveReason,
+  leaveNote: staff.leaveNote,
   qualification: staff.qualification,
   kind: staff.kind,
   therapistClass: staff.therapistClass,
@@ -262,6 +270,13 @@ const roleBody = z.object({
   govPhic: centavos.optional(),
   govPagibig: centavos.optional(),
   note: z.string().trim().max(200).optional(),
+});
+
+const leaveBody = z.object({
+  reason: z.enum(LEAVE_REASONS),
+  /** The last day worked. */
+  lastDay: isoDate,
+  note: optText(500),
 });
 
 const mergeBody = z.object({ otherId: z.string().min(1), from: isoDate });
@@ -347,14 +362,16 @@ export const staffRoutes = new Hono<AuthedEnv>()
     ]);
     return c.json({ id }, 201);
   })
-  .patch('/staff/:id', zValidator('json', staffFields.omit({ kind: true }).partial(), invalidInput), async (c) => {
+  .patch('/staff/:id', zValidator('json', staffFields.omit({ kind: true, active: true }).partial(), invalidInput), async (c) => {
     const db = c.var.db;
     const id = c.req.param('id');
     const before = await db.select().from(staff).where(eq(staff.id, id)).get();
     if (!before) return fail(c, 404, 'not_found', 'Staff member not found.');
     const changes = c.req.valid('json');
     const terms = await termsOf(db, before);
-    const problem = staffProblem({ ...before, ...changes }, wasTherapist(terms)) ?? (await userLinkProblem(db, changes.userId, id));
+    // The login is checked only when it changes: someone who left keeps the login they had, though it is disabled.
+    const loginChanged = changes.userId !== undefined && changes.userId !== before.userId;
+    const problem = staffProblem({ ...before, ...changes }, wasTherapist(terms)) ?? (loginChanged ? await userLinkProblem(db, changes.userId, id) : null);
     if (problem) return fail(c, 400, 'invalid_staff', problem);
     // Pay terms edited here are the current role's: its term changes with the record.
     const termChanges = Object.fromEntries(Object.entries(changes).filter(([k]) => (TERM_FIELDS as readonly string[]).includes(k)));
@@ -366,6 +383,67 @@ export const staffRoutes = new Hono<AuthedEnv>()
     ]);
     return c.json({ ok: true });
   })
+  // ---- Leaving ----
+
+  /**
+   * Deactivate someone who has left, with why and their last day, and disable their login. Sent again for someone
+   * already inactive, it corrects those details.
+   */
+  .post('/staff/:id/leave', zValidator('json', leaveBody, invalidInput), async (c) => {
+    const db = c.var.db;
+    const person = await db.select().from(staff).where(eq(staff.id, c.req.param('id'))).get();
+    if (!person) return fail(c, 404, 'not_found', 'Staff member not found.');
+    const { reason, lastDay, note } = c.req.valid('json');
+    if (lastDay > businessDayOf(new Date())) return fail(c, 400, 'invalid_date', 'The last day worked can’t be in the future. Deactivate them once they have left.');
+    if (person.hireDate && lastDay < person.hireDate) return fail(c, 400, 'invalid_date', 'The last day worked is before the hire date.');
+    const role = (await termsOf(db, person)).at(-1)!;
+    if (!role.id.startsWith('current:') && lastDay < role.startsOn) return fail(c, 400, 'invalid_date', `The last day worked is before their current role started (${role.startsOn}). Undo that role change first, or pick a later day.`);
+    if (person.userId === c.var.user.id) return fail(c, 409, 'self', 'You cannot deactivate your own record.');
+    const login = person.active && person.userId ? await db.select({ id: users.id, status: users.status }).from(users).where(eq(users.id, person.userId)).get() : undefined;
+    const after = { active: false, resignedOn: lastDay, leaveReason: reason, leaveNote: note ?? null };
+    const disabling = login?.status === 'active';
+    await db.batch([
+      db.update(staff).set(after).where(eq(staff.id, person.id)),
+      auditInsert(db, {
+        actorUserId: c.var.user.id,
+        action: person.active ? 'staff.leave' : 'staff.leave_edit',
+        entity: 'staff',
+        entityId: person.id,
+        before: { active: person.active, resignedOn: person.resignedOn, leaveReason: person.leaveReason, leaveNote: person.leaveNote },
+        after,
+      }),
+      ...(disabling
+        ? [
+            db.update(users).set({ status: 'disabled' }).where(eq(users.id, login.id)),
+            endAllSessions(db, login.id),
+            auditInsert(db, { actorUserId: c.var.user.id, action: 'user.disable', entity: 'user', entityId: login.id, before: { status: 'active' }, after: { status: 'disabled' } }),
+          ]
+        : []),
+    ]);
+    return c.json({ ok: true, loginDisabled: disabling });
+  })
+
+  /** Back at work: the leaving details are cleared (the audit log keeps them). Their login stays disabled until enabled under Users. */
+  .post('/staff/:id/reactivate', async (c) => {
+    const db = c.var.db;
+    const person = await db.select().from(staff).where(eq(staff.id, c.req.param('id'))).get();
+    if (!person) return fail(c, 404, 'not_found', 'Staff member not found.');
+    if (person.active) return fail(c, 409, 'active', `${person.displayName} is already active.`);
+    const after = { active: true, resignedOn: null, leaveReason: null, leaveNote: null };
+    await db.batch([
+      db.update(staff).set(after).where(eq(staff.id, person.id)),
+      auditInsert(db, {
+        actorUserId: c.var.user.id,
+        action: 'staff.reactivate',
+        entity: 'staff',
+        entityId: person.id,
+        before: { active: false, resignedOn: person.resignedOn, leaveReason: person.leaveReason, leaveNote: person.leaveNote },
+        after,
+      }),
+    ]);
+    return c.json({ ok: true });
+  })
+
   // ---- Employment History (ADR 0011) ----
 
   /** The roles held, newest first, and what is still owed from earlier roles. */

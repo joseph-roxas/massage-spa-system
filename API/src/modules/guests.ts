@@ -23,6 +23,7 @@ const optText = (max: number) =>
 const guestFields = z.object({
   name: z.string().trim().min(2, 'Enter the guest’s name.').max(80).transform(properName),
   phone: optText(30),
+  address: optText(300),
   statutoryType: z.enum(STATUTORY_TYPES).nullable().optional(),
   statutoryIdNo: optText(40),
 });
@@ -33,7 +34,7 @@ function idProblem(g: { statutoryType?: string | null; statutoryIdNo?: string | 
 }
 
 /** What lists show: the saved ID masked. */
-const listed = (g: GuestRow) => ({ id: g.id, name: g.name, phone: g.phone, statutoryType: g.statutoryType, statutoryIdMasked: maskId(g.statutoryIdNo) });
+const listed = (g: GuestRow) => ({ id: g.id, name: g.name, phone: g.phone, address: g.address, statutoryType: g.statutoryType, statutoryIdMasked: maskId(g.statutoryIdNo) });
 
 /** Guests per page on the Guests page. */
 const PAGE_SIZE = 25;
@@ -124,7 +125,7 @@ export const guestRoutes = new Hono<AuthedEnv>()
     const problem = idProblem(input);
     if (problem) return fail(c, 400, 'invalid_guest', problem);
     const id = crypto.randomUUID();
-    const row = { id, name: input.name, phone: input.phone ?? null, statutoryType: input.statutoryType ?? null, statutoryIdNo: input.statutoryIdNo ?? null, createdAt: nowIso(), createdBy: c.var.user.id };
+    const row = { id, name: input.name, phone: input.phone ?? null, address: input.address ?? null, statutoryType: input.statutoryType ?? null, statutoryIdNo: input.statutoryIdNo ?? null, createdAt: nowIso(), createdBy: c.var.user.id };
     await c.var.db.batch([c.var.db.insert(guests).values(row), auditInsert(c.var.db, { actorUserId: c.var.user.id, action: 'guest.create', entity: 'guest', entityId: id, after: row })]);
     return c.json({ id }, 201);
   })
@@ -139,6 +140,24 @@ export const guestRoutes = new Hono<AuthedEnv>()
     await db.batch([
       db.update(guests).set(changes).where(eq(guests.id, before.id)),
       auditInsert(db, { actorUserId: c.var.user.id, action: 'guest.update', entity: 'guest', entityId: before.id, before, after: changes }),
+    ]);
+    return c.json({ ok: true });
+  })
+
+  /** The Super Admin deletes a Guest Record nothing points to; one with Bookings or Voucher sales is merged instead. */
+  .delete('/guests/:id', requireCapability('settings.manage'), async (c) => {
+    const db = c.var.db;
+    const g = await db.select().from(guests).where(eq(guests.id, c.req.param('id'))).get();
+    if (!g || g.mergedInto) return fail(c, 404, 'not_found', 'Guest not found.');
+    const [booked, bought, merged] = await Promise.all([
+      db.select({ id: bookings.id }).from(bookings).where(eq(bookings.guestId, g.id)).limit(1).get(),
+      db.select({ id: voucherSales.id }).from(voucherSales).where(eq(voucherSales.guestId, g.id)).limit(1).get(),
+      db.select({ id: guests.id }).from(guests).where(eq(guests.mergedInto, g.id)).limit(1).get(),
+    ]);
+    if (booked || bought || merged) return fail(c, 409, 'in_use', `${g.name} has bookings or vouchers on record, so it can’t be deleted. If it is a duplicate, merge it from the Guest’s page.`);
+    await db.batch([
+      db.delete(guests).where(eq(guests.id, g.id)),
+      auditInsert(db, { actorUserId: c.var.user.id, action: 'guest.delete', entity: 'guest', entityId: g.id, before: g }),
     ]);
     return c.json({ ok: true });
   })
@@ -159,6 +178,7 @@ export const guestRoutes = new Hono<AuthedEnv>()
         .update(guests)
         .set({
           phone: keep.phone ?? dup.phone,
+          address: keep.address ?? dup.address,
           statutoryType: keep.statutoryIdNo ? keep.statutoryType : dup.statutoryType,
           statutoryIdNo: keep.statutoryIdNo ?? dup.statutoryIdNo,
         })

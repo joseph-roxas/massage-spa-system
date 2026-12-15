@@ -330,6 +330,13 @@
       "when": 1797239518054,
       "tag": "0046_staff_printouts",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1797314635798,
+      "tag": "0047_staff_leaving_phonebook",
+      "breakpoints": true
     }
   ]
 }

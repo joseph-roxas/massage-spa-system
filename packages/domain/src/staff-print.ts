@@ -17,6 +17,7 @@ export type PrintPerson = {
   hireDate: string | null;
   resignedOn: string | null;
   active: boolean;
+  leaveReason: 'resigned' | 'terminated' | 'other' | null;
 };
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -26,6 +27,9 @@ export function writtenDate(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
   return `${MONTHS[m! - 1]} ${d}, ${y}`;
 }
+
+/** How the Staff profile names the last day: "Terminated", "Resigned", or plainly "Left". The COE never says why. */
+export const leftLabel = (p: Pick<PrintPerson, 'leaveReason'>) => (p.leaveReason === 'terminated' ? 'Terminated' : p.leaveReason === 'resigned' ? 'Resigned' : 'Left');
 
 /** The role as it reads on paper, e.g. "Licensed Massage Therapist". */
 export function roleTitle(t: Pick<PrintTerm, 'kind' | 'therapistClass' | 'isOnCall'>): string {
@@ -65,8 +69,8 @@ export function rolesHeld(terms: readonly PrintTerm[]): { title: string; from: s
 
 /** Why a COE can't be printed yet, or null. */
 export function coeProblem(p: PrintPerson): string | null {
-  if (!p.hireDate) return 'Give the hire date first (Edit).';
-  if (!p.active && !p.resignedOn) return 'Give the date resigned first (Edit).';
+  if (!p.hireDate) return 'Give the hire date first (Actions… → Edit).';
+  if (!p.active && !p.resignedOn) return 'Give the last day worked first (Actions… → Leaving details).';
   return null;
 }
 

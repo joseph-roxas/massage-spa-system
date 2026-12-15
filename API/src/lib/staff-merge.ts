@@ -96,11 +96,13 @@ export async function mergePlan(d1: D1Database, db: DrizzleD1Database, keeps: St
 
 /** Personal details the kept record lacks are taken from the other; its role, pay terms, login and PIN are the newer record's. */
 function joinedRecord(keeps: Staff, goes: Staff) {
-  const personal = ['middleName', 'gender', 'birthdate', 'birthplace', 'civilStatus', 'religion', 'address', 'email', 'sssNo', 'phicNo', 'tin', 'pagibigNo', 'hireDate', 'qualification'] as const;
+  const personal = ['middleName', 'gender', 'birthdate', 'birthplace', 'civilStatus', 'religion', 'address', 'email', 'contactNumber', 'emergencyName', 'emergencyRelationship', 'emergencyNumber', 'sssNo', 'phicNo', 'tin', 'pagibigNo', 'hireDate', 'qualification'] as const;
   return {
     ...Object.fromEntries(personal.map((k) => [k, keeps[k] ?? goes[k]])),
     ...termFieldsOf(goes),
     resignedOn: goes.resignedOn,
+    leaveReason: goes.leaveReason,
+    leaveNote: goes.leaveNote,
     userId: goes.userId ?? keeps.userId,
     pinHash: goes.pinHash ?? keeps.pinHash,
     pinFailedCount: 0,

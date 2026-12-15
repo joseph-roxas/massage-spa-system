@@ -36,6 +36,8 @@ export const CAPABILITIES = [
   'reports.daily',
   /** Add an On-call Therapist from the desk. */
   'staff.add_on_call',
+  /** See the Phonebook, and add or edit its entries. */
+  'phonebook.use',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -52,6 +54,7 @@ const RECEPTIONIST: readonly Capability[] = [
   'inventory.stock_out',
   'reports.daily',
   'staff.add_on_call',
+  'phonebook.use',
 ];
 
 /** The Receptionist's powers minus Payroll and adding staff; a Reliever still records the Cash Handover. */

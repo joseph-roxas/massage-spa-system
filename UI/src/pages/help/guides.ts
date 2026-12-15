@@ -10,7 +10,7 @@ const OWNER = ['super_admin'] as const;
 /** The desk's version of a fix only the owner can make. */
 const DESK_ONLY = ['receptionist', 'reliever'] as const;
 
-export const TOPICS = ['Daily routine', 'Closing the day', 'Fixing mistakes', 'Time records', 'Relief days', 'Pay and cash advances'] as const;
+export const TOPICS = ['Daily routine', 'Closing the day', 'Fixing mistakes', 'Time records', 'Relief days', 'Pay and cash advances', 'Phonebook', 'Staff records'] as const;
 
 export const GUIDES: HelpGuide[] = [
   // Daily routine
@@ -145,6 +145,31 @@ export const GUIDES: HelpGuide[] = [
       'The handover shows Waiting for confirmation until the owner presses Received.',
     ],
     notes: ['A Reliever hands over all the sales cash at the end of every relief shift.'],
+  },
+
+  {
+    id: 'turned-away',
+    topic: 'Daily routine',
+    title: 'Someone you could not serve (Turned away)',
+    roles: DESK,
+    steps: [
+      'On the Front Desk, press the amber + Turned away button.',
+      'Tap the reason. It is counted right away, and the number under the button goes up.',
+      'Press it once for each person.',
+      'Counted by mistake? Press the button again and choose Remove beside that entry, while the day is still open.',
+    ],
+    notes: ['A Guest who booked and did not come is a No-show, not Turned away.'],
+  },
+  {
+    id: 'today-boxes',
+    topic: 'Daily routine',
+    title: 'Today’s Sales and Today’s Cash In',
+    roles: DESK,
+    steps: [
+      'Today’s Sales is everything Guests paid today: Cash and GCash, vouchers included.',
+      'Today’s Cash In is the cash part only. GCash is never in the drawer.',
+      'Neither is the Day Close count: the drawer can also hold cash from earlier days, less anything paid out.',
+    ],
   },
 
   // Closing the day
@@ -401,5 +426,124 @@ export const GUIDES: HelpGuide[] = [
     title: 'Overtime',
     roles: RECEPTIONIST,
     steps: ['Any time worked after 11:00pm is Overtime.', 'Close the day on time, so you don’t run overtime without need.'],
+  },
+
+  // Phonebook
+  {
+    id: 'phonebook-find',
+    topic: 'Phonebook',
+    title: 'Find a number to call',
+    roles: DESK,
+    steps: [
+      'Open Phonebook in the menu and pick a tab: Guests, Vendors & services, Government or Staff.',
+      'Type part of the name or number in the search box.',
+      'On a phone, tap the number to call it.',
+    ],
+    notes: ['In an emergency, call 911. Talisay Rescue, police and fire numbers are under Government.'],
+  },
+  {
+    id: 'phonebook-edit',
+    topic: 'Phonebook',
+    title: 'Add or correct a contact',
+    roles: DESK,
+    steps: [
+      'Open the right tab. Press Add guest, Add vendor or service, or Add agency, or Edit on a line.',
+      'More than one number? Put a comma between them.',
+      'Guests are the same records as on the Guests page, so search first: don’t add someone twice.',
+      'Repairs, laundry and the franchisor go under Vendors & services. Tick Items are bought from them only for suppliers of stock.',
+    ],
+    notes: ['Only the owner can delete. The Staff tab is to read only; tell the owner if something there is wrong.'],
+  },
+  {
+    id: 'phonebook-check',
+    topic: 'Phonebook',
+    title: 'Government numbers marked Not checked yet',
+    roles: DESK,
+    steps: [
+      'These numbers were found online or just changed, and nobody has called them yet.',
+      'Call the number. If it is wrong, press Edit and type the right one.',
+      'Once you have reached them, press It works. Today’s date is kept beside it.',
+      'Start with police, fire and Talisay Rescue. Don’t test 911: it is for real emergencies only.',
+    ],
+  },
+  {
+    id: 'phonebook-delete',
+    topic: 'Phonebook',
+    title: 'Delete or hide a contact',
+    roles: OWNER,
+    steps: [
+      'Press Delete on its line in the Phonebook.',
+      'A Guest with bookings or vouchers can’t be deleted. If it is a duplicate, open the Guest to keep and merge the other into it.',
+      'A vendor with purchases can’t be deleted either. Press Hide instead: the desk no longer sees it, and Show again brings it back.',
+    ],
+  },
+
+  // Staff records
+  {
+    id: 'staff-emergency',
+    topic: 'Staff records',
+    title: 'Reach a staff member or their family',
+    roles: DESK,
+    steps: ['Open Phonebook → Staff.', 'Each active staff member’s address, contact number and emergency contact are listed, by surname.', 'Use these only for work or an emergency, and don’t share them with Guests.'],
+  },
+  {
+    id: 'staff-contacts',
+    topic: 'Staff records',
+    title: 'Add contact and emergency numbers',
+    roles: OWNER,
+    steps: [
+      'Open Settings → Staff. Anyone marked Contact details missing needs them.',
+      'On their line, choose Actions… → Edit and fill in Contact details.',
+      'The desk sees them under Phonebook → Staff, but nothing else of the record.',
+    ],
+  },
+  {
+    id: 'staff-leaves',
+    topic: 'Staff records',
+    title: 'When a staff member leaves',
+    roles: OWNER,
+    steps: [
+      'Open Settings → Staff and choose Actions… → Deactivate… on their line.',
+      'Pick Resigned, Terminated or Other, and their last day worked. Comments are optional, and only you see them.',
+      'Press Deactivate. Their login, if they have one, stops working at once.',
+      'To correct the details later, show Inactive and choose Actions… → Leaving details.',
+      'If they come back, choose Actions… → Reactivate, then enable their login under Users.',
+    ],
+    notes: ['The Staff profile prints Resigned or Terminated with the date. The Certificate of Employment never says why they left.'],
+  },
+  {
+    id: 'staff-role',
+    topic: 'Staff records',
+    title: 'When a staff member moves to another position',
+    roles: OWNER,
+    steps: [
+      'Don’t deactivate them or add them again.',
+      'Open Settings → Staff and choose Actions… → Role & history, then Change role….',
+      'Pick the new role, the date it starts and its pay. They stay one record, with their history.',
+    ],
+  },
+  {
+    id: 'staff-certificates',
+    topic: 'Staff records',
+    title: 'Add or renew a certificate',
+    roles: OWNER,
+    steps: [
+      'Open Settings → Staff and choose Actions… → Certificates on their line to see those on file.',
+      'Press Add certificate, fill it in and press Save certificate. A link to the scan is optional.',
+      'For a renewal, add the new one and keep the old: the profile then shows the old one as Renewed.',
+    ],
+  },
+  {
+    id: 'staff-print',
+    topic: 'Staff records',
+    title: 'Print a Staff profile or Certificate of Employment',
+    roles: OWNER,
+    steps: [
+      'Open Settings → Staff and choose Actions… → Print… on their line.',
+      'Pick Staff profile or a certificate on file. For a Certificate of Employment, type its purpose if any, then Print COE.',
+      'Check the page, then press Print. Use A4 paper and leave Scale on Default. To drop the web address from a Staff profile, untick Headers and footers under More settings.',
+      'Sign the Certificate of Employment: it is not valid without a signature.',
+    ],
+    notes: ['The name and title under the signature line come from Settings → Business.'],
   },
 ];

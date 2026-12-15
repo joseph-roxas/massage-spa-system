@@ -266,7 +266,7 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
     const db = c.var.db;
     const input = c.req.valid('json');
     const dup = await db.select({ id: vendors.id }).from(vendors).where(sql`lower(${vendors.name}) = lower(${input.name})`).get();
-    if (dup) return fail(c, 409, 'duplicate', 'That vendor already exists.');
+    if (dup) return fail(c, 409, 'duplicate', 'That vendor already exists. If it isn’t offered here, tick Items are bought from them in the Phonebook.');
     const id = crypto.randomUUID();
     await db.batch([
       db.insert(vendors).values({ id, name: input.name, contact: input.contact || null, createdAt: nowIso(), createdBy: c.var.user.id }),

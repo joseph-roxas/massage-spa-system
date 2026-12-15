@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { certificateNote, coeParagraphs, coeProblem, isImageLink, rolesHeld, serviceLength, writtenDate } from '@spa/domain';
+import { certificateNote, coeParagraphs, coeProblem, isImageLink, leftLabel, rolesHeld, serviceLength, writtenDate } from '@spa/domain';
 import { Alert, Button, Checkbox, Field, FormPanel, Input } from '../../components/ui';
 import { useBranding, useBrandingDetails } from '../../lib/branding';
 import { useStaff, type Certificate, type Qualification, type StaffMember } from '../../lib/catalogue';
@@ -58,6 +58,20 @@ export function PrintChoices({ member, onDone }: { member: StaffMember; onDone: 
   );
 }
 
+/** Label and value pairs, two to a line. */
+function PairGrid({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-8 gap-y-1 text-sm">
+      {rows.map(([k, v]) => (
+        <div key={k} className="grid grid-cols-[6rem_1fr] gap-x-2">
+          <dt className="text-stone-500">{k}</dt>
+          <dd className="tabular-nums">{v || '—'}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /** The business's logo, name, address and contact number across the top, like the payroll printouts. */
 function Letterhead() {
   const brand = useBranding().data;
@@ -102,7 +116,8 @@ function Profile({ p }: { p: StaffMember }) {
   const today = todayManila();
   const roles = rolesHeld(p.terms);
   const current = roles.at(-1);
-  const until = p.active ? today : (p.resignedOn ?? today);
+  // Someone who has left with no last day on record: no end date is claimed.
+  const until = p.active ? today : p.resignedOn;
   const certs = [...p.certificates].sort((a, b) => a.type.localeCompare(b.type) || (b.issuedOn ?? b.expiresOn ?? '').localeCompare(a.issuedOn ?? a.expiresOn ?? ''));
   return (
     <>
@@ -113,8 +128,13 @@ function Profile({ p }: { p: StaffMember }) {
         </h1>
         <p className="text-sm text-stone-600">
           {current?.title ?? ''}
-          {p.hireDate && ` · ${p.active ? 'In service since' : 'Served from'} ${writtenDate(p.hireDate)}${p.active ? '' : ` to ${writtenDate(until)}`} (${serviceLength(p.hireDate, until)})`}
+          {p.hireDate && ` · ${p.active ? 'In service since' : 'Served from'} ${writtenDate(p.hireDate)}${!p.active && until ? ` to ${writtenDate(until)}` : ''}${until ? ` (${serviceLength(p.hireDate, until)})` : ''}`}
         </p>
+        {!p.active && p.resignedOn && p.leaveReason && p.leaveReason !== 'other' && (
+          <p className="text-sm font-semibold text-red-700">
+            {leftLabel(p)} {writtenDate(p.resignedOn)}
+          </p>
+        )}
       </div>
       <Section title="Personal details">
         <Pairs
@@ -122,7 +142,9 @@ function Profile({ p }: { p: StaffMember }) {
             ['Birthdate / place', [p.birthdate && writtenDate(p.birthdate), p.birthplace].filter(Boolean).join(' · ')],
             ['Gender / civil status', [p.gender === 'female' ? 'Female' : p.gender === 'male' ? 'Male' : null, p.civilStatus && CIVIL[p.civilStatus]].filter(Boolean).join(' · ')],
             ['Address', p.address],
+            ['Contact number', p.contactNumber],
             ['Email', p.email],
+            ['Emergency contact', [p.emergencyName && `${p.emergencyName}${p.emergencyRelationship ? ` (${p.emergencyRelationship})` : ''}`, p.emergencyNumber].filter(Boolean).join(' · ')],
             ['Qualification', p.qualification && QUALIFICATION[p.qualification]],
           ]}
         />
@@ -131,7 +153,7 @@ function Profile({ p }: { p: StaffMember }) {
         <Pairs
           rows={[
             ['Date hired', p.hireDate && writtenDate(p.hireDate)],
-            ['Date resigned', p.active ? '— (still in service)' : p.resignedOn ? writtenDate(p.resignedOn) : 'Not recorded'],
+            [p.active ? 'Date left' : leftLabel(p), p.active ? '— (still in service)' : p.resignedOn ? writtenDate(p.resignedOn) : 'Date not recorded'],
           ]}
         />
         <table className="w-full text-sm">
@@ -181,10 +203,12 @@ function Profile({ p }: { p: StaffMember }) {
         </Section>
       )}
       <Section title="Government numbers">
-        <Pairs
+        <PairGrid
           rows={[
-            ['SSS / PhilHealth', [p.sssNo, p.phicNo].map((x) => x ?? '—').join(' · ')],
-            ['Pag-IBIG / TIN', [p.pagibigNo, p.tin].map((x) => x ?? '—').join(' · ')],
+            ['SSS', p.sssNo],
+            ['PhilHealth', p.phicNo],
+            ['Pag-IBIG', p.pagibigNo],
+            ['TIN', p.tin],
           ]}
         />
       </Section>
@@ -249,6 +273,16 @@ function Coe({ p, purpose, includePay }: { p: StaffMember; purpose: string; incl
   );
 }
 
+/**
+ * The sheet itself. Sizes are in points, so text prints at letter size whatever the screen scale: without this,
+ * paper went back to the browser's full 16px. A COE is one page with its margins as padding, which leaves the
+ * browser no room to print its own date, title and web address around it.
+ */
+const paperStyle = (doc: string) =>
+  doc === 'coe'
+    ? '@page { size: A4 portrait; margin: 0; } @media print { html { font-size: 10.5pt; } [data-paper] { padding: 20mm 22mm !important; } }'
+    : '@page { size: A4 portrait; margin: 15mm; } @media print { html { font-size: 10.5pt; } }';
+
 /** A staff printout on its own page: Staff profile, a certificate on file, or a Certificate of Employment. */
 export function StaffPrintPage() {
   const { id = '' } = useParams();
@@ -261,14 +295,15 @@ export function StaffPrintPage() {
   if (!p) return <Alert>Staff member not found.</Alert>;
   const cert = p.certificates.find((c) => c.id === params.get('cert'));
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="mx-auto max-w-3xl space-y-4 print:max-w-none">
+      <style>{paperStyle(doc)}</style>
       <div className="flex items-center justify-between print:hidden">
         <Link to="/settings/staff" className="text-sm text-teal-800 hover:underline">
           ← Back to Staff
         </Link>
         <Button onClick={() => window.print()}>Print</Button>
       </div>
-      <article className="space-y-5 rounded-lg border border-stone-200 bg-white p-8 text-stone-900 print:border-0 print:p-0">
+      <article className="space-y-5 rounded-lg border border-stone-200 bg-white p-8 text-stone-900 print:rounded-none print:border-0 print:p-0" data-paper>
         <Letterhead />
         {doc === 'coe' ? (
           <Coe p={p} purpose={params.get('purpose') ?? ''} includePay={params.get('pay') === '1'} />

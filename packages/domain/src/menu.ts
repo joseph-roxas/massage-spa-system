@@ -34,6 +34,7 @@ const MENU: { heading: string | null; items: MenuItem[] }[] = [
     items: [
       { to: '/inventory', label: 'Inventory', capability: 'inventory.stock_out' },
       { to: '/expenses', label: 'Expenses', capability: 'expenses.manage' },
+      { to: '/phonebook', label: 'Phonebook', capability: 'phonebook.use' },
       { to: '/price-list', label: 'Price List', hideFor: FRONT_DESK_ROLES },
     ],
   },

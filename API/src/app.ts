@@ -25,6 +25,7 @@ import { goLiveRoutes } from './modules/golive';
 import { cashRoutes } from './modules/cash';
 import { financeRoutes } from './modules/finance';
 import { attentionRoutes } from './modules/attention';
+import { phonebookRoutes } from './modules/phonebook';
 import { guestRoutes } from './modules/guests';
 import { deviceRoutes, deviceStatusRoutes } from './modules/devices';
 import { reliefRoutes } from './modules/relief';
@@ -81,6 +82,7 @@ export function createApp(deps: AppDeps = {}) {
     .route('/', attentionRoutes)
     .route('/', dashboardRoutes)
     .route('/', guestRoutes)
+    .route('/', phonebookRoutes)
     .route('/', deviceStatusRoutes)
     .route('/', deviceRoutes)
     .route('/', reliefRoutes)

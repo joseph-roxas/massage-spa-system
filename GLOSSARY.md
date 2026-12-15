@@ -13,8 +13,15 @@ A Staff member's roles over time, each with its from and to dates and its own pa
 _Avoid_: Role history, job record
 
 **Role change**:
-A new entry in a Staff member's Employment History from a given date, today or earlier: the old role ends the day before. Never a new Staff record. A day belongs to one role only, so in the week of the change each Pay Week pays only its own role's days. Not leaving: Final pay is for someone who has left.
+A new entry in a Staff member's Employment History from a given date, today or earlier: the old role ends the day before. Never a new Staff record. A day belongs to one role only, so in the week of the change each Pay Week pays only its own role's days. Not Leaving: Final pay is for someone who has left.
 _Avoid_: Transfer, new hire, re-hire
+
+**Leaving**:
+A Staff member no longer working at the shop: Resigned, Terminated or Other (e.g. retirement), with their last day worked and the Super Admin's private comments. Deactivating records it and disables their login. Moving to another position is a Role change, not Leaving. The Staff profile says which it was; a Certificate of Employment gives only dates and roles.
+_Avoid_: Deactivated for a new position, separation
+
+**Emergency Contact**:
+The person to call if something happens to a Staff member: a name, who they are to them, and a number.
 
 **User**:
 A login account for the system, held by the Super Admin, a Receptionist, or the shared Reliever Login. A User logs in with a Username and has one role, which the Super Admin can change. A User may also be a Staff member, but the two are separate records.
@@ -76,7 +83,7 @@ A person receiving one or more Services. A returning Guest is known by their Gue
 _Avoid_: Customer, client
 
 **Guest Record**:
-What the shop keeps about a Guest across visits: name, contact number (optional), and a saved Senior Citizen or PWD ID number, plus their visit history. A Guest's name is kept with each word capitalized, whatever was typed.
+What the shop keeps about a Guest across visits: name, contact number and address (both optional), and a saved Senior Citizen or PWD ID number, plus their visit history. A Guest's name is kept with each word capitalized, whatever was typed.
 _Avoid_: Customer profile, client file
 
 **Visit**:
@@ -441,4 +448,15 @@ _Avoid_: Restock request, purchase request, stock alert
 The Super Admin's plan to buy Items from a Vendor, received later into Storage as one or more Stock-ins.
 
 **Vendor**:
-A supplier Items are bought from.
+Someone outside the shop it buys Items from or calls for a service: a supplier, aircon repair, the launderer, the franchisor. Only those marked as selling Items are offered when recording a purchase.
+_Avoid_: Supplier (alone), contractor
+
+## Contacts
+
+**Phonebook**:
+The one place to look up a number: Guests, Vendors & services, Government, and active Staff. The first two are the same Guest Records and Vendors used elsewhere, never copies. Everyone who logs in may add and edit; only the Super Admin deletes. Staff is there to read only.
+_Avoid_: Directory, customers list
+
+**Agency**:
+A government office or utility the shop may need to call, with what to call it for. Not checked yet until someone has called and found its numbers right, and again when they change.
+_Avoid_: Government vendor

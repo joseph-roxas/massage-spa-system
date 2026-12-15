@@ -8,6 +8,7 @@ export type GuestListed = {
   id: string;
   name: string;
   phone: string | null;
+  address: string | null;
   statutoryType: StatutoryType | null;
   /** The saved SC/PWD ID, showing its last four characters only. */
   statutoryIdMasked: string | null;

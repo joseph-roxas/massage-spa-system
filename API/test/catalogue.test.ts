@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { toManila } from '@spa/domain';
 import { loggedIn, PERSON } from './helpers';
@@ -227,20 +228,39 @@ describe('staff', () => {
     expect(await scan()).toBeNull();
   });
 
-  it('takes a resign date only for someone who has left, not before they were hired', async () => {
+  it('records why and when someone left, corrects it, and clears it when they come back', async () => {
     const admin = await loggedIn('super_admin');
     const { id } = await json<{ id: string }>(
       await admin.post('/settings/staff', { ...PERSON, hireDate: '2024-03-01', firstName: 'Cora', lastName: 'Diaz', displayName: 'Cora D', kind: 'receptionist', dailyRate: 60000 }),
     );
-    expect((await admin.send('PATCH', `/settings/staff/${id}`, { resignedOn: '2026-11-30' })).status).toBe(400);
-    expect((await admin.send('PATCH', `/settings/staff/${id}`, { active: false, resignedOn: '2024-01-31' })).status).toBe(400);
-    expect((await admin.send('PATCH', `/settings/staff/${id}`, { active: false, resignedOn: '2026-11-30' })).status).toBe(200);
-    type Row = { id: string; active: boolean; resignedOn: string | null };
+    const leave = (body: object) => admin.post(`/settings/staff/${id}/leave`, body);
+    expect((await leave({ reason: 'moved', lastDay: daysFromToday(-1) })).status).toBe(400);
+    expect((await leave({ reason: 'resigned', lastDay: '2024-01-31' })).status).toBe(400);
+    expect((await leave({ reason: 'resigned', lastDay: daysFromToday(1) })).status).toBe(400);
+    expect((await leave({ reason: 'resigned', lastDay: daysFromToday(-2) })).status).toBe(200);
+    type Row = { id: string; active: boolean; resignedOn: string | null; leaveReason: string | null; leaveNote: string | null };
     const row = async () => (await json<{ staff: Row[] }>(await admin.get('/settings/staff'))).staff.find((s) => s.id === id)!;
-    expect(await row()).toMatchObject({ active: false, resignedOn: '2026-11-30' });
-    // Back at work: the resign date goes with it.
-    expect((await admin.send('PATCH', `/settings/staff/${id}`, { active: true, resignedOn: null })).status).toBe(200);
-    expect(await row()).toMatchObject({ active: true, resignedOn: null });
+    expect(await row()).toMatchObject({ active: false, resignedOn: daysFromToday(-2), leaveReason: 'resigned', leaveNote: null });
+    expect((await leave({ reason: 'terminated', lastDay: daysFromToday(-3), note: 'Left without notice' })).status).toBe(200);
+    expect(await row()).toMatchObject({ resignedOn: daysFromToday(-3), leaveReason: 'terminated', leaveNote: 'Left without notice' });
+    expect((await admin.post(`/settings/staff/${id}/reactivate`)).status).toBe(200);
+    expect(await row()).toMatchObject({ active: true, resignedOn: null, leaveReason: null, leaveNote: null });
+    expect((await admin.post(`/settings/staff/${id}/reactivate`)).status).toBe(409);
+  });
+
+  it('disables the login of someone who left, and their record can still be saved', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const userId = (await json<{ user: { id: string } }>(await desk.get('/auth/me'))).user.id;
+    const { id } = await json<{ id: string }>(
+      await admin.post('/settings/staff', { ...PERSON, firstName: 'Dina', lastName: 'Uy', displayName: 'Dina U', kind: 'receptionist', dailyRate: 60000, userId }),
+    );
+    expect(await json(await admin.post(`/settings/staff/${id}/leave`, { reason: 'terminated', lastDay: daysFromToday(0) }))).toMatchObject({ loginDisabled: true });
+    expect((await desk.get('/guests')).status).toBe(401);
+    expect((await admin.send('PATCH', `/settings/staff/${id}`, { userId, contactNumber: '0917 000 0001' })).status).toBe(200);
+    // Coming back doesn't hand the login back by itself.
+    expect((await admin.post(`/settings/staff/${id}/reactivate`)).status).toBe(200);
+    expect((await env.DB.prepare('SELECT status FROM users WHERE id = ?').bind(userId).first<{ status: string }>())!.status).toBe('disabled');
   });
 });
 

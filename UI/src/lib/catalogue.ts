@@ -56,6 +56,10 @@ export type StaffMember = {
   religion: string | null;
   address: string | null;
   email: string | null;
+  contactNumber: string | null;
+  emergencyName: string | null;
+  emergencyRelationship: string | null;
+  emergencyNumber: string | null;
   sssNo: string | null;
   phicNo: string | null;
   tin: string | null;
@@ -63,6 +67,9 @@ export type StaffMember = {
   hireDate: string | null;
   /** The last day worked, once they have left. */
   resignedOn: string | null;
+  leaveReason: 'resigned' | 'terminated' | 'other' | null;
+  /** Private comments on why they left; never printed. */
+  leaveNote: string | null;
   qualification: Qualification | null;
   certificates: Certificate[];
   kind: 'therapist' | 'receptionist' | 'reliever';

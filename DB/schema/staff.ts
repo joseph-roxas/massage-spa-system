@@ -10,6 +10,8 @@ export const GENDERS = ['female', 'male'] as const;
 export const CIVIL_STATUSES = ['single', 'married', 'widowed', 'separated'] as const;
 /** A Therapist's training level; only `doh` (DOH-licensed) may be an LMT. */
 export const QUALIFICATIONS = ['nc2', 'doh', 'nuat_thai_trained', 'experience'] as const;
+/** Why someone left. A move to another role is a role change, not leaving (ADR 0011). */
+export const LEAVE_REASONS = ['resigned', 'terminated', 'other'] as const;
 export const CERTIFICATE_TYPES = ['nc2', 'doh'] as const;
 
 /** A person who works at the shop. Separate from users: most Staff never log in. */
@@ -53,6 +55,11 @@ export const staff = sqliteTable('staff', {
   religion: text('religion'),
   address: text('address'),
   email: text('email'),
+  contactNumber: text('contact_number'),
+  emergencyName: text('emergency_name'),
+  /** Who the emergency contact is to them, e.g. mother. */
+  emergencyRelationship: text('emergency_relationship'),
+  emergencyNumber: text('emergency_number'),
   sssNo: text('sss_no'),
   phicNo: text('phic_no'),
   tin: text('tin'),
@@ -60,6 +67,9 @@ export const staff = sqliteTable('staff', {
   hireDate: text('hire_date'),
   /** The last day worked, for someone who has left; printed on their Staff profile and COE. */
   resignedOn: text('resigned_on'),
+  leaveReason: text('leave_reason', { enum: LEAVE_REASONS }),
+  /** The Super Admin's private comments on why they left; never printed. */
+  leaveNote: text('leave_note'),
   /** Therapists only. */
   qualification: text('qualification', { enum: QUALIFICATIONS }),
   /** Clock-in Screen PIN, hashed. Null until set. */

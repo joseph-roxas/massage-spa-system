@@ -196,6 +196,16 @@ describe('Merging two records of one person', () => {
     expect(refs.filter((r) => !listed.includes(r))).toEqual([]);
   });
 
+  it('refuses a last day worked from before the current role', async () => {
+    const admin = await loggedIn('super_admin');
+    const monday = changeDay();
+    const id = await newStaff(admin, { kind: 'therapist', therapistClass: 'regular', hireDate: '2019-09-01' });
+    expect((await admin.post(`/settings/staff/${id}/role`, { kind: 'receptionist', from: monday, dailyRate: 60000 })).status).toBe(201);
+    const before = new Date(Date.parse(`${monday}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    expect((await admin.post(`/settings/staff/${id}/leave`, { reason: 'resigned', lastDay: before })).status).toBe(400);
+    expect((await admin.post(`/settings/staff/${id}/leave`, { reason: 'resigned', lastDay: monday })).status).toBe(200);
+  });
+
   it('moves everything onto the older record without changing a figure', async () => {
     const admin = await loggedIn('super_admin');
     const desk = await loggedIn('receptionist');
@@ -209,7 +219,7 @@ describe('Merging two records of one person', () => {
     const [paid] = await payrollsOf(older);
     expect((await admin.post(`/payrolls/${paid!.id}/approve`)).status).toBe(200);
     await env.DB.prepare(`INSERT INTO deduction_ledger (id, staff_id, entry, amount, created_at) VALUES (?, ?, 'opening', 4321, ?)`).bind(crypto.randomUUID(), older, new Date().toISOString()).run();
-    expect((await admin.send('PATCH', `/settings/staff/${older}`, { active: false })).status).toBe(200);
+    expect((await admin.post(`/settings/staff/${older}/leave`, { reason: 'other', lastDay: PERSON.hireDate })).status).toBe(200);
 
     const newer = await newStaff(admin, { kind: 'receptionist', dailyRate: 60000, hireDate: '2019-09-01', userId: desk.id });
     await punched(newer, monday);

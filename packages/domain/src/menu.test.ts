@@ -9,7 +9,7 @@ describe('menuFor', () => {
     expect(labels('super_admin')).toEqual([
       ['Today', ['Dashboard', 'Front Desk', 'Guests', 'Vouchers', 'Cash']],
       ['Staff', ['Time Records', 'Payroll']],
-      ['Shop', ['Inventory', 'Expenses', 'Price List']],
+      ['Shop', ['Inventory', 'Expenses', 'Phonebook', 'Price List']],
       ['Reports', ['Reports', 'Finance']],
       ['Owner tools', ['Correct sales', 'Paper backup', 'Settings']],
       [null, ['Help']],
@@ -20,7 +20,7 @@ describe('menuFor', () => {
     expect(labels('receptionist')).toEqual([
       ['Today', ['Front Desk', 'Guests', 'Vouchers', 'Cash']],
       ['Staff', ['Time Records', 'Payroll', 'My Pay']],
-      ['Shop', ['Inventory']],
+      ['Shop', ['Inventory', 'Phonebook']],
       ['Reports', ['Reports']],
       [null, ['Help']],
     ]);
@@ -30,7 +30,7 @@ describe('menuFor', () => {
     expect(labels('reliever')).toEqual([
       ['Today', ['Front Desk', 'Guests', 'Vouchers', 'Cash']],
       ['Staff', ['Time Records']],
-      ['Shop', ['Inventory']],
+      ['Shop', ['Inventory', 'Phonebook']],
       ['Reports', ['Reports']],
       [null, ['Help']],
     ]);

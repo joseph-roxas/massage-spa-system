@@ -9,6 +9,7 @@ export * from './expenses';
 export * from './guests';
 export * from './inventory';
 export * from './payroll';
+export * from './phonebook';
 export * from './sales';
 export * from './staff';
 export * from './users';

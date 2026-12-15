@@ -1281,7 +1281,7 @@ The staff printouts moved to §40 (`cr-24`).
 
 ## 40. Staff printouts: Staff profile, certificate on file, Certificate of Employment (`cr-24`)
 
-**Status (2026-12-14): start here.** `cr-23` (§39) is merged (`main` `1695ceb`); `cr-24` starts from it. Pushed, not merged. Migration `0046_staff_printouts` (next 0047). 293 domain and 270 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-14), superseded by §41's status:** `cr-24` is merged (`main` `f74e529`) and deployed. **Before:** `cr-23` (§39) is merged (`main` `1695ceb`); `cr-24` starts from it. Pushed, not merged. Migration `0046_staff_printouts` (next 0047). 293 domain and 270 API tests pass; typecheck, lint and build are clean.
 
 The owner approved the samples (Staff profile, certificate, COE) and asked for a header like the payroll printouts with the owner as signatory. Settings → Staff → a staff member → **Print…** opens `/staff/:id/print?doc=profile|certificate|coe` (Super Admin, `settings.manage`), with a Print button; the app's menu is left off the paper.
 
@@ -1303,3 +1303,20 @@ Wording rules live in `packages/domain/src/staff-print.ts` with tests. API tests
 
 **After deploy:** the owner sets Signatory and title in Settings → Business, and adds resign dates and scan links where wanted.
 
+## 41. Leaving, staff contacts, Phonebook and print sizes (`cr-25`)
+
+**Status (2026-12-15): start here.** `cr-24` (§40) is merged (`main` `f74e529`) and deployed; `cr-25` starts from it. Not merged. Migration `0047_staff_leaving_phonebook` (next 0048). 293 domain and 277 API tests pass; typecheck, lint and build are clean.
+
+Agreed with the owner on 2026-12-15:
+
+1. **Leaving.** Actions… → Deactivate… asks for Resigned, Terminated or Other, the last day worked (required, today or earlier) and private comments (`POST /settings/staff/:id/leave`); it disables their login and ends its sessions. The same call corrects the details later; `POST …/reactivate` clears them (the audit log keeps them) and leaves the login disabled. The Currently working here box is gone, and PATCH no longer takes `active` or `resignedOn`. Moving to another position stays a Role change (ADR 0011), and the form links to it. A record whose login is disabled can still be saved.
+2. **Printouts.** The Staff profile says Terminated or Resigned with the date, never the comments; with no last day recorded it claims no end date (it used to show the print date). The COE gives only dates and roles. SSS, PhilHealth, Pag-IBIG and TIN each have their own label, two to a line. Contact number and emergency contact are on the profile.
+3. **Print size.** The pages scale down on laptop screens but went back to 16px on paper, with no paper margins set. The staff printouts now set A4, their margins and a 10.5pt base; the COE leaves no room for the browser's own header and footer.
+4. **Staff contacts.** Contact number, and an Emergency Contact's name, relationship and number, all optional, with a Contact details missing badge on active staff. Outside Relievers have them too.
+5. **Staff rows.** One Actions… dropdown instead of up to six buttons. Certificates shows the list first; Add certificate opens the form.
+6. **Turned away** is an amber button, "+ Turned away", with today's count under it.
+7. **Phonebook** (`/phonebook`, capability `phonebook.use` for every role): Guests (the same Guest Records, now with an address), Vendors & services (the same Vendors, with `sells_items` deciding who is offered for purchases), Government (new `agencies`) and Staff (read only: name, address, numbers and emergency contact of active staff). Everyone adds and edits; only the Super Admin deletes, and only what nothing points to (otherwise merge the Guest, hide the Vendor).
+8. **Agencies** are loaded by the migration from public listings, each Not checked yet until someone calls and presses It works; changing the numbers clears the check. Emergency lines are listed first, and 911 is never marked for checking.
+9. **Help** has new Phonebook and Staff records topics, and guides for Turned away and the Today boxes.
+
+After deploy, the owner's one past termination is recorded on production directly: the repository is public, so no name or reason goes in it.

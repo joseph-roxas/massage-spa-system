@@ -145,7 +145,7 @@ export function GuestsPage() {
 
 function EditGuest({ guest }: { guest: GuestDetail['guest'] }) {
   const act = useGuestAction();
-  const [d, setD] = useState({ name: guest.name, phone: guest.phone ?? '', statutoryType: (guest.statutoryType ?? '') as StatutoryType | '', statutoryIdNo: guest.statutoryIdNo ?? '' });
+  const [d, setD] = useState({ name: guest.name, phone: guest.phone ?? '', address: guest.address ?? '', statutoryType: (guest.statutoryType ?? '') as StatutoryType | '', statutoryIdNo: guest.statutoryIdNo ?? '' });
   const [saved, setSaved] = useState(false);
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -167,6 +167,11 @@ function EditGuest({ guest }: { guest: GuestDetail['guest'] }) {
           <Field label="Phone (optional)">
             <Input inputMode="tel" value={d.phone} onChange={(e) => setD({ ...d, phone: e.target.value })} />
           </Field>
+          <div className="col-span-2">
+            <Field label="Address (optional)">
+              <Input maxLength={300} value={d.address} onChange={(e) => setD({ ...d, address: e.target.value })} />
+            </Field>
+          </div>
           <Field label="SC / PWD">
             <Select value={d.statutoryType} onChange={(e) => setD({ ...d, statutoryType: e.target.value as StatutoryType | '' })}>
               <option value="">None</option>

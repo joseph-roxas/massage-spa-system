@@ -26,6 +26,7 @@ import { PaperSheetPage } from './pages/PaperSheetPage';
 import { PayslipPage } from './pages/payroll/PayslipPage';
 import { MyPayPage, MyPayslipPage } from './pages/MyPayPage';
 import { GuestPage, GuestsPage } from './pages/GuestsPage';
+import { PhonebookPage } from './pages/PhonebookPage';
 import { SettingsLayout } from './pages/settings/SettingsLayout';
 import { ServicesSettings } from './pages/settings/ServicesSettings';
 import { PromosSettings } from './pages/settings/PromosSettings';
@@ -199,6 +200,14 @@ const router = createBrowserRouter([
         element: (
           <RequireCapability capability="bookings.manage">
             <GuestPage />
+          </RequireCapability>
+        ),
+      },
+      {
+        path: '/phonebook',
+        element: (
+          <RequireCapability capability="phonebook.use">
+            <PhonebookPage />
           </RequireCapability>
         ),
       },

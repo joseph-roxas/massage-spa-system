@@ -20,7 +20,7 @@ export function VendorPicker({ value, onChange }: { value: string; onChange: (id
       >
         <option value="">Choose…</option>
         {(data?.vendors ?? [])
-          .filter((v) => v.active || v.id === value)
+          .filter((v) => (v.active && v.sellsItems) || v.id === value)
           .map((v) => (
             <option key={v.id} value={v.id}>
               {v.name}

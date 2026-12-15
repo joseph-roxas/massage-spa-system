@@ -24,7 +24,7 @@ export type Item = {
   latestPurchase: { unitPrice: number | null; purchaseDate: string; vendorName: string | null } | null;
 };
 
-export type Vendor = { id: string; name: string; contact: string | null; active: boolean };
+export type Vendor = { id: string; name: string; contact: string | null; sellsItems: boolean; active: boolean };
 
 export type PoStatus = 'requested' | 'approved' | 'partially_received' | 'received' | 'cancelled';
 export const PO_STATUS_LABELS: Record<PoStatus, string> = {

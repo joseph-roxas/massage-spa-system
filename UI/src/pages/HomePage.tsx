@@ -351,9 +351,14 @@ function TodayStrip({ today, onTurnedAway }: { today: Board['today']; onTurnedAw
         <p className="text-sm font-medium opacity-90">Today&rsquo;s Guests</p>
         <p className="text-3xl font-bold tabular-nums">{today.guests}</p>
       </div>
-      <button type="button" className="rounded-lg border border-stone-300 bg-white px-5 py-3 text-left hover:bg-stone-50" onClick={onTurnedAway}>
-        <span className="block text-sm font-medium text-stone-500">Turned away</span>
-        <span className="block text-3xl font-semibold tabular-nums text-stone-700">{today.turnedAway}</span>
+      <button
+        type="button"
+        title="Record someone the shop could not serve"
+        className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-b-4 border-amber-700 bg-amber-500 px-6 py-3 text-stone-950 shadow-md transition hover:bg-amber-400 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-amber-700 active:translate-y-0.5 active:border-b-2"
+        onClick={onTurnedAway}
+      >
+        <span className="text-lg font-bold whitespace-nowrap">+ Turned away</span>
+        <span className="text-sm font-medium tabular-nums">{today.turnedAway} today</span>
       </button>
     </section>
   );

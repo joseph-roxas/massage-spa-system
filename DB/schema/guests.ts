@@ -10,6 +10,7 @@ export const guests = sqliteTable(
     id: text('id').primaryKey(),
     name: text('name').notNull(),
     phone: text('phone'),
+    address: text('address'),
     /** The saved Senior Citizen or PWD ID, filled in at checkout. */
     statutoryType: text('statutory_type', { enum: STATUTORY_TYPES }),
     statutoryIdNo: text('statutory_id_no'),

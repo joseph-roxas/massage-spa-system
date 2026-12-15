@@ -3,10 +3,18 @@ import { cashOuts } from './days';
 import { staff } from './staff';
 import { users } from './users';
 
+/** Who the shop buys from or calls for a service: suppliers, repairers, the launderer, the franchisor. */
 export const vendors = sqliteTable('vendors', {
   id: text('id').primaryKey(),
   name: text('name').notNull().unique(),
+  /** Contact numbers, separated by commas. */
   contact: text('contact'),
+  contactPerson: text('contact_person'),
+  address: text('address'),
+  availability: text('availability'),
+  notes: text('notes'),
+  /** Items are bought from them, so they are offered when recording purchases; a plumber is not. */
+  sellsItems: integer('sells_items', { mode: 'boolean' }).notNull().default(true),
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
   createdAt: text('created_at').notNull(),
   createdBy: text('created_by').references(() => users.id),

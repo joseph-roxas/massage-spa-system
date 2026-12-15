@@ -1,9 +1,9 @@
 # Massage Spa System
 
-Booking, sales, payroll, inventory and reporting for a single massage spa branch.
+Booking, sales, payroll, staff records, inventory, a phonebook and reporting for a single massage spa branch. Guides for everyday use are in the app under **Help**.
 
 - Domain vocabulary: [GLOSSARY.md](GLOSSARY.md)
-- Plan and phases: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)
+- Plan, status and what comes next: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) (start at its last section)
 - Architecture decisions: [docs/adr/](docs/adr/)
 
 | Folder | What | Runs on |
@@ -52,7 +52,9 @@ npm run db:generate # after editing DB/schema, generate a new migration
 | `Deploy UI` | push to `main` changing `UI/**` or `packages/**`, or manually |
 | `Deploy all` | manually; runs DB → API → UI in order |
 
-Migrations must stay backwards-compatible with the running API, since DB and API can deploy independently.
+Migrations must stay backwards-compatible with the running API, since DB and API can deploy independently. Never edit one that has been pushed: it may already be on production, so add a new one.
+
+This repository is public: no staff names, pay or contact details in code, tests, migrations or documents. To check what is live, open `https://massage-spa-ui.pages.dev/api/v1/health`, which reports the latest migration.
 
 ### One-time Cloudflare setup
 
@@ -81,7 +83,7 @@ It saves the account and database ids (not the token) to `.deploy.env`, which is
    D1_DATABASE_ID=<id from step 2> npm run admin:create -w API -- --remote
    ```
    Run it again any time to reset the Super Admin password.
-7. Log in and open **Go-live** in the menu: it lists what is left (staff and PINs, the receptionist's rate and login, stock count, Cash Advance balances, paper vouchers) and the Sunday to start on. **Paper backup** in the menu prints the sheet for days the internet is down.
+7. Log in and open **Settings → Hidden pages → Go-live**: it lists what is left (staff and PINs, the receptionist's rate and login, stock count, Cash Advance balances, paper vouchers) and the Sunday to start on. **Paper backup** in the menu prints the sheet for days the internet is down.
 
 ### Approval emails (optional)
 

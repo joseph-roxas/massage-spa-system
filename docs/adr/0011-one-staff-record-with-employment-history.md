@@ -9,3 +9,5 @@ The date decides everything. A day belongs to one role only, including the Sunda
 Deferred Deductions stay with the person after leaving the Therapist role and show on their Payslips, but are collected only when the owner chooses. 13th Month Pay counts only Receptionist basic pay and the Year-end Bonus only Commission, so a person may get both in the year of a change.
 
 Two records made for one person before this are joined by a Super Admin "Merge" action, not a data migration: a migration would have to name production records in a public repository. It moves every row from the newer record onto the older, re-points the audit log, and deletes the newer record in one batch, refusing anything only one record may hold twice (two refunds, two Payrolls for one week). Only ids change; no amount is written.
+
+Leaving is kept apart from this history (owner's decision, 2026-12-15). Deactivating asks for Resigned, Terminated or Other and the last day worked; "moved to another position" is deliberately not a choice there, because it would bring back the two records this decision removed. The form points to Change role instead.

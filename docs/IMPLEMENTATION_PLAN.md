@@ -1,6 +1,6 @@
 # Implementation Plan — Massage Spa Booking & Management System
 
-Vocabulary follows [GLOSSARY.md](../GLOSSARY.md). Architecture decisions: [ADR 0001](adr/0001-cloudflare-d1-workers-pages.md) (Cloudflare D1/Workers/Pages), [ADR 0002](adr/0002-approval-email-admin-only.md) (user approval), [ADR 0003](adr/0003-day-close-counts-all-sales-cash.md) (Day Close), [ADR 0004](adr/0004-clock-in-on-front-desk-device-without-login.md) (Front-desk Device), [ADR 0005](adr/0005-shared-reliever-login.md) (Reliever Login). Current work: §15 (Phase 13, branch `cr-2`).
+Vocabulary follows [GLOSSARY.md](../GLOSSARY.md). Architecture decisions: [ADR 0001](adr/0001-cloudflare-d1-workers-pages.md) (Cloudflare D1/Workers/Pages), [ADR 0002](adr/0002-approval-email-admin-only.md) (user approval), [ADR 0003](adr/0003-day-close-counts-all-sales-cash.md) (Day Close), [ADR 0004](adr/0004-clock-in-on-front-desk-device-without-login.md) (Front-desk Device), [ADR 0005](adr/0005-shared-reliever-login.md) (Reliever Login); the rest are in [adr/](adr/). **Current work: §41 (`cr-25`).**
 
 ---
 
@@ -73,6 +73,8 @@ massage-spa-system/
 
 ## 3. Roles & permissions
 
+*This section is the original design, kept up to date only where later work changed it outright; the dated sections (§14 on) say what was built.*
+
 | Capability | Super Admin | Receptionist | Clock-in Screen (PIN) |
 |---|---|---|---|
 | Users, approvals, password resets | ✅ | — | — |
@@ -92,10 +94,17 @@ massage-spa-system/
 | Purchase Orders | ✅ approve | ✅ request, receive (Stock-in) | — |
 | Expenses, Royalty | ✅ | — | — |
 | Reports | ✅ all | daily operational only (bookings, guests, own-day sales) | own earnings |
+| Staff records, leaving, certificates, printouts | ✅ | — | — |
+| Phonebook: Guests, Vendors & services, Government | ✅ (also delete, hide) | ✅ view, add, edit | — |
+| Phonebook: active staff's contact details | ✅ (edited in Settings → Staff) | view only | — |
+
+The Reliever Login (ADR 0005) has the Receptionist's column less Payroll, My Pay and adding On-call Therapists; the Phonebook is included.
 
 Every mutation writes an **audit log** row (who, when, what, before/after, reason).
 
 ## 4. Data model (D1 tables)
+
+*This section is the original design, kept up to date only where later work changed it outright; the dated sections (§14 on) say what was built.*
 
 Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `created_by`.
 
@@ -106,6 +115,8 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 
 **Staff**
 - `staff` — name, type (`regular_therapist|lmt|on_call_therapist|receptionist`), pin_hash, daily_rate (receptionist), gov_sss/gov_phic/gov_pagibig (weekly fixed amounts), active.
+  - Contact (0047): contact_number, emergency_name, emergency_relationship, emergency_number.
+  - Leaving (0046, 0047): resigned_on (the last day worked), leave_reason (`resigned|terminated|other`), leave_note (private, never printed).
   - Seed defaults: therapist 100.00 / 62.50 / 40.00; receptionist 212.50 / 105.63 / 50.00, daily rate 692.00, rest day Sunday.
 - `commission_rates` — staff_type, normal_pct, holiday_pct, effective_from. (Regular 30/50, LMT 40/60; on-call uses their underlying type.)
 - `dtr` — staff_id, business_day, clock_in, clock_out, source (`pin|correction`), corrected_by, reason.
@@ -139,7 +150,7 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 - `pay_rules` — key/value settings for receptionist premiums (see §5.6), editable.
 
 **Inventory**
-- `vendors` — name, contact.
+- `vendors` — name, contact (numbers), contact_person, address, availability, notes, sells_items (offered for purchases), active. Also the Phonebook's Vendors & services.
 - `items` — name, unit (`gal|liter|pack50|pack100|500g|1kg|1.5kg|roll|pc|…`), reorder_level, active.
 - `purchase_orders` — vendor_id, status (`requested|approved|partially_received|received|cancelled`), requested_by, approved_by.
 - `purchase_order_lines` — po_id, item_id, qty, expected_price.
@@ -147,6 +158,9 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 - `stock_outs` — item_id, qty, taken_by_staff_id, recorded_by, date.
 - Derived: on-hand = Σin − Σout; last stock-out date = max(stock_outs.date); latest price = last stock_in.
 - As built: `items.unit` is free text ("gal", "pack of 50", "500 g"); `stock_ins.kind` is `purchase|opening` (opening = go-live count, no vendor/price); `stock_outs` has an optional note. Quantities are whole units.
+
+**Phonebook**
+- `agencies` — name, purpose, contact_person, address, phones, availability, notes, emergency (listed first), checked_on/by. Guests, Vendors and Staff are read from their own tables; `guests` has an address (0047).
 
 **Expenses & royalty**
 - `expense_categories` — laundry, petty cash, rice allowance, bookkeeping, electricity, BIR (2551Q, FS), business permit, supplies & tools, phone load, AC cleaning, other.
@@ -278,12 +292,14 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 
 ## 6. API surface (REST, `/api/v1`)
 
+*This section is the original design, kept up to date only where later work changed it outright; the dated sections (§14 on) say what was built.*
+
 | Module | Key endpoints |
 |---|---|
 | auth | `POST /auth/signup`, `POST /auth/login`, `POST /auth/logout` (409 if day open), `GET /auth/me` |
 | users | `GET /users?status=pending`, `POST /users/:id/approve {role}`, `POST /users/:id/reject`, `POST /users/:id/reset-password` |
 | clock | `POST /clock/identify {pin}`, `POST /clock/in`, `POST /clock/out`, `GET /clock/me/earnings` |
-| staff, dtr | CRUD staff, set PIN; `GET /dtr?day=`, `POST /dtr/:id/correct {reason}` |
+| staff, dtr | CRUD staff, set PIN, `POST /settings/staff/:id/{leave,reactivate,role,merge}`; `GET /dtr?day=`, `POST /dtr/:id/correct {reason}` |
 | rotation | `GET /rotation` (ordered, with status), `GET /rotation/suggest?serviceId=&at=` |
 | bookings | CRUD; `POST /bookings/:id/start`, `/done`, `/cancel`, `/no-show`; `GET /rooms/availability?at=&serviceId=` |
 | sales | `POST /sales/quote` (returns best discount), `POST /sales` (with payments), `GET /sales?day=` |
@@ -294,6 +310,7 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 | payroll | `GET /payroll/weeks/:start`, `POST /payroll/weeks/:start/generate {kind}`, `GET /payrolls/:id`, `PUT /payrolls/:id/ca-repayment`, `POST /payrolls/:id/{approve,unapprove,release}`; `GET /cash-advances/balances`, `GET /cash-advances?staffId=`, `POST /cash-advances`, `DELETE /cash-advances/:id`, `PUT /cash-advances/opening` |
 | bonuses | `GET /bonuses?year=`, `POST /bonuses/year-end {year, bp}`, `POST /bonuses/thirteenth-month {year}`, `POST /bonuses/:id/paid` |
 | inventory | items, vendors, `POST /stock-outs`, purchase orders (request/approve/receive → stock-in), `GET /inventory/on-hand` |
+| phonebook | `GET /phonebook/staff`; CRUD `/phonebook/vendors` and `POST …/:id/hidden`; CRUD `/phonebook/agencies` and `POST …/:id/checked`; Guests through `/guests` (`DELETE /guests/:id` when nothing points to it) |
 | expenses | CRUD, recurring templates, confirm pending |
 | royalty | `GET /royalty?month=`, `POST /royalty/:id/confirm` |
 | reports | `GET /reports/{daily-sales|therapist-sales|guests|service-times|foc|addons|payroll|inventory|expenses}?from=&to=` → one table (typed columns, rows, totals). Excel/CSV are made in the browser from that table (keeps the Worker light); Royalty lives on the Expenses screen. |
@@ -304,6 +321,8 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 - If today (Manila) is the 1st: create this month's recurring expenses and the previous month's royalty draft.
 
 ## 7. UI screens
+
+*This section is the original design, kept up to date only where later work changed it outright; the dated sections (§14 on) say what was built.*
 
 Desktop-first, large touch-friendly buttons; one sidebar nav filtered by role.
 
@@ -319,6 +338,8 @@ Desktop-first, large touch-friendly buttons; one sidebar nav filtered by role.
 10. **Inventory**: on-hand list with low-stock badges, Stock-out, Purchase Order request/receive, item history (vendor, price, dates, last stock-out).
 11. **Admin**: Pending Users, Users, Services & Prices, Promos, Holidays, Commission rates, Pay rules, Rooms, Staff (PINs, deductions), Expenses, Recurring expenses, Royalty, Complimentary Service.
 12. **Reports**: date-range picker, tables + simple charts, Excel/CSV export.
+13. **Phonebook**: tabs for Guests, Vendors & services, Government and Staff, with a search box.
+14. **Help**: step-by-step guides for the signed-in role, by topic.
 
 ## 8. CI/CD (GitHub Actions)
 
@@ -391,7 +412,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-- **Current work is §17 (Phase 15, branch `cr-4`): built and pushed; next is the owner's merge and deploy, before the Front Desk opens on 2026-11-09. Start there.** Phases 12, 13 and 14 are merged to `main`. The notes below are older and kept for history.
+- **Current work is §41 (`cr-25`). Start there.** Everything up to §40 (`cr-24`) is merged to `main` and deployed. The notes below are older and kept for history.
 - **Phase 12 is done and waiting to be merged.** It is on branch `cr-1` (pushed), in [PR #1](https://github.com/joseph-roxas/massage-spa-system/pull/1) to `main`.
   - The PR has 9 commits: docs `607562c`, slices 12.1–12.7 ending `c9788df`, then the Day Close fix `d0d4f7a` (§14.2, "Fix after 12.7").
   - The PR description is written; it still says 95 API tests, but there are now 96, and it doesn't mention the Day Close fix yet.
@@ -1289,7 +1310,7 @@ The owner approved the samples (Staff profile, certificate, COE) and asked for a
 2. **Staff profile** (like a resume): name, current role, in service since (with years and months), personal details, date hired and resigned, Employment History oldest role last (back-to-back rows of one role joined), certificates with Valid / Expired / Renewed (a later one of its kind) and "scan on file", government numbers. No pay amounts.
 3. **Certificate on file**: its number and dates; the scan prints full width when the link is an image (JPG, PNG, WebP, GIF), otherwise the page offers Open the scanned certificate.
 4. **COE**: "This is to certify that Ms./Mr. … has been employed by … from <hire date> to the present" (or "was employed … to <resign date>"), each role with its dates, the purpose typed when printing (empty → "whatever legal purpose it may serve"), pay only if Include pay is ticked (daily rate, commission, or the Minimum Wage Rate). Signed by the Signatory set in Settings → Business, so no name is written into the code. Refused until the hire date, and for someone who has left the resign date, are on file.
-5. **New fields** (0046): `staff.resigned_on` (Edit, shown when Currently working here is unticked, cleared when ticked again; refused while active or before the hire date; a merge takes the newer record's); `certificates.scan_url` (https only; add with the certificate or Add/Change scan link later; Certificates opens for anyone with certificates on file, adding new ones still Therapists only); `branding.signatory_name` and `signatory_title`.
+5. **New fields** (0046; §41 replaces how the resign date is entered): `staff.resigned_on` (Edit, shown when Currently working here is unticked, cleared when ticked again; refused while active or before the hire date; a merge takes the newer record's); `certificates.scan_url` (https only; add with the certificate or Add/Change scan link later; Certificates opens for anyone with certificates on file, adding new ones still Therapists only); `branding.signatory_name` and `signatory_title`.
 
 Wording rules live in `packages/domain/src/staff-print.ts` with tests. API tests: scan link https only and cleared by an empty link, resign date rules, signatory saved and left alone when not sent. Checked in a browser on a local copy with a made-up person: profile, COE with pay and purpose, certificate page with a non-image link, the Print… panel.
 
@@ -1305,7 +1326,7 @@ Wording rules live in `packages/domain/src/staff-print.ts` with tests. API tests
 
 ## 41. Leaving, staff contacts, Phonebook and print sizes (`cr-25`)
 
-**Status (2026-12-15): start here.** `cr-24` (§40) is merged (`main` `f74e529`) and deployed; `cr-25` starts from it. Not merged. Migration `0047_staff_leaving_phonebook` (next 0048). 293 domain and 277 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-15): start here.** `cr-24` (§40) is merged (`main` `f74e529`) and deployed; `cr-25` starts from it. Pushed, not merged; no pull request opened yet, and production is still on `0046_staff_printouts`. Migration `0047_staff_leaving_phonebook` (next 0048). 293 domain and 277 API tests pass; typecheck, lint and build are clean.
 
 Agreed with the owner on 2026-12-15:
 
@@ -1319,4 +1340,12 @@ Agreed with the owner on 2026-12-15:
 8. **Agencies** are loaded by the migration from public listings, each Not checked yet until someone calls and presses It works; changing the numbers clears the check. Emergency lines are listed first, and 911 is never marked for checking.
 9. **Help** has new Phonebook and Staff records topics, and guides for Turned away and the Today boxes.
 
-After deploy, the owner's one past termination is recorded on production directly: the repository is public, so no name or reason goes in it.
+Checked in a browser on a local copy as owner and Receptionist; the Staff profile and COE were printed to PDF in Chrome, before and after, but not on the shop's printer.
+
+**After merge and deploy:**
+
+1. Run Deploy all (it has a migration) and check that health reports `0047_staff_leaving_phonebook`.
+2. Leaving details from before this version are entered on production, not in a migration: the repository is public, so it holds no staff names or reasons.
+3. The owner fills in contact and emergency numbers for anyone marked Contact details missing.
+4. The desk calls the agencies marked Not checked yet, emergency lines first (never 911), and corrects or ticks each.
+5. The owner prints one COE on the shop's printer, with Scale on Default.

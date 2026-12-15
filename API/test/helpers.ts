@@ -1,14 +1,18 @@
 import { env } from 'cloudflare:workers';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/auth/password';
-import type { UserRequestNotice } from '../src/notify/notifier';
+import type { LeaveNotice, UserRequestNotice } from '../src/notify/notifier';
 
 export const notices: UserRequestNotice[] = [];
+export const leaveNotices: LeaveNotice[] = [];
 
 export const app = createApp({
   notifier: () => ({
     async userRequested(n) {
       notices.push(n);
+    },
+    async leaveFiled(n) {
+      leaveNotices.push(n);
     },
   }),
 });

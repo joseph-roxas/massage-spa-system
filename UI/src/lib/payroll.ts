@@ -48,9 +48,9 @@ export type Payroll = {
 export type Refund = { weekStart: string | null; bonusYear: number | null; note: string | null; sss: number; phic: number; pagibig: number; total: number; applied: number; cash: number; adjustmentId: string | null };
 
 /** The reason is sent to the Super Admin only. */
-export type Adjustment = { id: string; label: string; amount: number; reason?: string };
+export type Adjustment = { id: string; label: string; amount: number; reason?: string; /** Unused paid leave, taken off on the Leave page only. */ unusedLeave?: boolean };
 
-export type EarningKey = 'commission' | 'commissionBefore' | 'holidayExtra' | 'reliefPay' | 'basic' | 'restDayPremium' | 'holidayPremium' | 'holidayUnworked' | 'overtime' | 'adjustments';
+export type EarningKey = 'commission' | 'commissionBefore' | 'holidayExtra' | 'reliefPay' | 'basic' | 'paidLeave' | 'restDayPremium' | 'holidayPremium' | 'holidayUnworked' | 'overtime' | 'adjustments';
 export type DeductionKey = 'late' | 'undertime' | 'sss' | 'phic' | 'pagibig' | 'deferred' | 'ca';
 export type PayLines = {
   earnings: Record<EarningKey, number>;
@@ -71,6 +71,7 @@ export const EARNING_LINES: Record<PayrollKind, [EarningKey, string][]> = {
   ],
   receptionist: [
     ['basic', 'Basic pay'],
+    ['paidLeave', 'Paid leave'],
     ['restDayPremium', 'Rest Day premium'],
     ['holidayPremium', 'Holiday premium (worked)'],
     ['holidayUnworked', 'Holiday pay (not worked)'],
@@ -126,6 +127,8 @@ export type ReceptionistDay = {
   dailyRate?: number;
   /** The Super Admin chose not to pay the day: the reason. */
   notPaid?: string;
+  /** A day of approved paid leave: what it pays. */
+  leavePay?: number;
 };
 
 export const DAY_KIND_LABELS: Record<DayKind, string> = {
@@ -290,7 +293,7 @@ export function usePayrollAction() {
     mutationFn: (req: { path: string; body?: unknown; method?: string }) =>
       api<{ generated?: number; computed?: number }>(req.path, { method: req.method ?? 'POST', body: req.body ?? {} }),
     onSettled: () => {
-      for (const key of ['payroll', 'cash-advances', 'bonuses', 'cash-outs', 'close-preview', 'front-desk', 'cash']) qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ['payroll', 'cash-advances', 'bonuses', 'cash-outs', 'close-preview', 'front-desk', 'cash', 'leave']) qc.invalidateQueries({ queryKey: [key] });
     },
   });
 }

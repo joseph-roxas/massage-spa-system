@@ -20,6 +20,7 @@ describe('permissions', () => {
       'expenses.manage',
       'royalty.manage',
       'reports.all',
+      'leave.approve',
     ] as const) {
       expect(can('receptionist', cap)).toBe(false);
     }
@@ -28,6 +29,8 @@ describe('permissions', () => {
   it('lets the Receptionist run the front desk', () => {
     expect(can('receptionist', 'bookings.manage')).toBe(true);
     expect(can('receptionist', 'payroll.therapist.generate')).toBe(true);
+    expect(can('receptionist', 'leave.file')).toBe(true);
+    expect(can('reliever', 'leave.file')).toBe(false);
   });
 
   it('grants nothing without a role', () => {

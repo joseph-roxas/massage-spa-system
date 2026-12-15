@@ -27,6 +27,7 @@ export * from './branding';
 export * from './dashboard';
 export * from './opening-count';
 export * from './employment';
+export * from './leave';
 export * from './menu';
 export * from './help';
 export * from './staff-print';

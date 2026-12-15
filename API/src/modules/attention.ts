@@ -1,12 +1,13 @@
 import { Hono } from 'hono';
 import { and, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { ADDED_SERVICE_FREE_CANCEL_MIN, businessDayOf, certificateStatus, previousQuarter, quarterOf } from '@spa/domain';
+import { ADDED_SERVICE_FREE_CANCEL_MIN, businessDayOf, certificateStatus, leaveDaysText, previousQuarter, quarterOf } from '@spa/domain';
 import { bookings, cashTransfers, certificates, expenses, payrolls, staff, takeoutRequests, turnovers } from '@spa/db';
 import { dtrToReviewCount } from './attendance';
 import { handoverState } from '../lib/sales-cash';
 import type { AuthedEnv } from '../env';
 import { requireAuth, requireCapability } from '../auth/middleware';
 import { quarterStatus } from './finance';
+import { leaveWaiting } from './leave';
 import { refundStatus } from '../lib/refund';
 import { goLiveDate } from '../lib/pay-rules';
 import { ranMinutes } from './bookings';
@@ -36,7 +37,7 @@ const shortDate = (d: string) => new Date(`${d}T00:00:00+08:00`).toLocaleDateStr
 export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAuth, requireCapability('settings.manage'), async (c) => {
   const db = c.var.db;
   const today = businessDayOf(new Date());
-  const [requests, shortfalls, handovers, people, certs, drafts, tax, dtrToReview, cash, late, refund, draftPayrolls, goLive, cancelled] = await Promise.all([
+  const [requests, shortfalls, handovers, people, certs, drafts, tax, dtrToReview, cash, late, refund, draftPayrolls, goLive, cancelled, leave] = await Promise.all([
     db.select({ id: takeoutRequests.id, level: takeoutRequests.level }).from(takeoutRequests).where(isNull(takeoutRequests.resolvedAt)),
     db
       .select({ id: turnovers.id })
@@ -57,6 +58,7 @@ export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAu
       .select({ startedAt: bookings.startedAt, doneAt: bookings.doneAt })
       .from(bookings)
       .where(and(eq(bookings.status, 'cancelled'), isNull(bookings.cancelCheckedAt), isNotNull(bookings.parentBookingId))),
+    leaveWaiting(db, today),
   ]);
 
   const items: AttentionItem[] = [];
@@ -182,6 +184,26 @@ export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAu
       title: `Approve ${plural(unapproved.length, 'payroll')} still in draft`,
       detail: `${kinds.join(' and ')} · ${plural(weeks.length, 'week')}, oldest the week of ${shortDate(oldest)}`,
       link: `/payroll?week=${oldest}`,
+    });
+  }
+
+  if (leave.pending.length) {
+    items.push({
+      key: 'leave-requests',
+      // Someone has to cover the desk: a day off today, tomorrow or already past can't wait.
+      tone: daysBetween(today, leave.pending[0]!.day) <= 1 ? 'urgent' : 'normal',
+      title: `${plural(leave.pending.length, 'leave request')} to approve`,
+      detail: leave.pending.map((l) => `${l.displayName}: ${l.kind} leave on ${shortDate(l.day)}`).join(' · '),
+      link: '/leave',
+    });
+  }
+  if (leave.due.length) {
+    items.push({
+      key: 'leave-payouts',
+      tone: 'normal',
+      title: 'Unused paid leave to pay in cash',
+      detail: leave.due.map((l) => `${l.displayName}: ${leaveDaysText(l.unused)} of ${l.year}, ₱${(l.amount / 100).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`).join(' · '),
+      link: '/leave',
     });
   }
 

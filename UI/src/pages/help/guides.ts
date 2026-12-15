@@ -408,6 +408,40 @@ export const GUIDES: HelpGuide[] = [
     notes: ['My Pay shows every advance and repayment.'],
   },
   {
+    id: 'leave-file',
+    topic: 'Pay and cash advances',
+    title: 'File leave as the Receptionist',
+    roles: RECEPTIONIST,
+    steps: [
+      'Open My Leave and pick the day off. Each request is one day; file again for another.',
+      'Choose Paid leave or Unpaid leave, type the reason and press File leave.',
+      'The owner approves or declines it, and the answer shows on the same page. Until then you can withdraw it.',
+      'Approved paid leave is on your payslip for that week. If that payroll was already approved, it is on the next one.',
+    ],
+    notes: [
+      'There are 5 paid leave days each year, from January 2027. Once they are used, only unpaid leave can be filed.',
+      'A day missed, for example when sick, can be filed up to 14 days later.',
+      'Sundays (the Rest Day) need no leave, and a Regular Holiday is paid without it.',
+    ],
+  },
+  {
+    id: 'leave-approve',
+    topic: 'Pay and cash advances',
+    title: 'Approve the Receptionist’s leave and pay unused leave',
+    roles: OWNER,
+    steps: [
+      'A new request shows under Needs attention on the Dashboard. Open Leave and press Approve or Decline.',
+      'Approved paid leave goes on the payroll by itself, at the daily rate. Arrange a Reliever for the day.',
+      'If they came to work after all, press Cancel on that day before its payroll is approved. The day can then be used again.',
+      'After the year ends, unused days show under Unused leave in cash. Press Add to payroll.',
+      'It shows there too when the Receptionist leaves or moves to another position, pro-rated for the part of the year worked.',
+    ],
+    notes: [
+      'Paid leave taken counts toward 13th Month Pay. Unused leave paid in cash does not.',
+      'Days already taken beyond the pro-rated share are not taken back.',
+    ],
+  },
+  {
     id: 'deferred',
     topic: 'Pay and cash advances',
     title: 'Deferred Deductions',

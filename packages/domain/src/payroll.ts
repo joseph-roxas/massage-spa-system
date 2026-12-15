@@ -76,7 +76,7 @@ export type PayrollTotals = {
   net: Centavos;
 };
 
-/** Government Deductions are withheld only in a week the person worked at least one day. Adjustments are part of gross. */
+/** Government Deductions are withheld only in a week the person worked, or was paid for leave on, at least one day. Adjustments are part of gross. */
 function totals(earned: number, adjustments: number, worked: boolean, gov: GovShares, caDeduction: number): PayrollTotals {
   const gross = earned + adjustments;
   const g = worked ? gov : { sss: 0, phic: 0, pagibig: 0 };
@@ -280,6 +280,8 @@ export type ReceptionistDay = {
   undertimeDeduction: Centavos;
   /** Set when the Super Admin chose not to pay the day: the reason. The day then pays nothing. */
   notPaid?: string;
+  /** Set on a day of approved paid leave (Service Incentive Leave): the daily rate, already in `basic` and `total`. */
+  leavePay?: Centavos;
 };
 
 type Entry = { clockIn: Date; clockOut: Date };
@@ -404,6 +406,11 @@ export function unpaidDay(day: ReceptionistDay, reason: string): ReceptionistDay
   };
 }
 
+/** A day of approved paid leave: the daily rate, as basic pay, for a day not worked. */
+export function onPaidLeave(day: ReceptionistDay): ReceptionistDay {
+  return { ...day, basic: day.dailyRate, total: day.dailyRate, leavePay: day.dailyRate };
+}
+
 /** A Receptionist's week: the days' pay and Adjustments, less Government Deductions and the CA Repayment. */
 export function receptionistPayroll(input: {
   days: readonly ReceptionistDay[];
@@ -414,7 +421,7 @@ export function receptionistPayroll(input: {
 }): PayrollTotals & { basic: Centavos } {
   const earned = sum(input.days.map((d) => d.total));
   return {
-    ...totals(earned, input.adjustments ?? 0, input.days.some((d) => d.worked), input.gov, input.caRepayment),
+    ...totals(earned, input.adjustments ?? 0, input.days.some((d) => d.worked || d.leavePay), input.gov, input.caRepayment),
     basic: sum(input.days.map((d) => d.basic)) as Centavos,
   };
 }
@@ -472,7 +479,7 @@ export function caRepaymentFor(standing: number, balance: number): Centavos {
 
 // ------------------------------------------------------------- Payslip lines
 
-export type EarningKey = 'commission' | 'commissionBefore' | 'holidayExtra' | 'reliefPay' | 'basic' | 'restDayPremium' | 'holidayPremium' | 'holidayUnworked' | 'overtime' | 'adjustments';
+export type EarningKey = 'commission' | 'commissionBefore' | 'holidayExtra' | 'reliefPay' | 'basic' | 'paidLeave' | 'restDayPremium' | 'holidayPremium' | 'holidayUnworked' | 'overtime' | 'adjustments';
 export type DeductionKey = 'late' | 'undertime' | 'sss' | 'phic' | 'pagibig' | 'deferred' | 'ca';
 export type PayLines = {
   earnings: Record<EarningKey, Centavos>;
@@ -502,6 +509,7 @@ export function payLines(
     holidayExtra: z,
     reliefPay: z,
     basic: z,
+    paidLeave: z,
     restDayPremium: z,
     holidayPremium: z,
     holidayUnworked: z,
@@ -525,6 +533,7 @@ export function payLines(
       if (d.worked) daysPresent++;
       add(earnings, 'overtime', d.overtimePay);
       add(earnings, 'holidayUnworked', d.holidayPay);
+      add(earnings, 'paidLeave', d.leavePay);
       if (d.fullBasic === undefined) {
         // Payrolls from before these lines existed: the day's pay is all shown as basic.
         add(earnings, 'basic', d.dayPay);

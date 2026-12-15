@@ -1,6 +1,6 @@
 # Implementation Plan — Massage Spa Booking & Management System
 
-Vocabulary follows [GLOSSARY.md](../GLOSSARY.md). Architecture decisions: [ADR 0001](adr/0001-cloudflare-d1-workers-pages.md) (Cloudflare D1/Workers/Pages), [ADR 0002](adr/0002-approval-email-admin-only.md) (user approval), [ADR 0003](adr/0003-day-close-counts-all-sales-cash.md) (Day Close), [ADR 0004](adr/0004-clock-in-on-front-desk-device-without-login.md) (Front-desk Device), [ADR 0005](adr/0005-shared-reliever-login.md) (Reliever Login); the rest are in [adr/](adr/). **Current work: §41 (`cr-25`).**
+Vocabulary follows [GLOSSARY.md](../GLOSSARY.md). Architecture decisions: [ADR 0001](adr/0001-cloudflare-d1-workers-pages.md) (Cloudflare D1/Workers/Pages), [ADR 0002](adr/0002-approval-email-admin-only.md) (user approval), [ADR 0003](adr/0003-day-close-counts-all-sales-cash.md) (Day Close), [ADR 0004](adr/0004-clock-in-on-front-desk-device-without-login.md) (Front-desk Device), [ADR 0005](adr/0005-shared-reliever-login.md) (Reliever Login); the rest are in [adr/](adr/). **Current work: §42 (`cr-26`).**
 
 ---
 
@@ -117,6 +117,7 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 - `staff` — name, type (`regular_therapist|lmt|on_call_therapist|receptionist`), pin_hash, daily_rate (receptionist), gov_sss/gov_phic/gov_pagibig (weekly fixed amounts), active.
   - Contact (0047): contact_number, emergency_name, emergency_relationship, emergency_number.
   - Leaving (0046, 0047): resigned_on (the last day worked), leave_reason (`resigned|terminated|other`), leave_note (private, never printed).
+  - Leave (0048): leave_requests (staff_id, day, kind `paid|unpaid`, status `pending|approved|declined|cancelled`, reason, pay_week_start: the Payroll that pays it, filed and decided by/at, decision_note), leave_payouts (Unused Leave paid for a year, with its Adjustment).
   - Seed defaults: therapist 100.00 / 62.50 / 40.00; receptionist 212.50 / 105.63 / 50.00, daily rate 692.00, rest day Sunday.
 - `commission_rates` — staff_type, normal_pct, holiday_pct, effective_from. (Regular 30/50, LMT 40/60; on-call uses their underlying type.)
 - `dtr` — staff_id, business_day, clock_in, clock_out, source (`pin|correction`), corrected_by, reason.
@@ -308,6 +309,7 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 | day | `POST /days/open`, `POST /days/early-close {reason}`, `POST /days/close {countedCash}`, `POST /days/:id/reopen`, `POST /days/:id/reject-early-close` |
 | cash-outs | CRUD (same day only) |
 | payroll | `GET /payroll/weeks/:start`, `POST /payroll/weeks/:start/generate {kind}`, `GET /payrolls/:id`, `PUT /payrolls/:id/ca-repayment`, `POST /payrolls/:id/{approve,unapprove,release}`; `GET /cash-advances/balances`, `GET /cash-advances?staffId=`, `POST /cash-advances`, `DELETE /cash-advances/:id`, `PUT /cash-advances/opening` |
+| leave | `GET/POST /me/leave {day, kind, reason}`, `POST /me/leave/:id/withdraw`; Super Admin: `GET /leave`, `POST /leave/:id/{approve,decline,cancel}`, `POST /leave/payouts {staffId, year}`, `DELETE /leave/payouts/:id` |
 | bonuses | `GET /bonuses?year=`, `POST /bonuses/year-end {year, bp}`, `POST /bonuses/thirteenth-month {year}`, `POST /bonuses/:id/paid` |
 | inventory | items, vendors, `POST /stock-outs`, purchase orders (request/approve/receive → stock-in), `GET /inventory/on-hand` |
 | phonebook | `GET /phonebook/staff`; CRUD `/phonebook/vendors` and `POST …/:id/hidden`; CRUD `/phonebook/agencies` and `POST …/:id/checked`; Guests through `/guests` (`DELETE /guests/:id` when nothing points to it) |
@@ -1326,7 +1328,7 @@ Wording rules live in `packages/domain/src/staff-print.ts` with tests. API tests
 
 ## 41. Leaving, staff contacts, Phonebook and print sizes (`cr-25`)
 
-**Status (2026-12-15): start here.** `cr-24` (§40) is merged (`main` `f74e529`) and deployed; `cr-25` starts from it. Pushed, not merged; no pull request opened yet, and production is still on `0046_staff_printouts`. Migration `0047_staff_leaving_phonebook` (next 0048). 293 domain and 277 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-15):** merged (`main` `99303ec`) and deployed. Migration `0047_staff_leaving_phonebook`. 293 domain and 277 API tests pass; typecheck, lint and build are clean.
 
 Agreed with the owner on 2026-12-15:
 
@@ -1349,3 +1351,22 @@ Checked in a browser on a local copy as owner and Receptionist; the Staff profil
 3. The owner fills in contact and emergency numbers for anyone marked Contact details missing.
 4. The desk calls the agencies marked Not checked yet, emergency lines first (never 911), and corrects or ticks each.
 5. The owner prints one COE on the shop's printer, with Scale on Default.
+
+## 42. The Receptionist's leave (`cr-26`)
+
+**Status (2026-12-15): start here.** `cr-25` (§41) is merged (`main` `99303ec`) and deployed; `cr-26` starts from it. Not merged or deployed. Migration `0048_leave` (next 0049). 301 domain and 289 API tests pass; typecheck, lint and build are clean.
+
+Asked by the owner on 2026-12-15, with the rules in [ADR 0013](adr/0013-paid-leave-days-on-the-next-open-payroll.md):
+
+1. **Filing.** My Leave (`/my-leave`, `leave.file`, the Receptionist and not the Reliever): one day per Leave Request, paid or unpaid, with a reason, from 14 days back to the end of next year. 5 Paid Leave days each calendar year from 2027; 2026 has none. With none left only Unpaid Leave can be filed. Refused: a Rest Day, a day with a time record, and Paid Leave on a Regular Holiday, which is paid already.
+2. **Approval.** A Needs Attention item, urgent when the day is tomorrow or sooner, and an email where email is configured (it is off in `API/wrangler.toml`). Leave (`/leave`, `leave.approve`, Super Admin): approve, decline with a reason, or cancel an approved day until its Payroll is approved.
+3. **Payroll.** Approved Paid Leave is its own line (`paidLeave`) at the daily rate. A day carried to a later Payroll is the first row of its breakdown. Approving leave updates a draft Payroll that is already generated, and a Payroll made before a change to leave can't be approved until it is recomputed.
+4. **Leaving and Role change** cancel leave after the last day as Receptionist and show what is owed. They can't be changed or undone while Unused Leave is on a Payroll not yet approved: take it off first.
+5. **Unused Leave** shows on Leave and in Needs Attention when it is due, with Add to payroll. The first year end is January 2028.
+
+The domain rules are in `packages/domain/src/leave.ts`. Checked in a browser on a local copy as owner and Receptionist, on a laptop and a phone size; the Unused Leave card was seen with sample figures only, since none can be due before 2027.
+
+**After merge and deploy:**
+
+1. Run Deploy all (it has a migration) and check that health reports `0048_leave`.
+2. Check that the Receptionist's login is linked to their Staff record (Settings → Staff); without it they can't file.

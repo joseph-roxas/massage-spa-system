@@ -8,6 +8,7 @@ export * from './dtr';
 export * from './expenses';
 export * from './guests';
 export * from './inventory';
+export * from './leave';
 export * from './payroll';
 export * from './phonebook';
 export * from './sales';

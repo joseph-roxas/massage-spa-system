@@ -7,7 +7,7 @@ import { handoverState } from '../lib/sales-cash';
 import type { AuthedEnv } from '../env';
 import { requireAuth, requireCapability } from '../auth/middleware';
 import { quarterStatus } from './finance';
-import { leaveWaiting } from './leave';
+import { leaveName, leaveWaiting } from './leave';
 import { refundStatus } from '../lib/refund';
 import { goLiveDate } from '../lib/pay-rules';
 import { ranMinutes } from './bookings';
@@ -193,7 +193,7 @@ export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAu
       // Someone has to cover the desk: a day off today, tomorrow or already past can't wait.
       tone: daysBetween(today, leave.pending[0]!.day) <= 1 ? 'urgent' : 'normal',
       title: `${plural(leave.pending.length, 'leave request')} to approve`,
-      detail: leave.pending.map((l) => `${l.displayName}: ${l.kind} leave on ${shortDate(l.day)}`).join(' · '),
+      detail: leave.pending.map((l) => `${l.displayName}: ${leaveName(l)} on ${shortDate(l.day)}`).join(' · '),
       link: '/leave',
     });
   }
@@ -201,7 +201,7 @@ export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAu
     items.push({
       key: 'leave-payouts',
       tone: 'normal',
-      title: 'Unused paid leave to pay in cash',
+      title: 'Unused Service Incentive Leave to pay in cash',
       detail: leave.due.map((l) => `${l.displayName}: ${leaveDaysText(l.unused)} of ${l.year}, ₱${(l.amount / 100).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`).join(' · '),
       link: '/leave',
     });

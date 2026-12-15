@@ -344,6 +344,13 @@
       "when": 1797321006632,
       "tag": "0048_leave",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1797341139648,
+      "tag": "0049_sick_leave",
+      "breakpoints": true
     }
   ]
 }

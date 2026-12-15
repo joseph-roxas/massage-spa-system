@@ -345,18 +345,24 @@ Receptionist time missing from the 2:00–11:00pm shift (late arrival or early l
 The Receptionist's weekly day off (Sunday); working it earns a Rest Day premium.
 
 **Leave Request**:
-One day off that the Receptionist files, as Paid Leave or Unpaid Leave, with a reason. The Super Admin approves or declines it; the Receptionist can withdraw it until then. Not filed for a Rest Day.
+One day off that the Receptionist files, as Service Incentive Leave, Sick Leave or Unpaid Leave, with a reason. The Super Admin approves or declines it; the Receptionist can withdraw it until then. Not filed for a Rest Day.
 _Avoid_: Leaving (that is a Staff member's last day)
 
 **Paid Leave**:
-A day off paid at the Receptionist's daily rate, 5 each calendar year from 2027 (the contract's service incentive leave). Approved, it is on its Pay Week's Payroll, or the next one not yet approved, and counts toward 13th Month Pay.
-_Avoid_: SIL, vacation leave, sick leave
+Service Incentive Leave or Sick Leave: a day off paid at the Receptionist's daily rate. Both need one year of service, counted from the hire date whatever the role. Service Incentive Leave starts on 2026-12-14 and Sick Leave in 2027.
+
+**Service Incentive Leave**:
+5 days of Paid Leave each calendar year for planned time off, filed at least a day ahead. It can be used for illness when no Sick Leave is left. What is not taken becomes Unused Leave.
+_Avoid_: Vacation leave
+
+**Sick Leave**:
+5 days of Paid Leave each calendar year for illness, separate from Service Incentive Leave and filed within 2 days of returning to work; filed later, the day is unpaid. Never turned into cash.
 
 **Unpaid Leave**:
-An approved day off without pay; never counted against the 5 days of Paid Leave.
+An approved planned day off without pay, filed only when there is no Service Incentive Leave to use. A day missed with no leave filed in time is simply not paid, and is not a Leave Request.
 
 **Unused Leave**:
-Paid Leave earned and not taken, paid in cash after the year ends, or on Leaving or a Role change away from Receptionist, pro-rated for the part of the year held. Put on a Payroll as an Adjustment, so not part of 13th Month Pay.
+Service Incentive Leave earned and not taken, paid in cash after the year ends, or on Leaving or a Role change away from Receptionist, pro-rated for the part of the year held after one year of service. Put on a Payroll as an Adjustment, so not part of 13th Month Pay.
 _Avoid_: Leave conversion, SIL pay
 
 **Year-end Bonus**:

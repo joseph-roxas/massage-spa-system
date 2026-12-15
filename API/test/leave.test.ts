@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { manilaInstant } from '@spa/domain';
 import { leaveNotices, loggedIn, PERSON, type Client } from './helpers';
 
-// Service Incentive Leave: 5 paid days a year from 2027. The clock is set to 2027, since paid leave has no earlier dates.
+// Service Incentive Leave (from 2026-12-14) and Sick Leave (from 2027): 5 paid days of each a year, after a year of service.
 
 async function json<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
@@ -39,7 +39,7 @@ async function punched(staffId: string, day: string) {
   ]);
 }
 
-type Year = { year: number; approved: number; pending: number; left: number; paidOut: number; due: null | { reason: string; until: string; earned: number; unused: number; amount: number } };
+type Year = { year: number; sick: null | { approved: number; pending: number; left: number }; approved: number; pending: number; left: number; paidOut: number; due: null | { reason: string; until: string; earned: number; unused: number; amount: number } };
 type Request = { id: string; day: string; kind: string; status: string; payWeekStart: string | null; paid: boolean; decisionNote: string | null };
 type Mine = { canFile: boolean; years: Year[]; requests: Request[] };
 type All = { people: { staffId: string; years: Year[] }[]; payouts: { id: string; weekStart: string; amount: number; unused: number; paid: boolean }[] };
@@ -51,18 +51,23 @@ const dueOf = async (c: Client, staffId: string, year = 2027) => (await allLeave
 const slip = async (c: Client, week: string, staffId: string) => (await json<{ payrolls: Payroll[] }>(await c.get(`/payroll/weeks/${week}`))).payrolls.find((p) => p.staffId === staffId);
 const generate = (c: Client, week: string, kind = 'receptionist') => c.post(`/payroll/weeks/${week}/generate`, { kind });
 
-/** A Receptionist hired in December 2026 with her own login. */
-async function shop() {
+/** A Receptionist with years of service and their own login. */
+async function shop(hireDate = '2019-06-03') {
   const admin = await loggedIn('super_admin');
   const desk = await loggedIn('receptionist');
-  const r = await newStaff(admin, { kind: 'receptionist', dailyRate: RATE, hireDate: '2026-12-14' });
+  const r = await newStaff(admin, { kind: 'receptionist', dailyRate: RATE, hireDate });
   expect((await admin.send('PATCH', `/settings/staff/${r}`, { userId: desk.id })).status).toBe(200);
-  const file = async (day: string, kind = 'paid') => {
-    const res = await desk.post('/me/leave', { day, kind, reason: 'Family matter' });
+  const file = async (day: string, kind = 'incentive', forIllness = false) => {
+    const res = await desk.post('/me/leave', { day, kind, forIllness, reason: 'Family matter' });
     return { status: res.status, ...(await json<{ id: string; error?: string }>(res)) };
   };
-  const approved = async (day: string, kind = 'paid') => {
+  /** Filed in time, which for a planned day already past means the day before it, and approved now. */
+  const approved = async (day: string, kind = 'incentive') => {
+    const now = new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
+    const past = kind !== 'sick' && day <= now;
+    if (past) await at(new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10));
     const f = await file(day, kind);
+    if (past) await at(now);
     expect(f.status).toBe(201);
     expect((await admin.post(`/leave/${f.id}/approve`)).status).toBe(200);
     return f.id;
@@ -97,16 +102,18 @@ afterEach(() => {
 });
 
 describe('Filing leave', () => {
-  it('lets the Receptionist file 5 paid days a year, then only unpaid leave', async () => {
-    const { desk, file } = await shop();
+  it('lets the Receptionist file 5 days of Service Incentive Leave a year, and unpaid leave only after them', async () => {
+    const { desk, file, approved } = await shop();
     expect((await myLeave(desk)).years.find((y) => y.year === 2027)).toMatchObject({ left: 5, approved: 0 });
+    expect(await file('2027-02-22', 'unpaid')).toMatchObject({ status: 409, error: 'incentive_left' });
     for (const day of ['2027-02-15', '2027-02-16', '2027-02-17', '2027-02-18', '2027-02-19']) expect((await file(day)).status).toBe(201);
     expect(await file('2027-02-22')).toMatchObject({ status: 409, error: 'none_left' });
-    expect((await file('2027-02-22', 'unpaid')).status).toBe(201);
+    await approved('2027-02-22', 'unpaid');
     // Next year has its own 5.
     expect((await file('2028-01-10')).status).toBe(201);
     const mine = await myLeave(desk);
     expect(mine.years.map((y) => [y.year, y.pending, y.left])).toEqual([
+      [2026, 0, 5],
       [2027, 5, 0],
       [2028, 1, 4],
     ]);
@@ -115,36 +122,105 @@ describe('Filing leave', () => {
     expect((await file('2027-02-23')).status).toBe(201);
   });
 
-  it('has no paid leave before 2027, only unpaid', async () => {
+  it('gives all 5 days for 2026 from December 14, and no Sick Leave until 2027', async () => {
     await at('2026-12-15');
     const { desk, admin, r, file, approved } = await shop();
-    expect((await myLeave(desk)).years.map((y) => y.year)).toEqual([2027]);
-    expect(await file('2026-12-18')).toMatchObject({ status: 409, error: 'invalid_day' });
-    await approved('2026-12-18', 'unpaid');
-    expect((await file('2027-01-05')).status).toBe(201);
-    // Leaving in 2026 pays nothing out.
-    expect((await admin.post(`/settings/staff/${r}/leave`, { reason: 'resigned', lastDay: '2026-12-15' })).status).toBe(200);
+    expect((await myLeave(desk)).years.map((y) => [y.year, y.left, y.sick?.left ?? null])).toEqual([
+      [2026, 5, null],
+      [2027, 5, 5],
+    ]);
+    expect(await file('2026-12-15', 'sick')).toMatchObject({ status: 409, error: 'invalid_day' });
+    expect((await file('2026-12-15', 'incentive', true)).status).toBe(201); // sick today
+    await approved('2026-12-18');
+    await at('2027-01-04');
+    const first = (await myLeave(desk)).requests.find((x) => x.day === '2026-12-15')!;
+    expect((await admin.post(`/leave/${first.id}/approve`)).status).toBe(200);
+    expect(await dueOf(admin, r, 2026)).toMatchObject({ reason: 'year_end', earned: 500, unused: 300, amount: RATE * 3 });
+  });
+
+  it('needs one year of service, counted from the hire date', async () => {
+    const { admin, desk, r, file, approved } = await shop('2026-07-01');
+    expect(await file('2027-06-30')).toMatchObject({ status: 409, error: 'invalid_day' });
+    expect(await file('2027-02-09', 'sick')).toMatchObject({ status: 409, error: 'invalid_day' });
+    await approved('2027-02-12', 'unpaid'); // they have nothing else yet
+    expect(await file('2027-07-01', 'unpaid')).toMatchObject({ status: 409, error: 'incentive_left' });
+    expect((await file('2027-07-01')).status).toBe(201);
+    expect((await myLeave(desk)).years.map((y) => [y.year, y.left])).toEqual([
+      [2027, 4],
+      [2028, 5],
+    ]);
+    const first = (await myLeave(desk)).requests.find((x) => x.day === '2027-07-01')!;
+    await admin.post(`/leave/${first.id}/approve`);
+    await at('2028-01-04');
+    // 184 of 365 days: 2.52 days, less the one taken.
+    expect(await dueOf(admin, r)).toMatchObject({ earned: 252, unused: 152 });
+  });
+
+  it('gives nothing to someone who leaves before one year of service', async () => {
+    const { admin, r } = await shop('2026-07-01');
+    await admin.post(`/settings/staff/${r}/leave`, { reason: 'resigned', lastDay: '2027-02-08' });
     expect(await dueOf(admin, r)).toBeNull();
+  });
+
+  it('takes planned leave a day ahead, and can approve it after the day', async () => {
+    const { admin, file } = await shop();
+    expect(await file('2027-02-09')).toMatchObject({ status: 409, error: 'not_in_time' });
+    const f = await file('2027-02-10');
+    expect(f.status).toBe(201);
+    await at('2027-02-12');
+    expect((await admin.post(`/leave/${f.id}/approve`)).status).toBe(200);
+  });
+
+  it('takes a sick day until 2 days after they are back, and not ahead', async () => {
+    const { desk, r, file } = await shop();
+    await punched(r, '2027-02-01');
+    await at('2027-02-05');
+    expect(await file('2027-02-06', 'sick')).toMatchObject({ status: 409, error: 'not_in_time' });
+    expect((await file('2027-02-04', 'sick')).status).toBe(201); // still at home
+    await punched(r, '2027-02-08'); // back on Monday
+    await at('2027-02-10');
+    expect((await myLeave(desk) as unknown as { limits: { sickOpenFrom: string } }).limits.sickOpenFrom).toBe('2027-02-02');
+    expect((await file('2027-02-05', 'sick')).status).toBe(201); // Wednesday is in time
+    await at('2027-02-11');
+    expect((await myLeave(desk) as unknown as { limits: { sickOpenFrom: string } }).limits.sickOpenFrom).toBe('2027-02-09');
+    expect(await file('2027-02-06', 'sick')).toMatchObject({ status: 409, error: 'not_in_time' });
+  });
+
+  it('counts Sick Leave apart, then lets illness use Service Incentive Leave', async () => {
+    const { admin, desk, r, file } = await shop();
+    expect(await file('2027-02-01', 'incentive', true)).toMatchObject({ status: 409, error: 'sick_left' });
+    for (const day of ['2027-02-01', '2027-02-02', '2027-02-03', '2027-02-04', '2027-02-05']) expect((await file(day, 'sick')).status).toBe(201);
+    expect((await myLeave(desk)).years.find((y) => y.year === 2027)).toMatchObject({ left: 5, sick: { pending: 5, left: 0 } });
+    expect(await file('2027-02-06', 'sick')).toMatchObject({ status: 409, error: 'none_left' });
+    expect((await file('2027-02-06', 'incentive', true)).status).toBe(201);
+    expect((await desk.post('/me/leave', { day: '2027-02-08', kind: 'sick', forIllness: true, reason: 'test' })).status).toBe(400);
+    const mine = await myLeave(desk);
+    expect(mine.years.find((y) => y.year === 2027)).toMatchObject({ left: 4, pending: 1 });
+    for (const x of mine.requests) expect((await admin.post(`/leave/${x.id}/approve`)).status).toBe(200);
+    // Sick Leave never adds to or takes from what is paid in cash.
+    await at('2028-01-04');
+    expect(await dueOf(admin, r)).toMatchObject({ unused: 400, amount: RATE * 4 });
   });
 
   it('refuses days that need no leave or can’t be leave', async () => {
     const { r, file } = await shop();
     await env.DB.prepare(`INSERT INTO holidays (date, name, type, raises_commission) VALUES ('2027-03-25', 'Test Holiday', 'regular', 1)`).run();
+    await punched(r, '2027-01-21');
     await punched(r, '2027-02-08');
     expect(await file('2027-02-14')).toMatchObject({ status: 409, error: 'invalid_day' }); // Sunday, the Rest Day
     expect(await file('2027-02-08')).toMatchObject({ status: 409, error: 'invalid_day' }); // worked
     expect(await file('2027-03-25')).toMatchObject({ status: 409, error: 'invalid_day' }); // Regular Holiday
-    expect((await file('2027-01-20')).status).toBe(400); // too long ago
-    expect((await file('2027-02-06')).status).toBe(201); // missed last Saturday
-    expect(await file('2027-02-06', 'unpaid')).toMatchObject({ status: 409, error: 'already_filed' });
+    expect(await file('2027-01-20', 'sick')).toMatchObject({ status: 409, error: 'not_in_time' }); // too long ago
+    expect((await file('2027-02-06', 'sick')).status).toBe(201); // missed last Saturday
+    expect(await file('2027-02-06', 'sick')).toMatchObject({ status: 409, error: 'already_filed' });
   });
 
   it('tells the Super Admin, who alone decides; the Receptionist sees the answer', async () => {
     const { admin, desk, file } = await shop();
     const a = await file('2027-02-22');
-    expect(leaveNotices).toEqual([expect.objectContaining({ day: '2027-02-22', kind: 'paid' })]);
+    expect(leaveNotices).toEqual([expect.objectContaining({ day: '2027-02-22', leave: 'Service Incentive Leave' })]);
     const { items } = await json<{ items: { key: string; detail: string; link: string }[] }>(await admin.get('/attention'));
-    expect(items.find((i) => i.key === 'leave-requests')).toMatchObject({ link: '/leave', detail: expect.stringMatching(/paid leave on Feb 22/) });
+    expect(items.find((i) => i.key === 'leave-requests')).toMatchObject({ link: '/leave', detail: expect.stringMatching(/Service Incentive Leave on Feb 22/) });
 
     expect((await desk.get('/leave')).status).toBe(403);
     expect((await desk.post(`/leave/${a.id}/approve`)).status).toBe(403);
@@ -169,9 +245,8 @@ describe('Paid leave on Payroll', () => {
     expect(p).toMatchObject({ gross: RATE * 2, basic: RATE * 2 });
     expect(p.lines).toMatchObject({ daysPresent: 1, earnings: { basic: RATE, paidLeave: RATE } });
 
-    // Approved after the draft: the draft follows. Unpaid leave adds nothing.
-    await approved('2027-02-03');
-    await approved('2027-02-04', 'unpaid');
+    // Approved after the draft: the draft follows. Sick Leave pays the same.
+    await approved('2027-02-03', 'sick');
     p = (await slip(admin, '2027-01-31', r))!;
     expect(p.lines.earnings.paidLeave).toBe(RATE * 2);
 
@@ -186,7 +261,7 @@ describe('Paid leave on Payroll', () => {
     const paid = (await myLeave(desk)).requests.find((x) => x.day === '2027-02-02')!;
     expect(paid.paid).toBe(true);
     expect(await json(await admin.post(`/leave/${paid.id}/cancel`, { reason: 'too late' }))).toMatchObject({ error: 'payroll_fixed' });
-    const late = await file('2027-02-05');
+    const late = await file('2027-02-05', 'sick');
     expect(await json(await admin.post(`/leave/${late.id}/approve`))).toMatchObject({ payWeekStart: '2027-02-07' });
 
     await at('2027-02-15');
@@ -225,7 +300,7 @@ describe('Unused leave in cash', () => {
     expect(await json(await admin.post('/leave/payouts', { staffId: r, year: 2027 }))).toMatchObject({ weekStart: '2027-12-26', amount: RATE * 3 });
     expect((await admin.post('/leave/payouts', { staffId: r, year: 2027 })).status).toBe(409);
     const p = (await slip(admin, '2027-12-26', r))!;
-    expect(p).toMatchObject({ gross: RATE * 4, basic: RATE, adjustments: [expect.objectContaining({ label: 'Unused paid leave 2027 (3 days)', amount: RATE * 3 })] });
+    expect(p).toMatchObject({ gross: RATE * 4, basic: RATE, adjustments: [expect.objectContaining({ label: 'Unused Service Incentive Leave 2027 (3 days)', amount: RATE * 3 })] });
 
     // It comes off on the Leave page only, and then is due again.
     expect(await json(await admin.send('DELETE', `/payrolls/${p.id}/adjustments/${p.adjustments[0]!.id}`))).toMatchObject({ error: 'leave_payout' });
@@ -251,7 +326,7 @@ describe('Unused leave in cash', () => {
       ['2027-03-02', 'cancelled'],
     ]);
     expect(await dueOf(admin, r)).toBeNull();
-    expect((await desk.post('/me/leave', { day: '2027-03-03', kind: 'paid', reason: 'test' })).status).toBe(401); // login disabled
+    expect((await desk.post('/me/leave', { day: '2027-03-03', kind: 'incentive', reason: 'test' })).status).toBe(401); // login disabled
   });
 
   it('puts a leaver’s share on their final pay, or on a Payroll of its own if that is already approved', async () => {
@@ -292,7 +367,7 @@ describe('Unused leave in cash', () => {
     const mine = await myLeave(desk);
     expect(mine.canFile).toBe(false);
     expect(mine.requests.find((x) => x.day === '2027-03-10')).toMatchObject({ status: 'cancelled', decisionNote: 'Changed role' });
-    expect((await desk.post('/me/leave', { day: '2027-03-11', kind: 'paid', reason: 'test' })).status).toBe(409);
+    expect((await desk.post('/me/leave', { day: '2027-03-11', kind: 'incentive', reason: 'test' })).status).toBe(409);
     // Jan 1 – Feb 28 is 59 days: 0.81 of a day, but 1 was taken.
     expect(await dueOf(admin, r)).toBeNull();
 
@@ -316,6 +391,13 @@ describe('Unused leave in cash', () => {
     expect(await json(await admin.post('/leave/payouts', { staffId: r, year: 2027 }))).toMatchObject({ weekStart: '2027-03-01', amount: 53_400 });
     expect((await generate(admin, '2027-03-01', 'therapist')).status).toBe(200);
     expect((await slip(admin, '2027-03-01', r))!.gross).toBe(53_400);
+  });
+
+  it('uses the daily rate on the day it is turned into cash', async () => {
+    const { admin, r } = await shop();
+    await at('2028-01-04');
+    expect((await admin.send('PATCH', `/settings/staff/${r}`, { dailyRate: 65_000 })).status).toBe(200);
+    expect(await dueOf(admin, r)).toMatchObject({ unused: 500, amount: 65_000 * 5 });
   });
 
   it('waits until every request of the year is decided', async () => {

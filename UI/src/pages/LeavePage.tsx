@@ -1,8 +1,8 @@
 import { Link } from 'react-router';
-import { leaveDaysText } from '@spa/domain';
+import { LEAVE_KIND_NAMES, leaveDaysText } from '@spa/domain';
 import { Alert, Badge, Button, Card, td, th } from '../components/ui';
 import { longDate, peso } from '../lib/format';
-import { LEAVE_KIND_LABELS, LEAVE_STATUS_LABELS, LEAVE_STATUS_TONE, useAllLeave, useLeaveAction, type LeaveYear } from '../lib/leave';
+import { leaveName, LEAVE_STATUS_LABELS, LEAVE_STATUS_TONE, useAllLeave, useLeaveAction, type LeaveYear } from '../lib/leave';
 import { payWeekEnd } from '../lib/payroll';
 
 const weekText = (start: string) => `${longDate(start)} – ${longDate(payWeekEnd(start))}`;
@@ -39,7 +39,7 @@ function DueRow({ name, staffId, y }: { name: string; staffId: string; y: LeaveY
       </div>
       <Button
         disabled={act.isPending || y.pending > 0}
-        onClick={() => confirm(`Add ${peso(due.amount)} of unused leave to ${name}’s next payroll?`) && act.mutate({ path: '/leave/payouts', body: { staffId, year: y.year } })}
+        onClick={() => confirm(`Add ${peso(due.amount)} of unused Service Incentive Leave to ${name}’s next payroll?`) && act.mutate({ path: '/leave/payouts', body: { staffId, year: y.year } })}
       >
         Add to payroll
       </Button>
@@ -56,7 +56,14 @@ export function LeavePage() {
   const waiting = data.requests.filter((r) => r.status === 'pending').sort((a, b) => a.day.localeCompare(b.day));
   const decided = data.requests.filter((r) => r.status !== 'pending');
   const due = data.people.flatMap((p) => p.years.flatMap((y) => (y.due ? [{ staffId: p.staffId, name: p.displayName, y: { ...y, due: y.due } }] : [])));
-  const balances = data.people.flatMap((p) => p.years.map((y) => ({ ...p, y }))).sort((a, b) => b.y.year - a.y.year);
+  const balances = data.people
+    .flatMap((p) =>
+      p.years.flatMap((y) => [
+        { ...p, year: y.year, leave: LEAVE_KIND_NAMES.incentive, allowance: y.allowance, approved: y.approved, pending: y.pending, left: y.left },
+        ...(y.sick ? [{ ...p, year: y.year, leave: LEAVE_KIND_NAMES.sick, allowance: y.allowance, ...y.sick }] : []),
+      ]),
+    )
+    .sort((a, b) => b.year - a.year);
 
   return (
     // Keeps to the screen on a phone, where the owner may be approving; the tables scroll on their own.
@@ -64,7 +71,7 @@ export function LeavePage() {
       <div>
         <h1 className="text-2xl font-semibold">Leave</h1>
         <p className="text-sm text-stone-600">
-          The Receptionist has 5 paid leave days each year from January 2027. Approved paid leave goes on the payroll for its week, or the next one if that is already approved.
+          After one year of service the Receptionist has 5 days of Service Incentive Leave and 5 days of Sick Leave each year. Approved paid leave goes on the payroll for its week, or the next one if that is already approved.
         </p>
       </div>
       {act.error && <Alert>{act.error.message}</Alert>}
@@ -80,7 +87,7 @@ export function LeavePage() {
                 <div className="min-w-48 flex-1">
                   <p>
                     <span className="mr-2 font-medium">{longDate(r.day)}</span>
-                    <Badge tone={r.kind === 'paid' ? 'teal' : 'stone'}>{LEAVE_KIND_LABELS[r.kind]}</Badge>
+                    <Badge tone={r.kind === 'unpaid' ? 'stone' : 'teal'}>{leaveName(r)}</Badge>
                   </p>
                   <p className="text-stone-600">
                     {r.displayName}: {r.reason}
@@ -109,7 +116,7 @@ export function LeavePage() {
       </Card>
 
       {(due.length > 0 || data.payouts.length > 0) && (
-        <Card title="Unused leave in cash">
+        <Card title="Unused Service Incentive Leave in cash">
           <div className="space-y-3">
             {due.map((d) => (
               <DueRow key={`${d.staffId}-${d.y.year}`} {...d} />
@@ -150,19 +157,21 @@ export function LeavePage() {
                 <tr className="border-b border-stone-200">
                   <th className={th}>Year</th>
                   <th className={th}>Name</th>
+                  <th className={th}>Leave</th>
                   <th className={`${th} text-right`}>Approved</th>
                   <th className={`${th} text-right`}>Waiting</th>
                   <th className={`${th} text-right`}>Left to file</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
-                {balances.map(({ staffId, displayName, receptionist, y }) => (
-                  <tr key={`${staffId}-${y.year}`}>
-                    <td className={td}>{y.year}</td>
-                    <td className={td}>{displayName}</td>
-                    <td className={`${td} text-right tabular-nums`}>{y.approved}</td>
-                    <td className={`${td} text-right tabular-nums`}>{y.pending}</td>
-                    <td className={`${td} text-right tabular-nums`}>{receptionist ? `${y.left} of ${y.allowance}` : 'No longer the Receptionist'}</td>
+                {balances.map((b) => (
+                  <tr key={`${b.staffId}-${b.year}-${b.leave}`}>
+                    <td className={td}>{b.year}</td>
+                    <td className={td}>{b.displayName}</td>
+                    <td className={td}>{b.leave}</td>
+                    <td className={`${td} text-right tabular-nums`}>{b.approved}</td>
+                    <td className={`${td} text-right tabular-nums`}>{b.pending}</td>
+                    <td className={`${td} text-right tabular-nums`}>{b.receptionist ? `${b.left} of ${b.allowance}` : 'No longer the Receptionist'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -192,7 +201,7 @@ export function LeavePage() {
                   <tr key={r.id}>
                     <td className={`${td} whitespace-nowrap`}>{longDate(r.day)}</td>
                     <td className={td}>{r.displayName}</td>
-                    <td className={td}>{LEAVE_KIND_LABELS[r.kind]}</td>
+                    <td className={td}>{leaveName(r)}</td>
                     <td className={td}>{r.reason}</td>
                     <td className={td}>
                       <Badge tone={LEAVE_STATUS_TONE[r.status]}>{LEAVE_STATUS_LABELS[r.status]}</Badge>

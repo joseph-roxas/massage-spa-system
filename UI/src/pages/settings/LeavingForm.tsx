@@ -48,7 +48,7 @@ export function LeavingForm({ member, reactivating, onChangeRole, onDone }: { me
             Change their role instead
           </button>
           .
-          {member.kind === 'receptionist' && ' Leave filed for after their last day is cancelled, and any unused paid leave they have earned shows under Leave, pro-rated.'}
+          {member.kind === 'receptionist' && ' Leave filed for after their last day is cancelled, and any unused Service Incentive Leave they have earned shows under Leave, pro-rated.'}
         </p>
       )}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

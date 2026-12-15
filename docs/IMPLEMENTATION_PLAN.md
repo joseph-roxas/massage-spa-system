@@ -1354,19 +1354,20 @@ Checked in a browser on a local copy as owner and Receptionist; the Staff profil
 
 ## 42. The Receptionist's leave (`cr-26`)
 
-**Status (2026-12-15): start here.** `cr-25` (§41) is merged (`main` `99303ec`) and deployed; `cr-26` starts from it. Not merged or deployed. Migration `0048_leave` (next 0049). 301 domain and 289 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-15): start here.** `cr-25` (§41) is merged (`main` `99303ec`) and deployed; `cr-26` starts from it. Not merged or deployed. Migrations `0048_leave` and `0049_sick_leave` (next 0050). 303 domain and 295 API tests pass; typecheck, lint and build are clean.
 
 Asked by the owner on 2026-12-15, with the rules in [ADR 0013](adr/0013-paid-leave-days-on-the-next-open-payroll.md):
 
-1. **Filing.** My Leave (`/my-leave`, `leave.file`, the Receptionist and not the Reliever): one day per Leave Request, paid or unpaid, with a reason, from 14 days back to the end of next year. 5 Paid Leave days each calendar year from 2027; 2026 has none. With none left only Unpaid Leave can be filed. Refused: a Rest Day, a day with a time record, and Paid Leave on a Regular Holiday, which is paid already.
+1. **Filing.** My Leave (`/my-leave`, `leave.file`, the Receptionist and not the Reliever): one day per Leave Request, with a reason. After one year of service, 5 days each calendar year of Service Incentive Leave (from 2026-12-14, all 5 for 2026) and 5 of Sick Leave (from 2027). Planned leave is filed at least a day ahead, up to the end of next year; a sick day until 2 days after coming back to work. Unpaid Leave only when no Service Incentive Leave is left or it has not started. With no Sick Leave left, a sick day uses Service Incentive Leave (`for_illness`). Refused: a Rest Day, a day with a time record, and paid leave on a Regular Holiday, which is paid already.
 2. **Approval.** A Needs Attention item, urgent when the day is tomorrow or sooner, and an email where email is configured (it is off in `API/wrangler.toml`). Leave (`/leave`, `leave.approve`, Super Admin): approve, decline with a reason, or cancel an approved day until its Payroll is approved.
 3. **Payroll.** Approved Paid Leave is its own line (`paidLeave`) at the daily rate. A day carried to a later Payroll is the first row of its breakdown. Approving leave updates a draft Payroll that is already generated, and a Payroll made before a change to leave can't be approved until it is recomputed.
 4. **Leaving and Role change** cancel leave after the last day as Receptionist and show what is owed. They can't be changed or undone while Unused Leave is on a Payroll not yet approved: take it off first.
-5. **Unused Leave** shows on Leave and in Needs Attention when it is due, with Add to payroll. The first year end is January 2028.
+5. **Unused Leave** shows on Leave and in Needs Attention when it is due, with Add to payroll. It is paid at the daily rate of the day it is added; Sick Leave never is. The first year end is January 2027, for 2026.
 
-The domain rules are in `packages/domain/src/leave.ts`. Checked in a browser on a local copy as owner and Receptionist, on a laptop and a phone size; the Unused Leave card was seen with sample figures only, since none can be due before 2027.
+The domain rules are in `packages/domain/src/leave.ts`. Checked in a browser on a local copy as owner and Receptionist, on a laptop and a phone size; the Unused Leave card was seen with sample figures only, since none can be due before January 2027.
 
 **After merge and deploy:**
 
-1. Run Deploy all (it has a migration) and check that health reports `0048_leave`.
-2. Check that the Receptionist's login is linked to their Staff record (Settings → Staff); without it they can't file.
+1. Run Deploy all (it has a migration) and check that health reports `0049_sick_leave`.
+2. Check that the Receptionist's login is linked to their Staff record (Settings → Staff) and that the record has the right hire date; without both they can't file paid leave.
+3. In January 2027, add the unused leave of 2026 to the payroll under Leave.

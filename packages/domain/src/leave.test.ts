@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { daysHeldIn, leaveDaysText, paidLeaveLeft, paidLeaveYears, unusedLeave } from './leave';
+import { daysHeldIn, leaveDaysText, leaveFrom, oneYearAfter, paidLeaveLeft, paidLeaveYears, unusedLeave } from './leave';
 import { onPaidLeave, payLines, receptionistDay, receptionistPayroll, type ReceptionistRules } from './payroll';
 
 describe('Service Incentive Leave', () => {
-  it('starts in 2027', () => {
-    expect(paidLeaveYears(2026)).toEqual([]);
-    expect(paidLeaveYears(2028)).toEqual([2027, 2028]);
+  it('starts on 2026-12-14, and Sick Leave in 2027', () => {
+    expect(paidLeaveYears(2025)).toEqual([]);
+    expect(paidLeaveYears(2028)).toEqual([2026, 2027, 2028]);
+    expect(leaveFrom('incentive', '2019-03-01')).toBe('2026-12-14');
+    expect(leaveFrom('sick', '2019-03-01')).toBe('2027-01-01');
+  });
+
+  it('needs one year of service', () => {
+    expect(leaveFrom('incentive', '2027-07-01')).toBe('2028-07-01');
+    expect(leaveFrom('sick', '2027-07-01')).toBe('2028-07-01');
+    expect(oneYearAfter('2028-02-29')).toBe('2029-03-01');
+  });
+
+  it('counts 2026 as earned in full, for whoever held the role then', () => {
+    const in2026 = (from: string, to: string | null) => unusedLeave({ year: 2026, stints: [{ from, to }], taken: 1, paidOut: 0, dailyRate: 60_000 });
+    expect(in2026('2026-12-14', null)).toEqual({ earned: 500, unused: 400, amount: 240_000 });
+    expect(in2026('2027-01-01', null)).toMatchObject({ earned: 0, unused: 0 });
   });
 
   it('leaves 5 days a year, less those approved, waiting or paid out', () => {

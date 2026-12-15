@@ -48,7 +48,7 @@ export type Payroll = {
 export type Refund = { weekStart: string | null; bonusYear: number | null; note: string | null; sss: number; phic: number; pagibig: number; total: number; applied: number; cash: number; adjustmentId: string | null };
 
 /** The reason is sent to the Super Admin only. */
-export type Adjustment = { id: string; label: string; amount: number; reason?: string; /** Unused paid leave, taken off on the Leave page only. */ unusedLeave?: boolean };
+export type Adjustment = { id: string; label: string; amount: number; reason?: string; /** Unused Service Incentive Leave, taken off on the Leave page only. */ unusedLeave?: boolean };
 
 export type EarningKey = 'commission' | 'commissionBefore' | 'holidayExtra' | 'reliefPay' | 'basic' | 'paidLeave' | 'restDayPremium' | 'holidayPremium' | 'holidayUnworked' | 'overtime' | 'adjustments';
 export type DeductionKey = 'late' | 'undertime' | 'sss' | 'phic' | 'pagibig' | 'deferred' | 'ca';

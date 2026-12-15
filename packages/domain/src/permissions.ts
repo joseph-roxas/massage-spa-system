@@ -40,7 +40,7 @@ export const CAPABILITIES = [
   'phonebook.use',
   /** File one's own leave and see it (My Leave). */
   'leave.file',
-  /** Approve or decline leave, and pay out unused paid leave. */
+  /** Approve or decline leave, and pay out unused Service Incentive Leave. */
   'leave.approve',
 ] as const;
 

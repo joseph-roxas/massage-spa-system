@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { LEAVE_KIND_NAMES, type LeaveKind } from '@spa/domain';
 import { api } from './api';
 
-export type LeaveKind = 'paid' | 'unpaid';
 export type LeaveStatus = 'pending' | 'approved' | 'declined' | 'cancelled';
 
 export type LeaveRequest = {
@@ -9,6 +9,8 @@ export type LeaveRequest = {
   staffId: string;
   day: string;
   kind: LeaveKind;
+  /** Service Incentive Leave used for illness, as no Sick Leave was left. */
+  forIllness: boolean;
   status: LeaveStatus;
   reason: string;
   /** Approved paid leave: the Pay Week whose payroll pays it. */
@@ -20,10 +22,11 @@ export type LeaveRequest = {
   decisionNote: string | null;
 };
 
-/** `paidOut`, `earned` and `unused` are hundredths of a day: 248 is 2.48 days. */
+/** Service Incentive Leave, with Sick Leave beside it. `paidOut`, `earned` and `unused` are hundredths of a day: 248 is 2.48 days. */
 export type LeaveYear = {
   year: number;
   allowance: number;
+  sick: { approved: number; pending: number; left: number } | null;
   approved: number;
   pending: number;
   left: number;
@@ -34,19 +37,19 @@ export type LeaveYear = {
 export type MyLeave = {
   staff: { displayName: string } | null;
   canFile: boolean;
-  limits: { from: string; to: string; paidFrom: string };
+  /** The first day of each kind for them (null without a hire date), and the earliest sick day still in time to file. */
+  limits: { today: string; to: string; incentiveFrom: string | null; sickFrom: string | null; sickOpenFrom: string | null } | null;
   years: LeaveYear[];
   requests: LeaveRequest[];
 };
 
 export type AllLeave = {
-  paidFrom: string;
   people: { staffId: string; displayName: string; receptionist: boolean; years: LeaveYear[] }[];
   requests: (LeaveRequest & { displayName: string })[];
   payouts: { id: string; displayName: string; year: number; earned: number; unused: number; dailyRate: number; amount: number; weekStart: string; paid: boolean }[];
 };
 
-export const LEAVE_KIND_LABELS: Record<LeaveKind, string> = { paid: 'Paid', unpaid: 'Unpaid' };
+export const leaveName = (r: Pick<LeaveRequest, 'kind' | 'forIllness'>) => `${LEAVE_KIND_NAMES[r.kind]}${r.forIllness ? ' (for illness)' : ''}`;
 export const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = { pending: 'Waiting for approval', approved: 'Approved', declined: 'Declined', cancelled: 'Cancelled' };
 export const LEAVE_STATUS_TONE = { pending: 'amber', approved: 'teal', declined: 'red', cancelled: 'stone' } as const;
 

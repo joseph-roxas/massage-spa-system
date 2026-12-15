@@ -280,7 +280,7 @@ export type ReceptionistDay = {
   undertimeDeduction: Centavos;
   /** Set when the Super Admin chose not to pay the day: the reason. The day then pays nothing. */
   notPaid?: string;
-  /** Set on a day of approved paid leave (Service Incentive Leave): the daily rate, already in `basic` and `total`. */
+  /** Set on a day of approved paid leave (Service Incentive Leave or Sick Leave): the daily rate, already in `basic` and `total`. */
   leavePay?: Centavos;
 };
 

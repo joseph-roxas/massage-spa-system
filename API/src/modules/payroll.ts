@@ -941,7 +941,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     const refund = await db.select({ id: deductionRefunds.id }).from(deductionRefunds).where(eq(deductionRefunds.adjustmentId, adj.id)).get();
     if (refund) return fail(c, 409, 'refund', 'This is a Government Deduction Refund. Remove it on the Deferred Deductions page.');
     const payout = await db.select({ id: leavePayouts.id }).from(leavePayouts).where(eq(leavePayouts.adjustmentId, adj.id)).get();
-    if (payout) return fail(c, 409, 'leave_payout', 'This is unused paid leave. Take it off on the Leave page.');
+    if (payout) return fail(c, 409, 'leave_payout', 'This is unused Service Incentive Leave. Take it off on the Leave page.');
     await db.batch([
       db.delete(payrollAdjustments).where(eq(payrollAdjustments.id, adj.id)),
       db.update(payrolls).set({ gross: row.gross - adj.amount, net: row.net - adj.amount }).where(eq(payrolls.id, row.id)),

@@ -3,14 +3,14 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
-import { businessDayOf, daysAs, LEAVE_FILE_BACK_DAYS, lastCompletedPayWeek, leaveDaysText, PAID_LEAVE_DAYS, PAID_LEAVE_FROM, paidLeaveLeft, payWeekOf, weekdayOf, weekFrom, yearOf } from '@spa/domain';
+import { businessDayOf, daysAs, INCENTIVE_LEAVE_FROM, lastCompletedPayWeek, LEAVE_KIND_NAMES, leaveDaysText, leaveFrom, PAID_LEAVE_DAYS, paidLeaveLeft, payWeekOf, weekdayOf, weekFrom, yearOf } from '@spa/domain';
 import { dtr, holidays, LEAVE_KINDS, leavePayouts, leaveRequests, payrollAdjustments, staff } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { requireAuth, requireCapability } from '../auth/middleware';
 import { auditInsert } from '../lib/audit';
 import { kindOn, termsFor, termsOf, type TermRow } from '../lib/employment';
 import { fail, invalidInput } from '../lib/http';
-import { fixedWeeks, holdsReceptionist, leaveYears, openWeekFrom, payoutsOf, requestsOf, type LeaveRow } from '../lib/leave';
+import { fixedWeeks, holdsReceptionist, leaveYears, openWeekFrom, payoutsOf, requestsOf, sickFileBy, sickOpenFrom, type LeaveRow, type LeaveYear } from '../lib/leave';
 import { receptionistRules } from '../lib/relief';
 import { nowIso } from '../lib/time';
 import { isoDate } from '../lib/validation';
@@ -20,16 +20,14 @@ type Db = DrizzleD1Database;
 type Staff = typeof staff.$inferSelect;
 
 const today = () => businessDayOf(new Date());
-const shift = (date: string, days: number) => {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-};
 const dateText = (d: string) => new Date(`${d}T00:00:00+08:00`).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' });
 
 const note = z.string().trim().min(3, 'Give a short reason.').max(300);
-const fileBody = z.object({ day: isoDate, kind: z.enum(LEAVE_KINDS), reason: note });
+const fileBody = z.object({ day: isoDate, kind: z.enum(LEAVE_KINDS), forIllness: z.boolean().default(false), reason: note }).refine((b) => !b.forIllness || b.kind === 'incentive', 'Only Service Incentive Leave is marked as used for illness.');
 const noteBody = z.object({ reason: note });
+
+/** "Service Incentive Leave (for illness)". */
+export const leaveName = (r: Pick<LeaveRow, 'kind' | 'forIllness'>) => `${LEAVE_KIND_NAMES[r.kind]}${r.forIllness ? ' (for illness)' : ''}`;
 
 /** Why this day can't be leave for this person, or null. Checked when filed and again when approved. */
 async function dayProblem(db: Db, person: Staff, terms: readonly TermRow[], day: string, kind: LeaveRow['kind']): Promise<string | null> {
@@ -42,18 +40,33 @@ async function dayProblem(db: Db, person: Staff, terms: readonly TermRow[], day:
   ]);
   if (weekdayOf(day) === rules.restWeekday) return `${dateText(day)} is the Rest Day, so it needs no leave.`;
   if (worked) return `There is a time record on ${dateText(day)}, so it can’t be a leave day.`;
-  if (kind === 'paid') {
-    if (day < PAID_LEAVE_FROM) return `Paid leave starts on ${dateText(PAID_LEAVE_FROM)}. Before that, only unpaid leave can be filed.`;
+  if (kind !== 'unpaid') {
+    if (!person.hireDate) return `${person.displayName} has no hire date, and paid leave needs one year of service. Ask the owner to add it under Settings → Staff.`;
+    const from = leaveFrom(kind, person.hireDate);
+    if (day < from) return `${LEAVE_KIND_NAMES[kind]} for ${person.displayName} starts on ${dateText(from)}.`;
     if (holiday?.type === 'regular') return `${dateText(day)} is a Regular Holiday, which is paid even when not worked. No paid leave is needed.`;
   }
   return null;
 }
+
+/** Planned leave is filed at least a day ahead; illness from the day itself until 2 days after they are back. Null when in time. */
+async function lateProblem(db: Db, person: Staff, day: string, ill: boolean): Promise<string | null> {
+  if (!ill) return day > today() ? null : 'File this leave at least one day before the day off.';
+  if (day > today()) return 'File sick days on the day itself or after, not ahead.';
+  const limit = await sickFileBy(db, person.id, day);
+  if (!limit || today() <= limit.by) return null;
+  return `You came back to work on ${dateText(limit.back)}, so the sick day of ${dateText(day)} had to be filed by ${dateText(limit.by)}. It stays unpaid.`;
+}
+
+/** The days of this kind still left to file in a year's balance. */
+const leftOf = (balance: LeaveYear | undefined, kind: 'incentive' | 'sick') => (kind === 'sick' ? balance?.sick?.left : balance?.left) ?? 0;
 
 const requestOut = (r: LeaveRow, fixed: ReadonlySet<string>) => ({
   id: r.id,
   staffId: r.staffId,
   day: r.day,
   kind: r.kind,
+  forIllness: r.forIllness,
   status: r.status,
   reason: r.reason,
   payWeekStart: r.payWeekStart,
@@ -104,9 +117,17 @@ export const leaveRoutes = new Hono<AuthedEnv>()
   .get('/me/leave', async (c) => {
     const db = c.var.db;
     const person = await me(c);
-    const limits = { from: shift(today(), -LEAVE_FILE_BACK_DAYS), to: `${yearOf(today()) + 1}-12-31`, paidFrom: PAID_LEAVE_FROM };
-    if (!person) return c.json({ staff: null, canFile: false, limits, years: [], requests: [] });
-    const [terms, requests, payouts, fixed] = await Promise.all([termsOf(db, person), requestsOf(db, person.id), payoutsOf(db, person.id), fixedWeeks(db, person.id)]);
+    if (!person) return c.json({ staff: null, canFile: false, limits: null, years: [], requests: [] });
+    const [terms, requests, payouts, fixed, sickOpen] = await Promise.all([termsOf(db, person), requestsOf(db, person.id), payoutsOf(db, person.id), fixedWeeks(db, person.id), sickOpenFrom(db, person.id, today())]);
+    const limits = {
+      today: today(),
+      to: `${yearOf(today()) + 1}-12-31`,
+      /** The first day of each kind for them; null without a hire date. */
+      incentiveFrom: person.hireDate && leaveFrom('incentive', person.hireDate),
+      sickFrom: person.hireDate && leaveFrom('sick', person.hireDate),
+      /** The earliest sick day still in time to file; null when every missed day is. */
+      sickOpenFrom: sickOpen,
+    };
     return c.json({
       staff: { displayName: person.displayName },
       canFile: holdsReceptionist(person, terms),
@@ -119,27 +140,34 @@ export const leaveRoutes = new Hono<AuthedEnv>()
 
   .post('/me/leave', zValidator('json', fileBody, invalidInput), async (c) => {
     const db = c.var.db;
-    const { day, kind, reason } = c.req.valid('json');
+    const { day, kind, forIllness, reason } = c.req.valid('json');
     const person = await me(c);
     if (!person) return fail(c, 409, 'not_linked', 'Your login is not linked to a staff record yet. Ask the owner to link it under Settings → Staff.');
     const terms = await termsOf(db, person);
     if (!holdsReceptionist(person, terms)) return fail(c, 409, 'not_receptionist', 'Only the Receptionist files leave here.');
-    if (day < shift(today(), -LEAVE_FILE_BACK_DAYS)) return fail(c, 400, 'invalid_date', `Leave can be filed up to ${LEAVE_FILE_BACK_DAYS} days after the day missed.`);
     if (yearOf(day) > yearOf(today()) + 1) return fail(c, 400, 'invalid_date', 'Leave can be filed up to the end of next year.');
     const problem = await dayProblem(db, person, terms, day, kind);
     if (problem) return fail(c, 409, 'invalid_day', problem);
+    const late = await lateProblem(db, person, day, kind === 'sick' || forIllness);
+    if (late) return fail(c, 409, 'not_in_time', late);
     const [requests, payouts] = await Promise.all([requestsOf(db, person.id), payoutsOf(db, person.id)]);
     if (requests.some((r) => r.day === day && (r.status === 'pending' || r.status === 'approved'))) return fail(c, 409, 'already_filed', `You already filed leave for ${dateText(day)}.`);
     const balance = leaveYears(person, terms, requests, payouts, today(), yearOf(day)).find((y) => y.year === yearOf(day));
-    if (kind === 'paid' && !balance?.left) return fail(c, 409, 'none_left', `All ${PAID_LEAVE_DAYS} paid leave days of ${yearOf(day)} are used or waiting for approval. You can still file unpaid leave.`);
+    // Service Incentive Leave they can take on this day; before it starts there is none.
+    const incentiveLeft = person.hireDate && day >= leaveFrom('incentive', person.hireDate) ? leftOf(balance, 'incentive') : 0;
+    const sickLeft = person.hireDate && day >= leaveFrom('sick', person.hireDate) ? leftOf(balance, 'sick') : 0;
+    if (kind === 'unpaid' && incentiveLeft) return fail(c, 409, 'incentive_left', `Service Incentive Leave is still left: ${incentiveLeft} of the ${PAID_LEAVE_DAYS} days of ${yearOf(day)}. Use it first; unpaid leave is for when none is left.`);
+    if (kind === 'sick' && !sickLeft) return fail(c, 409, 'none_left', `All ${PAID_LEAVE_DAYS} days of Sick Leave of ${yearOf(day)} are used or waiting for approval.${incentiveLeft ? ' You can use Service Incentive Leave instead.' : ''}`);
+    if (kind === 'incentive' && !incentiveLeft) return fail(c, 409, 'none_left', `All ${PAID_LEAVE_DAYS} days of Service Incentive Leave of ${yearOf(day)} are used or waiting for approval.${forIllness ? '' : ' You can still file unpaid leave.'}`);
+    if (forIllness && sickLeft) return fail(c, 409, 'sick_left', `Sick Leave is still left: ${sickLeft} of the ${PAID_LEAVE_DAYS} days of ${yearOf(day)}. File this as Sick Leave.`);
     const id = crypto.randomUUID();
     await db.batch([
-      db.insert(leaveRequests).values({ id, staffId: person.id, day, kind, reason, status: 'pending', filedAt: nowIso(), filedBy: c.var.user.id }),
-      auditInsert(db, { actorUserId: c.var.user.id, action: 'leave.file', entity: 'leave', entityId: id, after: { staffId: person.id, day, kind, reason } }),
+      db.insert(leaveRequests).values({ id, staffId: person.id, day, kind, forIllness, reason, status: 'pending', filedAt: nowIso(), filedBy: c.var.user.id }),
+      auditInsert(db, { actorUserId: c.var.user.id, action: 'leave.file', entity: 'leave', entityId: id, after: { staffId: person.id, day, kind, forIllness, reason } }),
     ]);
     // A failed email must not lose the request: it is under Needs Attention either way.
     try {
-      await c.var.notifier.leaveFiled({ name: person.displayName, day, kind });
+      await c.var.notifier.leaveFiled({ name: person.displayName, day, leave: leaveName({ kind, forIllness }) });
     } catch (err) {
       console.error('Leave notification failed', err);
     }
@@ -168,7 +196,6 @@ export const leaveRoutes = new Hono<AuthedEnv>()
     /** This year, or a later one they have already filed for. */
     const latestYear = (id: string) => Math.max(yearOf(today()), ...requests.filter((r) => r.staffId === id).map((r) => yearOf(r.day)));
     return c.json({
-      paidFrom: PAID_LEAVE_FROM,
       people: involved
         .map((p) => ({ staffId: p.id, displayName: p.displayName, receptionist: holdsReceptionist(p, terms.get(p.id)!), years: leaveYears(p, terms.get(p.id)!, requests, payouts, today(), latestYear(p.id)) }))
         .filter((p) => p.receptionist || p.years.length),
@@ -199,11 +226,12 @@ export const leaveRoutes = new Hono<AuthedEnv>()
     const problem = await dayProblem(db, person, terms, r.day, r.kind);
     if (problem) return fail(c, 409, 'invalid_day', `${problem} Decline this request instead.`);
     let payWeekStart: string | null = null;
-    if (r.kind === 'paid') {
+    if (r.kind !== 'unpaid') {
       const [requests, payouts, fixed] = await Promise.all([requestsOf(db, person.id), payoutsOf(db, person.id), fixedWeeks(db, person.id)]);
       const balance = leaveYears(person, terms, requests, payouts, today(), yearOf(r.day)).find((y) => y.year === yearOf(r.day));
       // Days already taken or paid in cash can't be approved again.
-      if (!balance || !paidLeaveLeft({ approved: balance.approved, pending: 0, paidOut: balance.paidOut })) return fail(c, 409, 'none_left', `No paid leave of ${yearOf(r.day)} is left. Decline this request instead.`);
+      const taken = r.kind === 'sick' ? { approved: balance?.sick?.approved ?? 0, paidOut: 0 } : { approved: balance?.approved ?? 0, paidOut: balance?.paidOut ?? 0 };
+      if (!balance || !paidLeaveLeft({ ...taken, pending: 0 })) return fail(c, 409, 'none_left', `No ${LEAVE_KIND_NAMES[r.kind]} of ${yearOf(r.day)} is left. Decline this request instead.`);
       payWeekStart = openWeekFrom(fixed, payWeekOf(r.day, 'receptionist').start);
       if (!daysAs(terms, 'receptionist', weekFrom(payWeekStart)).length) {
         return fail(c, 409, 'payroll_fixed', `The Payroll that would pay this day is already approved, and ${person.displayName} has changed role since. Send that Payroll back to draft first.`);
@@ -242,7 +270,7 @@ export const leaveRoutes = new Hono<AuthedEnv>()
 
   // ------------------------------------------------------ Unused leave in cash
 
-  /** Puts a year's unused paid leave on the person's next Payroll as an Adjustment, so it is not basic pay. */
+  /** Puts a year's unused Service Incentive Leave on the person's next Payroll as an Adjustment, so it is not basic pay. */
   .post('/leave/payouts', zValidator('json', z.object({ staffId: z.string().min(1), year: z.number().int().min(2020).max(2100) }), invalidInput), async (c) => {
     const db = c.var.db;
     const { staffId, year } = c.req.valid('json');
@@ -272,7 +300,7 @@ export const leaveRoutes = new Hono<AuthedEnv>()
         id: adjustmentId,
         weekStart,
         staffId,
-        label: `Unused paid leave ${year} (${leaveDaysText(due.unused)})`,
+        label: `Unused Service Incentive Leave ${year} (${leaveDaysText(due.unused)})`,
         amount: due.amount,
         reason: `Service Incentive Leave up to ${due.until}`,
         createdAt: now,
@@ -302,13 +330,13 @@ export const leaveRoutes = new Hono<AuthedEnv>()
 /** What leave waits on the Super Admin: requests to decide, and unused leave due in cash. */
 export async function leaveWaiting(db: Db, day: string) {
   const pending = await db
-    .select({ day: leaveRequests.day, kind: leaveRequests.kind, displayName: staff.displayName })
+    .select({ day: leaveRequests.day, kind: leaveRequests.kind, forIllness: leaveRequests.forIllness, displayName: staff.displayName })
     .from(leaveRequests)
     .innerJoin(staff, eq(staff.id, leaveRequests.staffId))
     .where(eq(leaveRequests.status, 'pending'))
     .orderBy(asc(leaveRequests.day));
   // Nothing can be due in cash before the first year of paid leave.
-  if (day < PAID_LEAVE_FROM) return { pending, due: [] };
+  if (day < INCENTIVE_LEAVE_FROM) return { pending, due: [] };
   const people = await db.select().from(staff).where(sql`${staff.kind} = 'receptionist' or ${staff.id} in (select staff_id from employment_terms where kind = 'receptionist')`);
   const [terms, requests, payouts] = await Promise.all([termsFor(db, people), requestsOf(db), payoutsOf(db)]);
   const due = people.flatMap((p) =>

@@ -6,7 +6,8 @@ export type UserRequestNotice = {
   email: string;
 };
 
-export type LeaveNotice = { name: string; day: string; kind: 'paid' | 'unpaid' };
+/** `leave`: its kind in words, e.g. "Sick Leave". */
+export type LeaveNotice = { name: string; day: string; leave: string };
 
 export interface Notifier {
   userRequested(notice: UserRequestNotice): Promise<void>;
@@ -25,7 +26,7 @@ function body(env: Env, n: UserRequestNotice): string {
 }
 
 function leaveBody(env: Env, n: LeaveNotice): string {
-  return [`${n.name} filed ${n.kind} leave for ${n.day}.`, '', `Approve or decline it here: ${env.APP_URL}/leave`, '', 'Opening the link requires logging in; nothing is approved from this email.'].join('\n');
+  return [`${n.name} filed ${n.leave} for ${n.day}.`, '', `Approve or decline it here: ${env.APP_URL}/leave`, '', 'Opening the link requires logging in; nothing is approved from this email.'].join('\n');
 }
 
 /** Used locally and whenever no email binding is configured: approvals still work in-app. */

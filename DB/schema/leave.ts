@@ -4,8 +4,8 @@ import { payrollAdjustments } from './payroll';
 import { staff } from './staff';
 import { users } from './users';
 
-/** `paid`: Service Incentive Leave, 5 days a calendar year. `unpaid`: a day off with no pay. Both need approval. */
-export const LEAVE_KINDS = ['paid', 'unpaid'] as const;
+/** `incentive` (Service Incentive Leave) and `sick`: 5 paid days each a calendar year. `unpaid`: a day off with no pay. All need approval. */
+export const LEAVE_KINDS = ['incentive', 'sick', 'unpaid'] as const;
 /** `cancelled`: withdrawn by the Receptionist, cancelled by the Super Admin, or dated after they left or changed role. */
 export const LEAVE_STATUSES = ['pending', 'approved', 'declined', 'cancelled'] as const;
 
@@ -20,6 +20,8 @@ export const leaveRequests = sqliteTable(
     /** The Business Day off. Its year decides whose 5 days it comes out of. */
     day: text('day').notNull(),
     kind: text('kind', { enum: LEAVE_KINDS }).notNull(),
+    /** Service Incentive Leave used for illness because no Sick Leave was left: filed by the Sick Leave rule. */
+    forIllness: integer('for_illness', { mode: 'boolean' }).notNull().default(false),
     status: text('status', { enum: LEAVE_STATUSES }).notNull().default('pending'),
     reason: text('reason').notNull(),
     /** Approved paid leave: the Pay Week whose Payroll pays it. The day's own week, or the next one still open when that was already approved. */
@@ -39,7 +41,7 @@ export const leaveRequests = sqliteTable(
 );
 
 /**
- * Unused paid leave turned into cash, at the end of the year or pro-rated when the Receptionist left or
+ * Unused Service Incentive Leave turned into cash, at the end of the year or pro-rated when the Receptionist left or
  * changed role. Paid as an Adjustment on one Payroll.
  */
 export const leavePayouts = sqliteTable(

@@ -3,7 +3,7 @@
 Booking, sales, payroll, staff records, inventory, a phonebook and reporting for a single massage spa branch. Guides for everyday use are in the app under **Help**.
 
 - Domain vocabulary: [GLOSSARY.md](GLOSSARY.md)
-- Plan, status and what comes next: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) (start at its last section)
+- Plan, status and what comes next: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) (start at its last section; §14.0 has a table of what is merged and live)
 - Architecture decisions: [docs/adr/](docs/adr/)
 
 | Folder | What | Runs on |

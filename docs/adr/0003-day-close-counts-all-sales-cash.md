@@ -6,4 +6,5 @@ Sales Cash stays at the shop for several days (roughly Wednesday to Saturday or 
 
 - Each Day Close's expected cash depends on the previous closed day's actual count, so reopening an old Day Close changes every later expected figure; reports show the variance per day, not a re-derived chain.
 - Payroll release, Petty Cash Top-ups and Cash Handovers are cash movements, not Expenses, and are kept out of the Cash-out list that the Expenses month view counts.
+- Since 2026-12-18 a GCash Tip given from Sales Cash also lowers expected cash, and raises expected GCash by as much. The Super Admin can remove a handover that never happened after its day is closed: that day's expected cash and variance change, its count does not.
 - The first Day Close after this ships starts from an opening Sales Cash count entered by the Super Admin.

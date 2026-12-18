@@ -152,7 +152,9 @@ export const GUIDES: HelpGuide[] = [
       'When it is below ₱800, the Front Desk shows Top up petty cash in amber.',
       'Press it to move that amount from sales cash into the petty cash.',
       'Do it any day it shows, and at the latest on Saturday before the handover.',
+      'To see what the petty cash was used for, open Cash. The Petty cash box lists each item since the last top-up.',
     ],
+    notes: ['Topping up starts the list again. The owner can still see older items in Expenses, under Cash-outs for that month.'],
   },
   {
     id: 'payroll-payments',

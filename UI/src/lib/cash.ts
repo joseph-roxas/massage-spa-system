@@ -34,6 +34,8 @@ export type CashSummary = {
   day: string;
   salesCash: number;
   pettyCash: number;
+  /** What petty cash was used for since the last Top-up; the items and `notRefilled` add up to what it is short of ₱800. */
+  pettyUsed: { lastTopUp: { day: string; amount: number } | null; items: { id: string; day: string; purpose: string; amount: number }[]; total: number; notRefilled: number };
   /** Saturday only: what brings petty cash back to ₱800. */
   topUpDue: number;
   reminder: 'hold' | 'hand_over' | 'none';

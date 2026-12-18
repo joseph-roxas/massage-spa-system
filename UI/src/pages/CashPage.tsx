@@ -110,6 +110,42 @@ function SinceHandover({ since, afterHandover }: { since: NonNullable<CashSummar
   );
 }
 
+/** What petty cash was used for since it was last topped up, newest first. */
+function PettyUsed({ used }: { used: CashSummary['pettyUsed'] }) {
+  const { lastTopUp, items, total, notRefilled } = used;
+  return (
+    <div className="mt-3 border-t border-stone-100 pt-2 text-sm">
+      <p className="mb-1 text-xs text-stone-500">{lastTopUp ? `Used since the top-up of ${peso(lastTopUp.amount)} on ${longDate(lastTopUp.day)}:` : 'Used so far:'}</p>
+      {items.length === 0 && <p className="text-stone-600">Nothing yet.</p>}
+      {items.length > 0 && (
+        <ul className="space-y-1">
+          {items.map((i) => (
+            <li key={i.id} className="flex justify-between gap-3">
+              <span className="min-w-0 break-words text-stone-700">
+                {i.purpose}
+                <span className="block text-xs text-stone-500">{longDate(i.day)}</span>
+              </span>
+              <span className="tabular-nums">{peso(i.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {items.length > 0 && (
+        <p className="mt-2 flex justify-between gap-3 border-t border-stone-100 pt-1 font-semibold">
+          <span>Total used</span>
+          <span className="tabular-nums">{peso(total)}</span>
+        </p>
+      )}
+      {notRefilled > 0 && (
+        <p className="mt-1 flex justify-between gap-3 text-stone-600">
+          <span>Still missing after the last top-up</span>
+          <span className="tabular-nums">{peso(notRefilled)}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Restarts the running count of Sales Cash from what is actually in the shop, e.g. at go-live. */
 function OpeningForm({ onDone }: { onDone: () => void }) {
   const save = useCashAction();
@@ -202,6 +238,7 @@ export function CashPage() {
           <Card title="Petty cash">
             <p className="text-2xl font-semibold tabular-nums">{peso(s.pettyCash)}</p>
             <p className="text-xs text-stone-500">Kept at ₱800: top it up from the Front Desk whenever it runs low</p>
+            <PettyUsed used={s.pettyUsed} />
           </Card>
           <Card title="Pay week">
             <p className="text-sm">

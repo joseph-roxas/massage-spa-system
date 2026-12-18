@@ -33,6 +33,12 @@ describe('permissions', () => {
     expect(can('reliever', 'leave.file')).toBe(false);
   });
 
+  it('lets the Receptionist, not the shared Reliever Login, correct staff contacts', () => {
+    expect(can('receptionist', 'phonebook.staff_contacts')).toBe(true);
+    expect(can('reliever', 'phonebook.staff_contacts')).toBe(false);
+    expect(can('reliever', 'phonebook.use')).toBe(true);
+  });
+
   it('grants nothing without a role', () => {
     expect(can(null, 'bookings.manage')).toBe(false);
   });

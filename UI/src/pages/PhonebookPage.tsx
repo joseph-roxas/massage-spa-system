@@ -370,35 +370,75 @@ function GovernmentTab({ q }: { q: string }) {
   );
 }
 
+const STAFF_FIELDS: FieldDef[] = [
+  { key: 'contactNumber', label: 'Contact number', hint: NUMBERS_HINT, max: 60 },
+  { key: 'address', label: 'Address', wide: true, max: 300 },
+  { key: 'emergencyName', label: 'Emergency contact', max: 120 },
+  { key: 'emergencyRelationship', label: 'Relationship', placeholder: 'E.g. Mother', max: 40 },
+  { key: 'emergencyNumber', label: 'Emergency number', hint: NUMBERS_HINT, wide: true, max: 60 },
+];
+
 function StaffTab({ q }: { q: string }) {
   const { data, error } = useStaffContacts();
+  const act = usePhonebookAction();
   const isOwner = useCan('settings.manage');
+  // The Receptionist and the Super Admin correct how to reach someone; the shared Reliever Login only reads.
+  const canEdit = useCan('phonebook.staff_contacts');
+  const [editing, setEditing] = useState<string | null>(null);
   const rows = (data?.staff ?? []).filter((s) => matches(q, s.lastName, s.firstName, s.address, s.contactNumber, s.emergencyName, s.emergencyNumber));
+  const close = () => (act.reset(), setEditing(null));
+  const heads = ['Surname', 'First name', 'Address', 'Contact number', 'Emergency contact', 'Emergency number', ...(canEdit ? [''] : [])];
+  const names = isOwner ? 'Names are changed in Settings → Staff → Actions… → Edit.' : 'Names stay as they are: if one is wrong, tell the owner.';
   return (
     <Card title="Active staff">
       {error && <Alert>{error.message}</Alert>}
-      <p className="mb-3 text-sm text-stone-500">To read only. {isOwner ? 'Change these in Settings → Staff → Actions… → Edit.' : 'If something is wrong or missing, tell the owner.'}</p>
+      <p className="mb-3 text-sm text-stone-500">{canEdit ? `Edit corrects the address, contact number and emergency contact. ${names}` : 'To read only. If something is wrong or missing, tell the owner.'}</p>
       {data && rows.length === 0 ? (
         <Empty q={q} what="active staff" />
       ) : (
-        <Table heads={['Surname', 'First name', 'Address', 'Contact number', 'Emergency contact', 'Emergency number']}>
-          {rows.map((s) => (
-            <tr key={s.id}>
-              <td className={`${td} font-medium`}>{s.lastName}</td>
-              <td className={td}>{s.firstName}</td>
-              <td className={td}>{s.address ?? '—'}</td>
-              <td className={td}>
-                <Phones value={s.contactNumber} />
-              </td>
-              <td className={td}>
-                {s.emergencyName ?? '—'}
-                {s.emergencyName && s.emergencyRelationship && <span className="text-stone-500"> ({s.emergencyRelationship})</span>}
-              </td>
-              <td className={td}>
-                <Phones value={s.emergencyNumber} />
-              </td>
-            </tr>
-          ))}
+        <Table heads={heads}>
+          {rows.map((s) =>
+            editing === s.id ? (
+              <tr key={s.id}>
+                <td colSpan={heads.length} className="py-2">
+                  <p className="mb-2 font-medium">
+                    {s.lastName}, {s.firstName}
+                  </p>
+                  <EntryForm
+                    fields={STAFF_FIELDS}
+                    initial={{ contactNumber: s.contactNumber, address: s.address, emergencyName: s.emergencyName, emergencyRelationship: s.emergencyRelationship, emergencyNumber: s.emergencyNumber }}
+                    pending={act.isPending}
+                    error={act.error}
+                    onDone={close}
+                    submit={(body) => act.mutate({ path: `/phonebook/staff/${s.id}`, method: 'PATCH', body }, { onSuccess: close })}
+                  />
+                </td>
+              </tr>
+            ) : (
+              <tr key={s.id}>
+                <td className={`${td} font-medium`}>{s.lastName}</td>
+                <td className={td}>{s.firstName}</td>
+                <td className={td}>{s.address ?? '—'}</td>
+                <td className={td}>
+                  <Phones value={s.contactNumber} />
+                </td>
+                <td className={td}>
+                  {s.emergencyName ?? '—'}
+                  {s.emergencyName && s.emergencyRelationship && <span className="text-stone-500"> ({s.emergencyRelationship})</span>}
+                </td>
+                <td className={td}>
+                  <Phones value={s.emergencyNumber} />
+                </td>
+                {canEdit && (
+                  <td className={`${td} whitespace-nowrap text-right`}>
+                    <button type="button" className={textLink} onClick={() => (act.reset(), setEditing(s.id))}>
+                      Edit
+                    </button>
+                  </td>
+                )}
+              </tr>
+            ),
+          )}
         </Table>
       )}
     </Card>

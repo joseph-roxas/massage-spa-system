@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { businessDayOf, choosesReportDates, monthRange, payWeekOf, previousMonth, reportsFor, warnKey, type Column, type Report, type ReportName, type Row } from '@spa/domain';
 import { Alert, Button, Card, Checkbox, Field, Input, Select, td, th } from '../components/ui';
@@ -6,7 +6,10 @@ import { useStaff } from '../lib/catalogue';
 import { useClockStaff } from '../lib/attendance';
 import { useCan, useCurrentUser } from '../lib/auth';
 import { longDate, peso } from '../lib/format';
-import { download, REPORT_LABELS, useReport } from '../lib/reports';
+import { useBranding } from '../lib/branding';
+import { useBonusBreakdown } from '../lib/payroll';
+import { download, REPORT_LABELS, useBonusYears, useReport } from '../lib/reports';
+import { ThirteenthPage, usePrintOne, YearEndPage } from './payroll/BonusPrint';
 import { DailyBars, Heatmap, RankedBars } from './reports/Charts';
 
 function presets(today: string): [string, string, string][] {
@@ -33,7 +36,8 @@ function cell(c: Column, v: Row[string] | undefined) {
 const tightTh = th.replace('px-3', 'px-2');
 const tightTd = td.replace('px-3', 'px-2');
 
-export function ReportTable({ report }: { report: Report }) {
+/** `action` adds a last column to each row that isn't a subtotal, e.g. Print. */
+export function ReportTable({ report, action }: { report: Report; action?: (row: Row) => ReactNode }) {
   const num = (c: Column) => c.type === 'int' || c.type === 'money';
   if (!report.rows.length) return <p className="text-sm text-stone-500">Nothing in this range.</p>;
   // A dozen money columns only fit a laptop in smaller type.
@@ -50,6 +54,7 @@ export function ReportTable({ report }: { report: Report }) {
                 {c.label}
               </th>
             ))}
+            {action && <th className={headClass} />}
           </tr>
         </thead>
         <tbody className="divide-y divide-stone-100">
@@ -67,6 +72,7 @@ export function ReportTable({ report }: { report: Report }) {
                   </td>
                 );
               })}
+              {action && <td className={`${cellClass} text-right`}>{r.rowKind === 'subtotal' ? null : action(r)}</td>}
             </tr>
           ))}
         </tbody>
@@ -78,6 +84,7 @@ export function ReportTable({ report }: { report: Report }) {
                   {report.totals![c.key] === null ? '' : cell(c, report.totals![c.key])}
                 </td>
               ))}
+              {action && <td />}
             </tr>
           </tfoot>
         )}
@@ -126,8 +133,12 @@ export function ReportsPage() {
   const [params, setParams] = useSearchParams();
   const name = (allowed.includes(params.get('r') as ReportName) ? params.get('r') : (allowed[0] ?? 'daily-sales')) as ReportName;
   // The owner starts on the month, the desk on today; Therapist Commission always starts on today.
-  const from = canPickDates ? (params.get('from') ?? (all && name !== 'therapist-detail' ? `${today.slice(0, 7)}-01` : today)) : today;
-  const to = canPickDates ? (params.get('to') ?? today) : today;
+  // Bonuses go by year, not dates: the newest year with any paid, until another is picked.
+  const isBonuses = name === 'bonuses';
+  const bonusYears = useBonusYears(isBonuses);
+  const bonusYear = Number(params.get('year')) || bonusYears.data?.years[0] || Number(today.slice(0, 4));
+  const from = isBonuses ? `${bonusYear}-01-01` : canPickDates ? (params.get('from') ?? (all && name !== 'therapist-detail' ? `${today.slice(0, 7)}-01` : today)) : today;
+  const to = isBonuses ? `${bonusYear}-12-31` : canPickDates ? (params.get('to') ?? today) : today;
   const therapist = params.get('therapist') ?? '';
   const guest = params.get('guest') ?? '';
   const method = params.get('method') ?? '';
@@ -135,21 +146,29 @@ export function ReportsPage() {
   // By month only means something when the dates cover more than one month.
   const spansMonths = from.slice(0, 7) !== to.slice(0, 7);
   const by = spansMonths && params.get('by') === 'month' ? 'month' : '';
-  const set = (patch: Record<string, string>) => setParams(Object.fromEntries(Object.entries({ r: name, from, to, therapist, guest, method, staff: staffId, by, ...patch }).filter(([, v]) => v)));
+  const set = (patch: Record<string, string>) =>
+    setParams(Object.fromEntries(Object.entries({ r: name, ...(isBonuses ? { year: String(bonusYear) } : { from, to }), therapist, guest, method, staff: staffId, by, ...patch }).filter(([, v]) => v)));
   // The Guest box waits for a pause in typing before asking again.
   const [guestTyped, setGuestTyped] = useState(guest);
   useEffect(() => {
     const t = setTimeout(() => guestTyped !== guest && set({ guest: guestTyped }), 400);
     return () => clearTimeout(t);
   });
-  const filters = name === 'therapist-detail' ? { therapist } : name === 'payments' ? { guest, method } : name === 'payroll' ? { staff: staffId, by } : {};
+  const filters = name === 'therapist-detail' ? { therapist } : name === 'payments' ? { guest, method } : name === 'payroll' ? { staff: staffId, by } : isBonuses ? { staff: staffId } : {};
   const { data, error, isFetching } = useReport(name, from, to, filters);
   const staff = useClockStaff();
-  const everyone = useStaff(name === 'payroll');
+  const everyone = useStaff(name === 'payroll' || isBonuses);
+  // Print reprints one paid bonus exactly as it was handed out.
+  const { chosen, print } = usePrintOne();
+  const printable = useBonusBreakdown(bonusYear, isBonuses);
+  const branding = useBranding();
   const report = data?.report;
 
+  const business = branding.data?.businessName ?? 'Payroll';
+  const period = printable.data?.yearEnd.period ?? null;
   return (
-    <div className="space-y-6">
+    <>
+      <div className={`space-y-6 ${chosen ? 'print:hidden' : ''}`}>
       <h1 className="text-2xl font-semibold">Reports</h1>
       <div className="grid gap-6 2xl:grid-cols-[14rem_1fr]">
         {/* A row of buttons above the report until the screen is wide enough for a side list. */}
@@ -174,12 +193,28 @@ export function ReportsPage() {
         <div className="space-y-4">
           {canPickDates && (
             <div className="flex flex-wrap items-end gap-3">
-              <Field label="From">
-                <Input type="date" value={from} max={to} onChange={(e) => e.target.value && set({ from: e.target.value })} />
-              </Field>
-              <Field label="To">
-                <Input type="date" value={to} min={from} onChange={(e) => e.target.value && set({ to: e.target.value })} />
-              </Field>
+              {isBonuses ? (
+                <Field label="Year">
+                  <Select value={bonusYear} onChange={(e) => set({ year: e.target.value })}>
+                    {[...new Set([bonusYear, ...(bonusYears.data?.years ?? [])])]
+                      .sort((a, b) => b - a)
+                      .map((y) => (
+                        <option key={y} value={y}>
+                          {y}
+                        </option>
+                      ))}
+                  </Select>
+                </Field>
+              ) : (
+                <>
+                  <Field label="From">
+                    <Input type="date" value={from} max={to} onChange={(e) => e.target.value && set({ from: e.target.value })} />
+                  </Field>
+                  <Field label="To">
+                    <Input type="date" value={to} min={from} onChange={(e) => e.target.value && set({ to: e.target.value })} />
+                  </Field>
+                </>
+              )}
               {name === 'payments' && (
                 <>
                   <Field label="Guest">
@@ -194,7 +229,7 @@ export function ReportsPage() {
                   </Field>
                 </>
               )}
-              {name === 'payroll' && (
+              {(name === 'payroll' || isBonuses) && (
                 <>
                   <Field label="Staff">
                     <Select value={staffId} onChange={(e) => set({ staff: e.target.value })}>
@@ -209,7 +244,7 @@ export function ReportsPage() {
                         ))}
                     </Select>
                   </Field>
-                  {spansMonths && (
+                  {name === 'payroll' && spansMonths && (
                     <div className="pb-2">
                       <Checkbox label="By month" checked={by === 'month'} onChange={(e) => set({ by: e.target.checked ? 'month' : '' })} />
                     </div>
@@ -230,7 +265,7 @@ export function ReportsPage() {
                   </Select>
                 </Field>
               )}
-              <div className="flex flex-wrap gap-1 pb-0.5">
+              <div className={`flex flex-wrap gap-1 pb-0.5 ${isBonuses ? 'hidden' : ''}`}>
                 {presets(today).map(([label, f, t]) => (
                   <button
                     key={label}
@@ -246,7 +281,7 @@ export function ReportsPage() {
           )}
 
           <Card
-            title={`${REPORT_LABELS[name].title} · ${from === to ? longDate(from) : `${longDate(from)} – ${longDate(to)}`}`}
+            title={`${REPORT_LABELS[name].title} · ${isBonuses ? bonusYear : from === to ? longDate(from) : `${longDate(from)} – ${longDate(to)}`}`}
             actions={
               report && (
                 <div className="flex flex-wrap gap-2">
@@ -264,7 +299,18 @@ export function ReportsPage() {
             {report && (
               <div className={isFetching ? 'opacity-60' : ''}>
                 <Chart name={name} report={report} />
-                <ReportTable report={report} />
+                <ReportTable
+                  report={report}
+                  action={
+                    isBonuses
+                      ? (row) => (
+                          <Button variant="secondary" className="h-8" disabled={!printable.data} onClick={() => print(String(row.id))}>
+                            Print
+                          </Button>
+                        )
+                      : undefined
+                  }
+                />
                 {report.note && <p className="mt-3 text-xs text-stone-500">{report.note}</p>}
                 <Definitions columns={report.columns} />
               </div>
@@ -272,6 +318,13 @@ export function ReportsPage() {
           </Card>
         </div>
       </div>
-    </div>
+      </div>
+      {chosen && (
+        <section className="hidden text-sm text-black print:block">
+          {printable.data?.yearEnd.people.filter((p) => p.id === chosen).map((p) => <YearEndPage key={p.id} business={business} year={bonusYear} period={period} person={p} />)}
+          {printable.data?.thirteenthMonth.people.filter((p) => p.id === chosen).map((p) => <ThirteenthPage key={p.id} business={business} year={bonusYear} person={p} />)}
+        </section>
+      )}
+    </>
   );
 }

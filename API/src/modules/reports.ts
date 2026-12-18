@@ -23,6 +23,7 @@ import {
   type Row,
 } from '@spa/domain';
 import {
+  bonuses,
   bookings,
   businessDays,
   cashOuts,
@@ -666,6 +667,59 @@ async function payroll(db: Db, r: Range): Promise<Report> {
   };
 }
 
+/**
+ * December pay already paid, for the year of `from`: Therapists' Year-end Bonuses (by Bonus year)
+ * and the Receptionist's 13th Month Pay (by calendar year). Each row keeps its bonus `id`, not a
+ * column, so the page can reprint it.
+ */
+async function bonusReport(db: Db, r: Range): Promise<Report> {
+  const year = Number(r.from.slice(0, 4));
+  const list = await db
+    .select({ b: bonuses, firstName: staff.firstName, lastName: staff.lastName })
+    .from(bonuses)
+    .innerJoin(staff, eq(staff.id, bonuses.staffId))
+    .where(and(eq(bonuses.year, year), isNotNull(bonuses.paidAt), r.staff ? eq(bonuses.staffId, r.staff) : undefined));
+  const columns = [
+    col('kind', 'Pay', 'text', 'Year-end Bonus for Therapists, counted by bonus year; 13th Month Pay for the Receptionist, for the calendar year.'),
+    col('name', 'Name'),
+    col('basis', 'Earned', 'money', 'Year-end Bonus: Commission in the bonus year. 13th Month Pay: basic pay in the year.'),
+    col('pct', 'Bonus %', 'text', 'The percentage of Commission chosen for the Year-end Bonus.'),
+    col('amount', 'Bonus', 'money', 'The Year-end Bonus, or the 13th Month Pay (basic pay ÷ 12).'),
+    col('deferred', 'Deferred Deductions', 'money', 'SSS, PhilHealth and Pag-IBIG the Therapist owed, taken off the Year-end Bonus.'),
+    col('ca', 'CA deducted', 'money', 'Cash Advance taken off the 13th Month Pay.'),
+    col('refund', 'Refund', 'money', 'Government Deduction Refund paid with the Year-end Bonus (2026 only).'),
+    { ...col('takesHome', 'Takes home', 'money', 'What the person was handed.'), bold: true },
+    col('paidOn', 'Paid on', 'date'),
+  ];
+  const KIND = { year_end_bonus: 'Year-end Bonus', thirteenth_month: '13th Month Pay' } as const;
+  const ORDER = { year_end_bonus: 0, thirteenth_month: 1 } as const;
+  const rows: Row[] = list
+    .sort((a, b) => ORDER[a.b.kind] - ORDER[b.b.kind] || a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName))
+    .map(({ b, firstName, lastName }) => {
+      const yeb = b.kind === 'year_end_bonus';
+      return {
+        id: b.id,
+        kind: KIND[b.kind],
+        name: `${lastName}, ${firstName}`,
+        basis: b.basis,
+        pct: yeb && b.bp ? `${(b.bp / 100).toFixed(2).replace(/\.?0+$/, '')}%` : '',
+        amount: b.amount,
+        deferred: yeb ? b.deduction : 0,
+        ca: yeb ? 0 : b.deduction,
+        refund: b.refund,
+        takesHome: b.amount - b.deduction + b.refund,
+        paidOn: b.paidAt!.slice(0, 10),
+      };
+    });
+  return {
+    title: `Bonuses ${year}`,
+    columns,
+    rows: withSubtotals(columns, rows, 'kind'),
+    totals: totalsOf(columns, rows),
+    note: 'Paid ones only. A Year-end Bonus belongs to the bonus year it is paid in: Commission from the day after last year’s cut-off to this year’s cut-off. Print gives the same page that was handed out.',
+  };
+}
+
 async function inventory(db: Db, r: Range): Promise<Report> {
   const [list, ins, outs, allIns, allOuts] = await Promise.all([
     db.select().from(items).orderBy(asc(items.sortOrder), asc(items.name)),
@@ -758,6 +812,7 @@ const BUILDERS: Record<ReportName, (db: Db, r: Range) => Promise<Report>> = {
   'service-times': serviceTimesReport,
   foc,
   payroll,
+  bonuses: bonusReport,
   inventory,
   expenses: expenseReport,
 };

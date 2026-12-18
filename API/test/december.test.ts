@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { businessDayOf, lastCompletedPayWeek, payWeekMiddle } from '@spa/domain';
+import { businessDayOf, lastCompletedPayWeek, payWeekMiddle, payWeekOf } from '@spa/domain';
 import { loggedIn, PERSON, type Client } from './helpers';
 
 async function json<T>(res: Response): Promise<T> {
@@ -225,7 +225,7 @@ describe('13th Month Pay opening', () => {
 
 type Month = { month: string; amount: number };
 type Breakdown = {
-  yearEnd: { people: { id: string; staffId: string; months: Month[]; stale: boolean; total: number; bonus: number; deferredWeeks: number[]; deduction: number; takesHome: number }[] };
+  yearEnd: { people: { id: string; staffId: string; months: Month[]; stale: boolean; total: number; bonus: number; deferredWeeks: number[]; deferredWeekStarts: { number: number; weekStart: string }[]; deduction: number; takesHome: number; paidAt: string | null }[] };
   thirteenthMonth: { people: { id: string; staffId: string; months: Month[]; adjustment: number; total: number; amount: number; caBalance: number; deduction: number; takesHome: number }[] };
 };
 const breakdown = async (c: Client) => json<Breakdown>(await c.get(`/bonuses/breakdown?year=${year()}`));
@@ -298,5 +298,96 @@ describe('December pay breakdown', () => {
     await admin.send('PUT', '/cash-advances/opening', { staffId: r, amount: 100_000 });
     expect((await admin.post(`/bonuses/${id}/paid`)).status).toBe(409);
     expect(await caBalanceOf(admin, r)).toBe(100_000);
+  });
+});
+
+describe('Paid December pay, read again later', () => {
+  it('reprints a paid Year-end Bonus with the weeks it took, and only those', async () => {
+    const [w1, w2] = [payWeekOf(`${year()}-03-04`, 'therapist').start, payWeekOf(`${year()}-03-11`, 'therapist').start];
+    const small = await therapist(admin);
+    const big = await therapist(admin);
+    await pastWeek(small, finished().start, 150_000); // a ₱150 bonus at 10%: only part of the first week
+    await pastWeek(big, finished().start, 10_000_000);
+    for (const t of [small, big]) await admin.send('PUT', '/deferred-deductions/opening', { staffId: t, amount: 40_900, weeks: [{ weekStart: w1, amount: 20_000 }, { weekStart: w2, amount: 20_900 }] });
+    await admin.post('/bonuses/year-end', { year: year(), bp: 1000 });
+    for (const t of [small, big]) {
+      await asIfDecember(t);
+      expect((await admin.post(`/bonuses/${(await bonusOf(admin, t)).id}/paid`)).status).toBe(200);
+    }
+    const people = (await breakdown(admin)).yearEnd.people;
+    const of = (t: string) => people.find((p) => p.staffId === t)!;
+    expect(of(big)).toMatchObject({ deduction: 40_900, deferredWeeks: [] });
+    expect(of(big).deferredWeekStarts.map((w) => w.weekStart)).toEqual([w1, w2]);
+    expect(of(small)).toMatchObject({ deduction: 15_000 });
+    expect(of(small).deferredWeekStarts.map((w) => w.weekStart)).toEqual([w1]);
+  });
+
+  it('shows the Receptionist her paid 13th Month Pay on My Pay, not one still to be paid', async () => {
+    const desk = await loggedIn('receptionist');
+    const r = await person(admin, { kind: 'receptionist', dailyRate: 65_000, userId: desk.id });
+    await admin.send('PUT', '/bonuses/opening-basic', { year: year(), staffId: r, amount: 2_400_000 });
+    await admin.post('/bonuses/thirteenth-month', { year: year() });
+    type Mine = { bonuses: { year: number; yearEnd: unknown[]; thirteenthMonth: { amount: number; takesHome: number; months: Month[]; paidAt: string }[] }[] };
+    const mine = async () => (await json<Mine>(await desk.get('/me/pay'))).bonuses;
+    expect(await mine()).toEqual([]);
+    await admin.post(`/bonuses/${(await bonusOf(admin, r, 'thirteenth_month')).id}/paid`);
+    const [paid] = await mine();
+    expect(paid).toMatchObject({ year: year(), yearEnd: [], thirteenthMonth: [{ amount: 200_000, takesHome: 200_000 }] });
+    expect(paid!.thirteenthMonth[0]!.paidAt).toBeTruthy();
+  });
+
+  it('lists paid December pay in Reports → Bonuses, for the Super Admin only', async () => {
+    const desk = await loggedIn('receptionist');
+    const t = await therapist(admin);
+    const r = await person(admin, { kind: 'receptionist', dailyRate: 65_000 });
+    await pastWeek(t, finished().start, 10_000_000);
+    await admin.send('PUT', '/bonuses/opening-basic', { year: year(), staffId: r, amount: 2_400_000 });
+    await admin.post('/bonuses/year-end', { year: year(), bp: 700 });
+    await admin.post('/bonuses/thirteenth-month', { year: year() });
+    const range = `from=${year()}-01-01&to=${year()}-12-31`;
+    type Rep = { report: { title: string; rows: Record<string, unknown>[] } };
+    const report = async (extra = '') => (await json<Rep>(await admin.get(`/reports/bonuses?${range}${extra}`))).report;
+
+    expect((await report()).rows).toEqual([]); // nothing paid yet
+    expect((await json<{ years: number[] }>(await admin.get('/bonuses/years'))).years).not.toContain(year());
+    await asIfDecember(t);
+    await admin.post(`/bonuses/${(await bonusOf(admin, t)).id}/paid`);
+    await admin.post(`/bonuses/${(await bonusOf(admin, r, 'thirteenth_month')).id}/paid`);
+
+    const { title, rows } = await report();
+    expect(title).toBe(`Bonuses ${year()}`);
+    const people = rows.filter((x) => x.rowKind !== 'subtotal');
+    expect(people.map((x) => x.kind)).toEqual(['Year-end Bonus', '13th Month Pay']);
+    expect(people[0]).toMatchObject({ id: (await bonusOf(admin, t)).id, pct: '7%', amount: 700_000, takesHome: 700_000 });
+    expect(people[1]).toMatchObject({ amount: 200_000, takesHome: 200_000 });
+    expect((await report(`&staff=${r}`)).rows.map((x) => x.kind)).toEqual(['13th Month Pay']);
+    expect((await json<{ years: number[] }>(await admin.get('/bonuses/years'))).years).toContain(year());
+    expect((await desk.get(`/reports/bonuses?${range}`)).status).toBe(403);
+    expect((await desk.get('/bonuses/years')).status).toBe(403);
+  });
+
+  it('keeps each paid bonus year on Deferred Deductions, and moves on to the next', async () => {
+    const [w1, w2] = [payWeekOf(`${year()}-03-04`, 'therapist').start, payWeekOf(`${year()}-03-11`, 'therapist').start];
+    const t = await therapist(admin);
+    await pastWeek(t, finished().start, 150_000); // a ₱150 bonus: ₱259 stays owed
+    await admin.send('PUT', '/deferred-deductions/opening', { staffId: t, amount: 40_900, weeks: [{ weekStart: w1, amount: 20_000 }, { weekStart: w2, amount: 20_900 }] });
+    await admin.post('/bonuses/year-end', { year: year(), bp: 1000 });
+    type Now = { openYear: number; pastYears: number[]; firstYear: number };
+    const before = await json<Now>(await admin.get('/deferred-deductions'));
+    expect(before.pastYears).not.toContain(year());
+    expect((await admin.get(`/deferred-deductions/years/${year()}`)).status).toBe(404);
+
+    await asIfDecember(t);
+    await admin.post(`/bonuses/${(await bonusOf(admin, t)).id}/paid`);
+    const after = await json<Now>(await admin.get('/deferred-deductions'));
+    expect(after.pastYears).toContain(year());
+    expect(after.openYear).toBeGreaterThan(year());
+
+    type Past = { period: { start: string; end: string }; people: { staffId: string; owedAtBonus: number; byBonus: number; leftAfter: number; weeksTaken: { weekStart: string }[] }[] };
+    const past = await json<Past>(await admin.get(`/deferred-deductions/years/${year()}`));
+    expect(past.period.end).toBe(`${year()}-12-13`);
+    expect(past.people.find((p) => p.staffId === t)).toMatchObject({ owedAtBonus: 40_900, byBonus: 15_000, leftAfter: 25_900, weeksTaken: [{ weekStart: w1 }] });
+    const desk = await loggedIn('receptionist');
+    expect((await desk.get(`/deferred-deductions/years/${year()}`)).status).toBe(403);
   });
 });

@@ -369,8 +369,13 @@ _Avoid_: Leave conversion, SIL pay
 A Therapist's discretionary December payment: their total Commission since last year's cut-off times a percentage chosen by the Super Admin, less any Deferred Deductions, plus their Government Deduction Refund in 2026. Its printout says in plain words why each is there. The Receptionist gets 13th Month Pay instead.
 _Avoid_: Therapist 13th month
 
+**Bonus year**:
+The span one Year-end Bonus pays for, named by the year it is paid in: from the day after the previous year's cut-off to this year's cut-off, the end of the last finished Therapist Pay Week when the bonus is worked out. Bonus year 2026 is paid in December 2026. Deferred Deductions belong to the bonus year their week falls in, so a week after the cut-off is owed toward next year's bonus.
+_Avoid_: Bonus period, fiscal year
+
 **13th Month Pay**:
-The Receptionist's statutory December payment.
+The Receptionist's statutory December payment, for the calendar year. Written this way everywhere.
+_Avoid_: December pay (for the Receptionist's own payment), 13th-month pay
 
 **Cash-out**:
 Cash taken out during the day for a recorded purpose: Petty cash (from the Petty Cash Fund), Laundry (from Sales Cash), a Cash Advance, On-call pay or an Outside Reliever's Relief pay. Petty cash and Laundry are also Expenses.
@@ -475,7 +480,7 @@ _Avoid_: Supplier (alone), contractor
 ## Contacts
 
 **Phonebook**:
-The one place to look up a number: Guests, Vendors & services, Government, and active Staff. The first two are the same Guest Records and Vendors used elsewhere, never copies. Everyone who logs in may add and edit; only the Super Admin deletes. Staff is there to read only.
+The one place to look up a number: Guests, Vendors & services, Government, and active Staff. The first two are the same Guest Records and Vendors used elsewhere, never copies. Everyone who logs in may add and edit; only the Super Admin deletes. Under Staff, the Receptionist and the Super Admin may correct a staff member's address, contact number and Emergency Contact, changing the Staff record itself; the staff member's name is changed only in Settings → Staff, and the Reliever Login only reads.
 _Avoid_: Directory, customers list
 
 **Agency**:

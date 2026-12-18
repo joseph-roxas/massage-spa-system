@@ -408,6 +408,30 @@ export const GUIDES: HelpGuide[] = [
     notes: ['My Pay shows every advance and repayment.'],
   },
   {
+    id: 'thirteenth-my-pay',
+    topic: 'Pay and cash advances',
+    title: 'Your 13th Month Pay',
+    roles: RECEPTIONIST,
+    steps: [
+      'Open My Pay. Under 13th Month Pay there is one line for each year once it is paid.',
+      'Each line shows the 13th Month Pay, any Cash Advance taken off it, what you took home and the day it was paid.',
+      'Press Print for the same page you signed when it was paid.',
+    ],
+    notes: ['A 13th Month Pay still being worked out does not show until the owner marks it paid.'],
+  },
+  {
+    id: 'bonuses-report',
+    topic: 'Pay and cash advances',
+    title: 'Look up or reprint a past bonus',
+    roles: OWNER,
+    steps: [
+      'Open Reports → Bonuses and pick the year.',
+      'Year-end Bonuses for therapists come first, by bonus year, then 13th Month Pay. Pick a name under Staff to see one person.',
+      'Press Print on a line for the same page that was handed out, with the reasons for Deferred Deductions and any refund.',
+    ],
+    notes: ['Only paid bonuses are listed. For a therapist’s weekly pay, use Reports → Payroll with the same name.'],
+  },
+  {
     id: 'leave-file',
     topic: 'Pay and cash advances',
     title: 'File leave as the Receptionist',
@@ -458,6 +482,11 @@ export const GUIDES: HelpGuide[] = [
       'What is owed comes off the last working week’s pay or the Year-end Bonus, or sooner if the therapist asks.',
       'Every payslip shows the weeks still owed and the total.',
     ],
+    notes: [
+      'Deferred Deductions are counted by bonus year. A bonus year runs from the day after last year’s cut-off to this year’s cut-off, the end of the last finished therapist pay week when the Year-end Bonus is worked out, and it is named by the December it is paid in.',
+      'A week after the cut-off belongs to next year: what is owed for it comes off next year’s Year-end Bonus.',
+      'Payroll → Deferred Deductions opens on the open bonus year. Pick a paid year at the top to read what was owed then and what took it.',
+    ],
   },
   {
     id: 'overtime',
@@ -491,7 +520,7 @@ export const GUIDES: HelpGuide[] = [
       'Guests are the same records as on the Guests page, so search first: don’t add someone twice.',
       'Repairs, laundry and the franchisor go under Vendors & services. Tick Items are bought from them only for suppliers of stock.',
     ],
-    notes: ['Only the owner can delete. The Staff tab is to read only; tell the owner if something there is wrong.'],
+    notes: ['Only the owner can delete. On the Staff tab you can correct an address, contact number or emergency contact, but not a name: tell the owner if a name is wrong.'],
   },
   {
     id: 'phonebook-check',
@@ -524,6 +553,18 @@ export const GUIDES: HelpGuide[] = [
     title: 'Reach a staff member or their family',
     roles: DESK,
     steps: ['Open Phonebook → Staff.', 'Each active staff member’s address, contact number and emergency contact are listed, by surname.', 'Use these only for work or an emergency, and don’t share them with Guests.'],
+  },
+  {
+    id: 'staff-contacts-desk',
+    topic: 'Staff records',
+    title: 'Correct a staff member’s address or numbers',
+    roles: RECEPTIONIST,
+    steps: [
+      'Open Phonebook → Staff and press Edit on their line.',
+      'Change the address, contact number, or the emergency contact’s name, relationship or number. Clear a box to remove it.',
+      'Press Save. It changes their staff record itself, and the owner can see who changed what.',
+    ],
+    notes: ['Names can’t be changed here: tell the owner if one is wrong.', 'The shared relief login can only read the Staff tab.'],
   },
   {
     id: 'staff-contacts',

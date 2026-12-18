@@ -24,6 +24,7 @@ export const REPORTS = [
   'service-times',
   'foc',
   'payroll',
+  'bonuses',
   'inventory',
   'expenses',
 ] as const;

@@ -25,8 +25,9 @@ export function usePhonebookAction() {
   return useMutation({
     mutationFn: (req: { path: string; method?: string; body?: unknown }) => api<{ id?: string }>(req.path, { method: req.method ?? 'POST', body: req.body ?? {} }),
     onSuccess: () => {
-      // Guests and Vendors are the same records the Guests page and Inventory show.
+      // Guests, Vendors and Staff are the same records the Guests page, Inventory and Settings → Staff show.
       for (const key of ['phonebook', 'guests', 'inventory']) qc.invalidateQueries({ queryKey: [key] });
+      qc.invalidateQueries({ queryKey: ['settings', 'staff'] });
     },
   });
 }

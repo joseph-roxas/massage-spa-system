@@ -38,6 +38,8 @@ export const CAPABILITIES = [
   'staff.add_on_call',
   /** See the Phonebook, and add or edit its entries. */
   'phonebook.use',
+  /** Correct a staff member's address, contact number and Emergency Contact from the Phonebook; never their name. */
+  'phonebook.staff_contacts',
   /** File one's own leave and see it (My Leave). */
   'leave.file',
   /** Approve or decline leave, and pay out unused Service Incentive Leave. */
@@ -59,11 +61,12 @@ const RECEPTIONIST: readonly Capability[] = [
   'reports.daily',
   'staff.add_on_call',
   'phonebook.use',
+  'phonebook.staff_contacts',
   'leave.file',
 ];
 
-/** The Receptionist's powers minus Payroll, leave and adding staff; a Reliever still records the Cash Handover. */
-const RELIEVER = RECEPTIONIST.filter((c) => c !== 'payroll.therapist.generate' && c !== 'payroll.view_own' && c !== 'leave.file' && c !== 'staff.add_on_call');
+/** The Receptionist's powers minus Payroll, leave, adding staff and correcting staff contacts; a Reliever still records the Cash Handover. */
+const RELIEVER = RECEPTIONIST.filter((c) => c !== 'payroll.therapist.generate' && c !== 'payroll.view_own' && c !== 'leave.file' && c !== 'staff.add_on_call' && c !== 'phonebook.staff_contacts');
 
 const GRANTS: Record<Role, ReadonlySet<Capability>> = {
   super_admin: new Set(CAPABILITIES),

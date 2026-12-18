@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { toManila } from '@spa/domain';
+import { businessDayOf, toManila } from '@spa/domain';
 import { loggedIn, PERSON } from './helpers';
 
 type Service = {
@@ -255,7 +255,8 @@ describe('staff', () => {
     const { id } = await json<{ id: string }>(
       await admin.post('/settings/staff', { ...PERSON, firstName: 'Dina', lastName: 'Uy', displayName: 'Dina U', kind: 'receptionist', dailyRate: 60000, userId }),
     );
-    expect(await json(await admin.post(`/settings/staff/${id}/leave`, { reason: 'terminated', lastDay: daysFromToday(0) }))).toMatchObject({ loginDisabled: true });
+    // The Business Day, not the calendar date: they differ from midnight to 6am.
+    expect(await json(await admin.post(`/settings/staff/${id}/leave`, { reason: 'terminated', lastDay: businessDayOf(new Date()) }))).toMatchObject({ loginDisabled: true });
     expect((await desk.get('/guests')).status).toBe(401);
     expect((await admin.send('PATCH', `/settings/staff/${id}`, { userId, contactNumber: '0917 000 0001' })).status).toBe(200);
     // Coming back doesn't hand the login back by itself.

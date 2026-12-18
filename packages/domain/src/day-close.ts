@@ -16,13 +16,14 @@ export type DayTotals = {
   transfersOut: Centavos;
   /** All Sales Cash that should be in the shop. */
   expectedCash: Centavos;
+  /** GCash from sales, plus GCash Tips whose cash was given from the drawer. */
   expectedGcash: Centavos;
 };
 
 export function dayTotals(
   payments: readonly { method: PaymentMethod; amount: number }[],
   cashOuts: readonly { amount: number }[],
-  carry: { carriedIn?: number; transfersOut?: number } = {},
+  carry: { carriedIn?: number; transfersOut?: number; gcashTips?: number } = {},
 ): DayTotals {
   const sum = (xs: readonly { amount: number }[]) => xs.reduce((s, x) => s + x.amount, 0) as Centavos;
   const cashIn = sum(payments.filter((p) => p.method === 'cash'));
@@ -37,7 +38,7 @@ export function dayTotals(
     cashOut,
     transfersOut,
     expectedCash: (carriedIn + cashIn - cashOut - transfersOut) as Centavos,
-    expectedGcash: gcashIn,
+    expectedGcash: (gcashIn + (carry.gcashTips ?? 0)) as Centavos,
   };
 }
 

@@ -13,6 +13,8 @@ export type CashTransfer = {
   /** A payroll payment: who it went to and the Pay Week it was for. */
   paidToName?: string | null;
   payWeekStart?: string | null;
+  /** In the history: its Business Day is closed. */
+  dayClosed?: boolean;
   receivedAmount: number | null;
   receivedOn: string | null;
   receivedByName: string | null;
@@ -67,7 +69,7 @@ export function useCashAction() {
   return useMutation({
     mutationFn: (req: { path: string; body?: unknown; method?: string }) => api<{ id?: string }>(req.path, { method: req.method ?? 'POST', body: req.body ?? {} }),
     onSettled: () => {
-      for (const key of ['cash', 'cash-outs', 'close-preview', 'front-desk', 'attention']) qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ['cash', 'cash-outs', 'close-preview', 'front-desk', 'attention', 'day-detail', 'reports', 'dashboard']) qc.invalidateQueries({ queryKey: [key] });
     },
   });
 }

@@ -378,8 +378,12 @@ The Receptionist's statutory December payment, for the calendar year. Written th
 _Avoid_: December pay (for the Receptionist's own payment), 13th-month pay
 
 **Cash-out**:
-Cash taken out during the day for a recorded purpose: Petty cash (from the Petty Cash Fund), Laundry (from Sales Cash), a Cash Advance, On-call pay or an Outside Reliever's Relief pay. Petty cash and Laundry are also Expenses.
+Cash taken out during the day for a recorded purpose: Petty cash (from the Petty Cash Fund), Laundry (from Sales Cash), a Cash Advance, On-call pay, an Outside Reliever's Relief pay or a GCash Tip. Petty cash and Laundry are also Expenses.
 _Avoid_: Petty cash withdrawal
+
+**GCash Tip**:
+A tip a Guest sent to the shop by GCash and the desk gave to the Therapist in cash from Sales Cash, recorded with the Therapist and the GCash reference. It lowers the day's expected Cash and raises its expected GCash by the same amount. It is the Guest's money, so it is never a Sale, an Expense or Commission. A tip given in cash is not recorded.
+_Avoid_: Handover, petty cash (for a tip)
 
 **Laundry**:
 Washing the shop's linen, done by an outside launderer almost every day and paid once a week from Sales Cash. The Receptionist records the payment as a Laundry Breakdown, never as a single amount.
@@ -400,7 +404,7 @@ Cash from sales held at the shop, often for several days, from which the Recepti
 _Avoid_: Cash on hand, drawer
 
 **Cash Handover**:
-The Receptionist giving the Super Admin all Sales Cash, or a Reliever doing so at the end of every Relief Shift. Wednesday-to-Friday sales are held for Payroll, Laundry and the Petty Cash Top-up, so the Receptionist never hands over on Thursday or Friday unless asked; on Saturday she hands over once last week's Payroll is released, Laundry is paid and the Petty Cash Fund is back at ₱800; from Sunday to Wednesday she hands over whatever Sales Cash is in the shop, as often as it builds up. It is complete only when the Super Admin confirms receipt, naming who received it if not them.
+The Receptionist giving the Super Admin all Sales Cash, or a Reliever doing so at the end of every Relief Shift. Wednesday-to-Friday sales are held for Payroll, Laundry and the Petty Cash Top-up, so the Receptionist never hands over on Thursday or Friday unless asked; on Saturday she hands over once last week's Payroll is released, Laundry is paid and the Petty Cash Fund is back at ₱800; from Sunday to Wednesday she hands over whatever Sales Cash is in the shop, as often as it builds up. It is complete only when the Super Admin confirms receipt, naming who received it if not them. One recorded by mistake can be removed until it is confirmed: by anyone at the desk while its Business Day is open, and only by the Super Admin, with a reason, once that day is closed.
 _Avoid_: Turnover (that is for Items), remittance
 
 **Employer Contributions**:

@@ -77,7 +77,7 @@ function SinceHandover({ since, afterHandover }: { since: NonNullable<CashSummar
         ]
       : []),
     ...(since.paidOut
-      ? [['Paid out from sales cash', -since.paidOut, 'Laundry, payroll, cash advances and petty cash refills paid from this cash.'] as [string, number, string]]
+      ? [['Paid out from sales cash', -since.paidOut, 'Laundry, payroll, cash advances, GCash tips and petty cash refills paid from this cash.'] as [string, number, string]]
       : []),
     ...(since.countDifference
       ? [
@@ -145,6 +145,7 @@ function OpeningForm({ onDone }: { onDone: () => void }) {
 
 export function CashPage() {
   const isOwner = useCan('cash.receive');
+  const canCorrect = useCan('day.reopen');
   const summary = useCashSummary();
   const remove = useCashAction();
   // A week is enough to see at a glance; older days are a date change away.
@@ -269,11 +270,26 @@ export function CashPage() {
                       ) : (
                         <Badge tone="amber">Waiting for confirmation</Badge>
                       )}
-                      {(t.kind === 'handover' || t.kind === 'petty_topup') && !t.confirmedAt && (
+                      {(t.kind === 'handover' || t.kind === 'petty_topup') && !t.confirmedAt && !t.dayClosed && (
                         <button
                           type="button"
                           className="ml-2 text-xs text-stone-500 underline"
                           onClick={() => confirm(`Remove this ${TRANSFER_LABELS[t.kind].toLowerCase()} of ${peso(t.amount)}?`) && remove.mutate({ path: `/cash/transfers/${t.id}`, method: 'DELETE' })}
+                        >
+                          Remove
+                        </button>
+                      )}
+                      {t.kind === 'handover' && !t.confirmedAt && t.dayClosed && canCorrect && (
+                        <button
+                          type="button"
+                          className="ml-2 text-xs text-stone-500 underline"
+                          disabled={remove.isPending}
+                          onClick={() => {
+                            const reason = prompt(
+                              `Remove this handover of ${peso(t.amount)}? ${longDate(t.businessDay)} is closed: its expected cash goes up by ${peso(t.amount)} and its count stays as it is. Give a short reason.`,
+                            );
+                            if (reason && reason.trim().length >= 3) remove.mutate({ path: `/cash/handovers/${t.id}/remove`, body: { reason } });
+                          }}
                         >
                           Remove
                         </button>

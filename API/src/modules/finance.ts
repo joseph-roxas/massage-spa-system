@@ -121,7 +121,7 @@ export async function statementFor(db: Db, from: string, to: string) {
         and(
           gte(cashOuts.businessDay, from),
           lte(cashOuts.businessDay, to),
-          notInArray(cashOuts.category, ['on_call_commission', 'cash_advance']),
+          notInArray(cashOuts.category, ['on_call_commission', 'cash_advance', 'gcash_tip']),
           sql`not exists (select 1 from ${stockIns} where ${stockIns.cashOutId} = ${cashOuts.id})`,
         ),
       )

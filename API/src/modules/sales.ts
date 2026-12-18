@@ -35,6 +35,7 @@ import {
   bookings,
   bookingTopUps,
   businessDays,
+  cashOuts,
   commissionRates,
   holidays,
   PAYMENT_METHODS,
@@ -490,10 +491,18 @@ export const salesRoutes = new Hono<AuthedEnv>()
           .orderBy(asc(vouchers.serial))
       : [];
     const paymentLine = (p: { id: string; method: string; amount: number; gcashRef: string | null }) => ({ id: p.id, method: p.method, amount: p.amount, gcashRef: p.gcashRef });
-    const corrections = await dayCorrections(db, day);
+    const [corrections, gcashTips] = await Promise.all([
+      dayCorrections(db, day),
+      db
+        .select({ id: cashOuts.id, amount: cashOuts.amount, purpose: cashOuts.purpose })
+        .from(cashOuts)
+        .where(and(eq(cashOuts.businessDay, day), eq(cashOuts.category, 'gcash_tip')))
+        .orderBy(asc(cashOuts.createdAt)),
+    ]);
     return c.json({
       day: dayRow ?? null,
       corrections,
+      gcashTips,
       voucherSales: soldVouchers.map(({ sale: v, serviceName }) => ({
         id: v.id,
         serviceName,
@@ -1129,6 +1138,7 @@ const CORRECTION_LABELS: Record<string, string> = {
   'voucher_payment.correct_method': 'Voucher payment method corrected',
   'payroll.release_not_from_shop': 'Payroll payment marked not from the shop’s cash',
   'cash_advance.not_from_shop': 'Cash advance marked not from the shop’s cash',
+  'cash.handover_remove': 'Handover removed',
 };
 
 type Json = Record<string, unknown> | null;
@@ -1174,6 +1184,7 @@ async function dayCorrections(db: DrizzleD1Database, day: string) {
           OR ${ofDay('voucher_payment', voucherPayments)}
           OR (${auditLog.action} = 'payroll.release_not_from_shop' AND json_extract(${auditLog.beforeJson}, '$.release.businessDay') = ${day})
           OR (${auditLog.action} = 'cash_advance.not_from_shop' AND json_extract(${auditLog.beforeJson}, '$.advance.businessDay') = ${day})
+          OR (${auditLog.action} = 'cash.handover_remove' AND json_extract(${auditLog.beforeJson}, '$.transfer.businessDay') = ${day})
         )`,
       ),
     )
@@ -1227,6 +1238,11 @@ async function dayCorrections(db: DrizzleD1Database, day: string) {
       case 'cash_advance.not_from_shop': {
         const advance = before?.advance as { amount?: number } | undefined;
         detail = advance?.amount !== undefined ? pesoText(advance.amount) : null;
+        break;
+      }
+      case 'cash.handover_remove': {
+        const transfer = before?.transfer as { amount?: number } | undefined;
+        detail = transfer?.amount !== undefined ? pesoText(transfer.amount) : null;
         break;
       }
     }

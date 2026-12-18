@@ -76,7 +76,7 @@ const pastDays = (db: Db, r: Range) => db.select().from(dailySummaries).where(an
 
 /**
  * Per day, what the Dashboard counts besides sales: Commission earned, every
- * Cash-out (from Sales Cash or petty cash) and people turned away, with the
+ * Cash-out (from Sales Cash or petty cash) but GCash Tips, and people turned away, with the
  * Daily Summaries from before go-live. Not on the Daily sales report, which
  * shows cash flow only.
  */
@@ -90,7 +90,7 @@ export async function dailyCosts(db: Db, r: Range): Promise<Map<string, { commis
     db
       .select({ day: cashOuts.businessDay, amount: sql<number>`sum(${cashOuts.amount})` })
       .from(cashOuts)
-      .where(and(gte(cashOuts.businessDay, r.from), lte(cashOuts.businessDay, r.to)))
+      .where(and(gte(cashOuts.businessDay, r.from), lte(cashOuts.businessDay, r.to), ne(cashOuts.category, 'gcash_tip')))
       .groupBy(cashOuts.businessDay),
     db
       .select({ day: rejects.businessDay, n: sql<number>`count(*)` })
@@ -174,7 +174,7 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
     { ...col('totalSales', 'Total sales', 'money', 'The day’s sales: Services paid plus Vouchers sold.'), bold: true },
     col('gcash', 'GCash in', 'money', 'The amount received by GCash for services and vouchers.'),
     col('cash', 'Cash in', 'money', 'The amount received in cash for services and vouchers.'),
-    col('paidOut', 'Paid out of cash', 'money', 'Cash taken from the day’s sales for laundry, cash advances, on-call and relief pay, payroll, and refilling the petty cash. Spending from the petty cash itself is not included.'),
+    col('paidOut', 'Paid out of cash', 'money', 'Cash taken from the day’s sales for laundry, cash advances, on-call and relief pay, payroll, tips guests paid by GCash, and refilling the petty cash. Spending from the petty cash itself is not included.'),
     col(
       'toHandOver',
       'Cash to hand over',
@@ -772,7 +772,7 @@ async function expenseReport(db: Db, r: Range): Promise<Report> {
         and(
           gte(cashOuts.businessDay, r.from),
           lte(cashOuts.businessDay, r.to),
-          notInArray(cashOuts.category, ['on_call_commission', 'cash_advance']),
+          notInArray(cashOuts.category, ['on_call_commission', 'cash_advance', 'gcash_tip']),
           sql`not exists (select 1 from ${stockIns} where ${stockIns.cashOutId} = ${cashOuts.id})`,
         ),
       )

@@ -39,8 +39,8 @@ const recurringFields = z.object({
   active: z.boolean().optional(),
 });
 
-/** Cash-outs that are spending, not pay (On-call pay, Relief pay and CAs belong to Payroll). */
-const PAYROLL_CASH_OUTS = ['on_call_commission', 'cash_advance', 'relief_pay'] as const;
+/** Cash-outs that are not spending: On-call pay, Relief pay and CAs belong to Payroll, and a GCash Tip is the Guest's money. */
+const NOT_SPENDING = ['on_call_commission', 'cash_advance', 'relief_pay', 'gcash_tip'] as const;
 
 const peso = (c: number) => `₱${(c / 100).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
 
@@ -326,7 +326,7 @@ export const expenseRoutes = new Hono<AuthedEnv>()
           and(
             gte(cashOuts.businessDay, start),
             lte(cashOuts.businessDay, end),
-            notInArray(cashOuts.category, [...PAYROLL_CASH_OUTS]),
+            notInArray(cashOuts.category, [...NOT_SPENDING]),
             sql`not exists (select 1 from ${stockIns} where ${stockIns.cashOutId} = ${cashOuts.id})`,
           ),
         )

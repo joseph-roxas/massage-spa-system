@@ -65,6 +65,7 @@ export const GUIDES: HelpGuide[] = [
       'Pick the discount if any. Senior Citizen and PWD need the ID number.',
       'Enter how the Guest paid: Cash, GCash, or part of each.',
       'For GCash, always type the GCash reference number from the Guest’s phone.',
+      'The payment must equal the bill. If the Guest’s GCash includes a tip, enter only the bill here and record the tip after: see “A tip paid by GCash”.',
       'One person paying for several Guests with one GCash transfer: each Guest’s sale is GCash, with the same reference.',
     ],
     notes: ['A mistake at checkout while the day is still open can be voided with a reason and checked out again.'],
@@ -102,7 +103,43 @@ export const GUIDES: HelpGuide[] = [
       'Any cash taken out during the day is a Cash-out: press Cash-outs, choose what it is for, then Record Cash-out.',
       'Small buys (rice, pens, phone load) come from the petty cash.',
       'Laundry is paid from sales cash. Enter it day by day under Laundry per day, never as one total.',
+      'A tip the Guest paid by GCash is a Cash-out too: choose GCash tip. See “A tip paid by GCash”.',
       'On-call therapists are paid their commission at Day Close by the system.',
+    ],
+  },
+  {
+    id: 'gcash-tip',
+    topic: 'Daily routine',
+    title: 'A tip paid by GCash',
+    roles: DESK,
+    steps: [
+      'Check on the Guest’s phone that the tip was sent to the shop’s GCash, and get the reference number.',
+      'On the Front Desk press Cash-outs and choose GCash tip.',
+      'Pick the therapist, type the tip and the GCash reference number, then press Record Cash-out.',
+      'Give the therapist that amount from the sales cash.',
+      'Record it before Day Close. Typed wrong? Press Remove beside it and record it again, while the day is still open.',
+    ],
+    notes: [
+      'Enter only the bill at checkout, not the tip. Service and tip sent together in one GCash transfer use the same reference number.',
+      'Example: the bill is ₱500 and the Guest sends ₱700 in one GCash transfer. Check out GCash ₱500, then record a GCash tip of ₱200 with the same reference number, and give the therapist ₱200 from the sales cash.',
+      'Two therapists tipped: record one entry for each.',
+      'Don’t use Hand over cash or Petty cash for a tip.',
+      'A tip is not a sale, an expense or commission. Day Close takes it off the expected cash and adds it to the GCash received.',
+      'A tip given in cash goes straight to the therapist. Don’t record it.',
+    ],
+  },
+  {
+    id: 'gcash-tip-owner',
+    topic: 'Daily routine',
+    title: 'Check the tips paid by GCash',
+    roles: OWNER,
+    steps: [
+      'Open Correct sales and pick the day. The Day Close card lists each GCash tip with the therapist, the amount and the reference number.',
+      'Match the references with your GCash. There is nothing to confirm in Cash.',
+    ],
+    notes: [
+      'The day’s expected GCash includes the tips. GCash in on the Daily sales report does not, because a tip is not a sale.',
+      'On Daily sales, the cash given for tips is part of Paid out of cash.',
     ],
   },
   {
@@ -144,7 +181,11 @@ export const GUIDES: HelpGuide[] = [
       'Giving less than the shop should hold? Say why in the note.',
       'The handover shows Waiting for confirmation until the owner presses Received.',
     ],
-    notes: ['A Reliever hands over all the sales cash at the end of every relief shift.'],
+    notes: [
+      'A Reliever hands over all the sales cash at the end of every relief shift.',
+      'Only cash given to the owner is a handover. A tip given to a therapist is not: record it as a GCash tip.',
+      'Pressed by mistake? See the handover guide under Fixing mistakes.',
+    ],
   },
 
   {
@@ -180,7 +221,7 @@ export const GUIDES: HelpGuide[] = [
     roles: DESK,
     steps: [
       'Make sure every Guest is finished and checked out. Mark Guests who never came as No-show.',
-      'Record every payment that came out of the drawer today: payroll, laundry, cash advances, petty cash top-up.',
+      'Record every payment that came out of the drawer today: payroll, laundry, cash advances, tips paid by GCash, petty cash top-up.',
       'If you are handing cash to the owner today, record the handover first.',
       'Now count only the cash left in the drawer, not the petty cash.',
       'Press Close the day and type that count in Cash counted.',
@@ -274,6 +315,38 @@ export const GUIDES: HelpGuide[] = [
       'Type the reason and save. The day’s expected cash and GCash move; the count stays.',
     ],
     notes: ['A wrong service or time: use Correct… → Service or Added time on that sale.'],
+  },
+  {
+    id: 'handover-mistake-desk',
+    topic: 'Fixing mistakes',
+    title: 'Hand over cash was pressed by mistake',
+    roles: DESK_ONLY,
+    steps: [
+      'Before the day is closed: open Cash, find the handover under History and press Remove.',
+      'After the day is closed: tell the owner. Only the owner can remove it then.',
+    ],
+    notes: [
+      'Was the cash a tip the Guest paid by GCash? While the day is open, remove the handover and record a GCash tip instead.',
+      'Count the cash that is really in the drawer at Day Close, even when the handover makes it look over.',
+    ],
+  },
+  {
+    id: 'handover-mistake-owner',
+    topic: 'Fixing mistakes',
+    title: 'Remove a handover that never happened',
+    roles: OWNER,
+    steps: [
+      'First ask where the cash went. Remove the handover only if no cash left the drawer.',
+      'Don’t press Received. A confirmed handover can’t be removed.',
+      'Open Cash and find the handover under History.',
+      'Press Remove. If its day is closed, give a short reason.',
+    ],
+    notes: [
+      'On a closed day, the expected cash goes up by that amount and the variance follows. The cash counted stays the same.',
+      'If the cash was given to a therapist for a tip sent to your GCash and the day is closed, keep the handover: press Received and write that in the note.',
+      'Still short after removing it? The count may have been typed wrong: see Correct the cash count.',
+      'The removal is listed under that day’s Corrections in Correct sales.',
+    ],
   },
   {
     id: 'count-desk',
@@ -574,7 +647,7 @@ export const GUIDES: HelpGuide[] = [
     steps: [
       'Open Settings → Staff. Anyone marked Contact details missing needs them.',
       'On their line, choose Actions… → Edit and fill in Contact details.',
-      'The desk sees them under Phonebook → Staff, but nothing else of the record.',
+      'The desk sees them under Phonebook → Staff, but nothing else of the record. The Receptionist can also correct them there; names and the rest stay yours to change.',
     ],
   },
   {

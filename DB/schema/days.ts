@@ -43,8 +43,8 @@ export const rejects = sqliteTable(
   (t) => [index('rejects_day_idx').on(t.businessDay)],
 );
 
-/** `supplies`, `food`, `transport`, `other` are history only; the form offers Petty cash and Laundry. */
-export const CASH_OUT_CATEGORIES = ['on_call_commission', 'cash_advance', 'relief_pay', 'petty_cash', 'laundry', 'supplies', 'food', 'transport', 'other'] as const;
+/** `supplies`, `food`, `transport`, `other` are history only; the form offers Petty cash, Laundry and GCash Tips. A GCash Tip is never an Expense or pay. */
+export const CASH_OUT_CATEGORIES = ['on_call_commission', 'cash_advance', 'relief_pay', 'gcash_tip', 'petty_cash', 'laundry', 'supplies', 'food', 'transport', 'other'] as const;
 /** Which cash a Cash-out came from: Sales Cash or the Petty Cash Fund. */
 export const CASH_OUT_SOURCES = ['sales', 'petty'] as const;
 

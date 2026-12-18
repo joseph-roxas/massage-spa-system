@@ -10,7 +10,7 @@ const OWNER = ['super_admin'] as const;
 /** The desk's version of a fix only the owner can make. */
 const DESK_ONLY = ['receptionist', 'reliever'] as const;
 
-export const TOPICS = ['Daily routine', 'Closing the day', 'Fixing mistakes', 'Time records', 'Relief days', 'Pay and cash advances', 'Phonebook', 'Staff records'] as const;
+export const TOPICS = ['Daily routine', 'Closing the day', 'Fixing mistakes', 'Time records', 'Relief days', 'Pay and cash advances', 'Reports and expenses', 'Inventory', 'Phonebook', 'Staff records'] as const;
 
 export const GUIDES: HelpGuide[] = [
   // Daily routine
@@ -481,6 +481,43 @@ export const GUIDES: HelpGuide[] = [
     notes: ['My Pay shows every advance and repayment.'],
   },
   {
+    id: 'payroll-week',
+    topic: 'Pay and cash advances',
+    title: 'Make and approve the weekly payroll',
+    roles: RECEPTIONIST,
+    steps: [
+      'Wait until the week is over and every day in it is closed. Therapists are paid Monday to Sunday, the Receptionist Sunday to Saturday.',
+      'Open Payroll, check the dates at the top and press Generate payroll. Something changed after that? Press Recompute drafts.',
+      'Click a name to check the payslip: days, commission, deductions and cash advances.',
+      'The owner presses Approve on a payslip, or Approve all on the list. Only an approved payroll can be paid.',
+      'Pay it and record it. See “Paying therapists their payroll”.',
+    ],
+    notes: [
+      'Only the owner makes and approves the Receptionist’s payroll.',
+      'Found a mistake after approving? Before any of it is paid, the owner can press Back to draft and give the reason.',
+      'Payrolls of finished weeks still in draft show under Needs attention on the owner’s Dashboard.',
+    ],
+  },
+  {
+    id: 'december-pay',
+    topic: 'Pay and cash advances',
+    title: 'Work out and pay the December bonuses',
+    roles: OWNER,
+    steps: [
+      'Open Payroll → December pay and check the year.',
+      'For therapists, type the Percentage and press Compute. The suggestion above it shows what each percentage would cost and the profit left.',
+      'For the Receptionist, press Compute under 13th Month Pay. To take a Cash Advance off it, type the amount and save.',
+      'Click a name to see how the amount was worked out, then press Print for the page to sign.',
+      'Press Mark paid once the money is given.',
+    ],
+    notes: [
+      'Preview means it is too early: compute again after the cut-off week in December. The first bonus marked paid fixes the cut-off.',
+      'Deferred Deductions come off the Year-end Bonus when you mark it paid.',
+      'On-call therapists get no Year-end Bonus.',
+      'Paid ones are kept under Reports → Bonuses.',
+    ],
+  },
+  {
     id: 'thirteenth-my-pay',
     topic: 'Pay and cash advances',
     title: 'Your 13th Month Pay',
@@ -589,6 +626,112 @@ export const GUIDES: HelpGuide[] = [
     title: 'Overtime',
     roles: RECEPTIONIST,
     steps: ['Any time worked after 11:00pm is Overtime.', 'Close the day on time, so you don’t run overtime without need.'],
+  },
+
+  // Reports and expenses
+  {
+    id: 'handover-receive',
+    topic: 'Reports and expenses',
+    title: 'Receive a Cash Handover',
+    roles: OWNER,
+    steps: [
+      'Count the cash you were given.',
+      'Open Cash, find the handover and press Received.',
+      'Type the amount you counted and the date. If someone took it for you, choose Someone for me and type their name.',
+      'If the amount is different from the handover, say why.',
+      'Press Confirm received.',
+    ],
+    notes: [
+      'No cash was really given? Don’t press Received. See “Remove a handover that never happened”.',
+      'A confirmed handover can’t be removed.',
+    ],
+  },
+  {
+    id: 'which-report',
+    topic: 'Reports and expenses',
+    title: 'Which report to open',
+    roles: OWNER,
+    steps: [
+      'Daily sales: sales, cash in and out, and the cash to hand over, day by day.',
+      'Payments: one payment, its time, guest and GCash reference.',
+      'Sales per therapist and Therapist Commission: who did how many services, and what each one earned.',
+      'Guests per day and Services by time of day: your busy and slow days and hours.',
+      'Discounts & FOCs: what was given away, and why.',
+      'Payroll and Bonuses: what each person was paid.',
+      'Minimum wage what-if: what a guaranteed daily minimum would cost.',
+      'Inventory and Expenses: what was used and what was spent. For profit, open Finance.',
+    ],
+    notes: [
+      'Pick the dates at the top first. Under each table you can read what the columns mean.',
+      'Press Excel or CSV to save a copy.',
+    ],
+  },
+  {
+    id: 'which-report-desk',
+    topic: 'Reports and expenses',
+    title: 'Which report to open',
+    roles: DESK_ONLY,
+    steps: [
+      'Daily sales: sales, cash in and out, and the cash to hand over, day by day.',
+      'Payments: one payment, its time, guest and GCash reference.',
+      'Guests per day: walk-ins, scheduled guests, Senior and PWD, and no-shows.',
+      'The Receptionist also has Therapist Commission (each service and what it earned) and Therapist Changes (who took over a service, and why).',
+    ],
+    notes: [
+      'The Receptionist can pick any dates. The Reliever Login shows today only.',
+    ],
+  },
+  {
+    id: 'expenses-month',
+    topic: 'Reports and expenses',
+    title: 'Record and confirm expenses',
+    roles: OWNER,
+    steps: [
+      'Open Expenses. The Spending tab shows one month at a time.',
+      'Monthly bills are drafted for you and marked Not confirmed. Press Edit if the amount is different, then Paid once you have paid it.',
+      'For any other bill, press Add expense.',
+      'For the royalty, open the Royalty tab, check the month and press Paid there.',
+      'To change which bills repeat every month, open Monthly & categories.',
+    ],
+    notes: [
+      'An expense not confirmed yet is not counted, so the profit looks higher than it is.',
+      'Don’t add laundry, petty cash or stock bought through Inventory: they are counted already.',
+      'Payroll is not an expense here. Finance takes it off the profit.',
+    ],
+  },
+
+  // Inventory
+  {
+    id: 'stock-desk',
+    topic: 'Inventory',
+    title: 'Stock at the shop: receive, use and ask for more',
+    roles: DESK,
+    steps: [
+      'When items arrive, open Inventory. Under For receiving, count them, press Received and type how many really came.',
+      'Taking something for use, such as oil: press Use on its line and type how many.',
+      'Something broke, wore out or got lost: press Discard on its line and say why.',
+      'Running low: press Ask for items, or Ask on the item’s line, and type how many you need.',
+    ],
+    notes: [
+      'Items marked Low need asking soon.',
+      'Fewer came than were sent? Type what really came. The owner is told about the rest.',
+    ],
+  },
+  {
+    id: 'stock-owner',
+    topic: 'Inventory',
+    title: 'Buy stock and send it to the shop',
+    roles: OWNER,
+    steps: [
+      'Everything you buy goes into your storage first: press Record a purchase on the Stock tab.',
+      'Open Requests to see what the shop asked for and press Send, or press Send to shop on the Stock tab.',
+      'The shop’s count goes up only when the desk presses Received.',
+      'If fewer arrived, it shows under Short on arrival. Press Still in my storage or Lost.',
+    ],
+    notes: [
+      'A purchase counts as an expense on the day it was bought, so don’t add it under Expenses.',
+      'Tick Paid from the shop’s sales cash today only if the money came out of the drawer.',
+    ],
   },
 
   // Phonebook
@@ -706,6 +849,22 @@ export const GUIDES: HelpGuide[] = [
       'Open Settings → Staff and choose Actions… → Certificates on their line to see those on file.',
       'Press Add certificate, fill it in and press Save certificate. A link to the scan is optional.',
       'For a renewal, add the new one and keep the old: the profile then shows the old one as Renewed.',
+    ],
+  },
+  {
+    id: 'logins',
+    topic: 'Staff records',
+    title: 'Approve a new login or reset a password',
+    roles: OWNER,
+    steps: [
+      'Open Settings → Users.',
+      'A new person signs up on the login page and shows under Pending requests. Choose their role and press Approve.',
+      'Someone forgot their password? Press Reset password on their line, type a temporary one and tell them.',
+      'To stop someone from logging in, press Disable.',
+    ],
+    notes: [
+      'Reject a request from anyone you don’t know.',
+      'Change the Reliever Login’s password after a Reliever from outside the shop finishes: everyone who used it knows it.',
     ],
   },
   {

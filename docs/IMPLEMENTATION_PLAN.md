@@ -1,6 +1,6 @@
 # Implementation Plan — Massage Spa Booking & Management System
 
-Vocabulary follows [GLOSSARY.md](../GLOSSARY.md). Architecture decisions: [ADR 0001](adr/0001-cloudflare-d1-workers-pages.md) (Cloudflare D1/Workers/Pages), [ADR 0002](adr/0002-approval-email-admin-only.md) (user approval), [ADR 0003](adr/0003-day-close-counts-all-sales-cash.md) (Day Close), [ADR 0004](adr/0004-clock-in-on-front-desk-device-without-login.md) (Front-desk Device), [ADR 0005](adr/0005-shared-reliever-login.md) (Reliever Login); the rest are in [adr/](adr/). **Current work: §42 (`cr-26`).**
+Vocabulary follows [GLOSSARY.md](../GLOSSARY.md). Architecture decisions: [ADR 0001](adr/0001-cloudflare-d1-workers-pages.md) (Cloudflare D1/Workers/Pages), [ADR 0002](adr/0002-approval-email-admin-only.md) (user approval), [ADR 0003](adr/0003-day-close-counts-all-sales-cash.md) (Day Close), [ADR 0004](adr/0004-clock-in-on-front-desk-device-without-login.md) (Front-desk Device), [ADR 0005](adr/0005-shared-reliever-login.md) (Reliever Login); the rest are in [adr/](adr/). **Current work: §44 (`cr-28`).** What is merged and live: the table in §14.0.
 
 ---
 
@@ -27,7 +27,7 @@ Vocabulary follows [GLOSSARY.md](../GLOSSARY.md). Architecture decisions: [ADR 0
 - **UI:** React 18, Vite, React Router, TanStack Query, Tailwind + shadcn/ui, desktop-first layout (stationary PC/notebook).
 - **API:** Hono on Workers, Zod validation, Drizzle ORM (D1 driver).
 - **DB:** D1; schema + SQL migrations + seed in `DB/`.
-- **Auth:** email + password (PBKDF2 via WebCrypto), HttpOnly session cookie, sessions stored in D1. Clock-in Screen uses per-person 4-digit PINs (hashed).
+- **Auth:** Username + password (PBKDF2 via WebCrypto; Usernames since §33), HttpOnly session cookie, sessions stored in D1. Clock-in Screen uses per-person 4-digit PINs (hashed).
 - **Time:** all business logic in Asia/Manila; money as integer centavos.
 - **Same-origin:** UI calls `/api/*`; a Pages Function forwards to the Worker via service binding, so cookies are first-party.
 
@@ -93,12 +93,14 @@ massage-spa-system/
 | Stock-out | ✅ | ✅ (recorded immediately) | — |
 | Purchase Orders | ✅ approve | ✅ request, receive (Stock-in) | — |
 | Expenses, Royalty | ✅ | — | — |
-| Reports | ✅ all | daily operational only (bookings, guests, own-day sales) | own earnings |
+| Reports | ✅ all | Daily sales, Payments, Guests per day, Therapist Commission, Therapist Changes | — |
 | Staff records, leaving, certificates, printouts | ✅ | — | — |
 | Phonebook: Guests, Vendors & services, Government | ✅ (also delete, hide) | ✅ view, add, edit | — |
-| Phonebook: active staff's contact details | ✅ (edited in Settings → Staff) | view only | — |
+| Phonebook: active staff's address, number and Emergency Contact | ✅ | ✅ view, edit (never the name) | — |
+| The Receptionist's leave | ✅ approve, decline, cancel, pay unused | ✅ file, withdraw own | — |
+| Remove a Cash Handover not yet received | ✅ (with a reason once its day is closed) | ✅ while its day is open | — |
 
-The Reliever Login (ADR 0005) has the Receptionist's column less Payroll, My Pay and adding On-call Therapists; the Phonebook is included.
+The Reliever Login (ADR 0005) has the Receptionist's column less Payroll, My Pay, leave, adding On-call Therapists and correcting staff contacts; it reads the whole Phonebook, and runs only Daily sales, Payments and Guests per day, for today.
 
 Every mutation writes an **audit log** row (who, when, what, before/after, reason).
 
@@ -109,7 +111,7 @@ Every mutation writes an **audit log** row (who, when, what, before/after, reaso
 Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `created_by`.
 
 **Identity**
-- `users` — first_name, last_name, email (unique), password_hash, role (`super_admin|receptionist`), status (`pending|active|rejected|disabled`), approved_by/at.
+- `users` — first_name, last_name, email (unique), username (unique, 0042), password_hash, role (`super_admin|receptionist`), status (`pending|active|rejected|disabled`), approved_by/at.
 - `sessions` — user_id, token_hash, expires_at.
 - `audit_log` — actor, entity, entity_id, action, before_json, after_json, reason.
 
@@ -140,7 +142,7 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 - `payments` — sale_id, method (`cash|gcash`), amount, gcash_ref (required for gcash). `voucher_payments` is the same for a voucher_sale_id.
 - `vouchers` — serial (unique), service_id, voucher_sale_id (null if imported), is_free (6th of bundle), status (`unused|redeemed|voided`), redeemed_sale_id, imported (bool, go-live).
 - `voucher_sales` — buyer_name/phone (optional), service_id, qty_paid, qty_free, unit_price (snapshot), total, business_day, status (`paid|voided`).
-- `cash_outs` — business_day, amount, purpose, category, recorded_by. (On-call therapist same-day pay is a Cash-out of category `on_call_commission`.)
+- `cash_outs` — business_day, amount, purpose, category, recorded_by. (On-call therapist same-day pay is a Cash-out of category `on_call_commission`; a GCash Tip is category `gcash_tip`, source `sales`, with its reference in the purpose.)
 
 **Payroll**
 - Pay Weeks are not stored; a Payroll names its week by `week_start` (the Sunday).
@@ -307,15 +309,16 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 | vouchers | `POST /voucher-sales`, `GET /vouchers/:serial`, `POST /vouchers/import` |
 | comp | `POST /sales/complimentary {reason}` (super admin) |
 | day | `POST /days/open`, `POST /days/early-close {reason}`, `POST /days/close {countedCash}`, `POST /days/:id/reopen`, `POST /days/:id/reject-early-close` |
-| cash-outs | CRUD (same day only) |
+| cash-outs | CRUD (same day only), `gcash_tip` included |
+| cash | `POST /cash/handovers/:id/receive`, `POST /cash/handovers/:id/remove {reason}` (Super Admin, closed days too) |
 | payroll | `GET /payroll/weeks/:start`, `POST /payroll/weeks/:start/generate {kind}`, `GET /payrolls/:id`, `PUT /payrolls/:id/ca-repayment`, `POST /payrolls/:id/{approve,unapprove,release}`; `GET /cash-advances/balances`, `GET /cash-advances?staffId=`, `POST /cash-advances`, `DELETE /cash-advances/:id`, `PUT /cash-advances/opening` |
 | leave | `GET/POST /me/leave {day, kind, reason}`, `POST /me/leave/:id/withdraw`; Super Admin: `GET /leave`, `POST /leave/:id/{approve,decline,cancel}`, `POST /leave/payouts {staffId, year}`, `DELETE /leave/payouts/:id` |
-| bonuses | `GET /bonuses?year=`, `POST /bonuses/year-end {year, bp}`, `POST /bonuses/thirteenth-month {year}`, `POST /bonuses/:id/paid` |
+| bonuses | `GET /bonuses?year=`, `POST /bonuses/year-end {year, bp}`, `POST /bonuses/thirteenth-month {year}`, `POST /bonuses/:id/paid`, `GET /bonuses/years`, `GET /bonuses/breakdown?year=`; `GET /deferred-deductions`, `GET /deferred-deductions/years/:year` |
 | inventory | items, vendors, `POST /stock-outs`, purchase orders (request/approve/receive → stock-in), `GET /inventory/on-hand` |
-| phonebook | `GET /phonebook/staff`; CRUD `/phonebook/vendors` and `POST …/:id/hidden`; CRUD `/phonebook/agencies` and `POST …/:id/checked`; Guests through `/guests` (`DELETE /guests/:id` when nothing points to it) |
+| phonebook | `GET /phonebook/staff`, `PATCH /phonebook/staff/:id` (contacts only); CRUD `/phonebook/vendors` and `POST …/:id/hidden`; CRUD `/phonebook/agencies` and `POST …/:id/checked`; Guests through `/guests` (`DELETE /guests/:id` when nothing points to it) |
 | expenses | CRUD, recurring templates, confirm pending |
 | royalty | `GET /royalty?month=`, `POST /royalty/:id/confirm` |
-| reports | `GET /reports/{daily-sales|therapist-sales|guests|service-times|foc|addons|payroll|inventory|expenses}?from=&to=` → one table (typed columns, rows, totals). Excel/CSV are made in the browser from that table (keeps the Worker light); Royalty lives on the Expenses screen. |
+| reports | `GET /reports/{daily-sales|payments|therapist-sales|therapist-detail|therapist-changes|guests|service-times|foc|payroll|bonuses|minimum-wage|inventory|expenses}?from=&to=` → one table (typed columns, rows, totals; `minimum-wage` adds key figures and an explanation). Excel/CSV are made in the browser from that table (keeps the Worker light); Royalty lives on the Expenses screen. |
 | settings | services & prices, promos, holidays, commission rates, pay rules, rooms |
 
 **Cron Trigger** — one daily `0 22 * * *` (06:00 Manila, after even late closings):
@@ -339,7 +342,7 @@ Desktop-first, large touch-friendly buttons; one sidebar nav filtered by role.
 9. **Payroll**: pick Pay Week → generate → review → approve (admin) → release → payslips; CA entry with live cap.
 10. **Inventory**: on-hand list with low-stock badges, Stock-out, Purchase Order request/receive, item history (vendor, price, dates, last stock-out).
 11. **Admin**: Pending Users, Users, Services & Prices, Promos, Holidays, Commission rates, Pay rules, Rooms, Staff (PINs, deductions), Expenses, Recurring expenses, Royalty, Complimentary Service.
-12. **Reports**: date-range picker, tables + simple charts, Excel/CSV export.
+12. **Reports**: date-range picker, tables + simple charts, Excel/CSV export; Bonuses picks a year, and Minimum wage what-if explains its figures in words.
 13. **Phonebook**: tabs for Guests, Vendors & services, Government and Staff, with a search box.
 14. **Help**: step-by-step guides for the signed-in role, by topic.
 
@@ -408,13 +411,52 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 - **Night shift differential:** DOLE requires +10% for work between 10:00pm and 6:00am. The receptionist's 10–11pm hour (and any OT) would qualify. Not yet in the rules — confirm whether to add it as a `pay_rules` entry.
 - **Domain for approval email** (see §12.3): without it, approvals work in-app only.
-- **Happy Hours after 2026-11-30:** the promo simply stops applying; a replacement promo is a settings change, not code.
+- **Happy Hours after 2026-11-30:** that date has passed, so the promo no longer applies unless the Super Admin extended it or added another under Settings; that is a settings change, not code.
 
 ## 14. Status and handoff (as of 2026-11-08)
 
 ### 14.0 Pick up here
 
-- **Current work is §41 (`cr-25`). Start there.** Everything up to §40 (`cr-24`) is merged to `main` and deployed. The notes below are older and kept for history.
+**Status on 2026-12-18.** Current work is §44 (`cr-28`): start there. Everything before it is merged and deployed; production health reports `0049_sick_leave`, and the next migration is `0050`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+
+| Branch | Section | On `main` at | Migrations | Deployed |
+|---|---|---|---|---|
+| `cr-1` | §14 | Phase 12 | `0012`–`0017` | yes |
+| `cr-2`, `cr-3` | §15, §16 | `5f0dca4` | up to `0028` | yes |
+| `cr-4` | §17 | `aa727eb` | `0029`–`0032` | yes |
+| `cr-5` | §18 | `3bfab98` | `0033`–`0034` | yes |
+| `cr-6` | §18 (16.9), §19 | `6589b83` | `0035` | yes |
+| `cr-7` | §20 | `e30f9c4` | none | yes |
+| `cr-8` | §21–§25 | `f9fa078` | `0036` | yes |
+| `cr-9` | §26 | `e41a922` | `0037` | yes |
+| `cr-10` | §27, items 1–6 | `f9f1fea` | none | yes |
+| `cr-11` | §27, item 7 | `cbd56fb` | none | yes |
+| `cr-12` | §28 | `ba584a9` | none | yes |
+| `cr-13` | §29 | `f70fca7` | none | yes |
+| `cr-14` | §30 | `2f420cc` | none | yes |
+| `cr-15` | §31 | `8f093c2` | none | yes |
+| `cr-16` | §32 | `525f5a6` | `0038` | yes |
+| `cr-17` | §33 | `3ff8902` | `0039`–`0042` | yes |
+| `cr-18` | §34 | `afa1a1c` | none | yes |
+| `cr-19` | §35 | `4cc5ced` | `0043` | yes |
+| `cr-20` | §36 | `71db704` | none | yes |
+| `cr-21` | §37 | `cb0c89d` | `0044` | yes |
+| `cr-22` | §38 | `d580fe3` | `0045` | yes |
+| `cr-23` | §39 | `1695ceb` | none | yes |
+| `cr-24` | §40 | `f74e529` | `0046` | yes |
+| `cr-25` | §41 | `99303ec` | `0047` | yes |
+| `cr-26` | §42 | `b9513f6` | `0048`–`0049` | yes |
+| `cr-27` | §43 | `4985e11` | none | yes (2026-12-18) |
+| `cr-28` | §44 | not merged yet | none | no |
+
+**Still to do, by date:**
+
+- After `cr-28` is merged and deployed: open Reports → Minimum wage what-if on production and read it with This year chosen.
+- January 2027: recompute the 2026 13th Month Pay once December's last payrolls are approved, and add 2026's Unused Leave to the payroll (§42).
+- Not decided: the open items in §13.
+
+**The notes below are from November 2026 and kept for history:**
+
 - **Phase 12 is done and waiting to be merged.** It is on branch `cr-1` (pushed), in [PR #1](https://github.com/joseph-roxas/massage-spa-system/pull/1) to `main`.
   - The PR has 9 commits: docs `607562c`, slices 12.1–12.7 ending `c9788df`, then the Day Close fix `d0d4f7a` (§14.2, "Fix after 12.7").
   - The PR description is written; it still says 95 API tests, but there are now 96, and it doesn't mention the Day Close fix yet.
@@ -725,7 +767,7 @@ Grilled with the owner on 2026-11-06 (five rounds). Vocabulary is in `GLOSSARY.m
 
 Grilled with the owner on 2026-11-08 (three rounds), then adjusted while the owner tested. Vocabulary is in `GLOSSARY.md` (new: Owner's Set-aside, Top-up, Service Change, Therapist Change, Reserved, Grace Period, Catch-up Day; Add-on is gone; Go-live now means 2026-11-02). ADR 0009 covers the Nov 2–8 entry. Migrations 0030–0032. **Next migration is 0033.**
 
-**Status (2026-11-08):** all of this is pushed to `cr-4` at `a6c5da6`, on top of the contact number fix `5d43917`. Not merged, not deployed. 447 tests pass (240 domain, 207 API); typecheck, lint and build pass. Merging or Deploy all runs migrations 0029–0032 on production.
+**Status:** merged (`main` `aa727eb`) and deployed. **Before (2026-11-08):** all of this is pushed to `cr-4` at `a6c5da6`, on top of the contact number fix `5d43917`. Not merged, not deployed. 447 tests pass (240 domain, 207 API); typecheck, lint and build pass. Merging or Deploy all runs migrations 0029–0032 on production.
 
 **Pick up here, in order:**
 
@@ -801,7 +843,7 @@ Grilled with the owner on 2026-11-10 (two rounds). Vocabulary is in `GLOSSARY.md
 
 **Newer status: see §26 (2026-11-12).**
 
-**Status (2026-11-11):** CR-5 is merged to `main` (`3bfab98`) and deployed: migrations 0033-0034 are on production, and 16.1-16.8 are live. The only CI failure on the PR was the Top-up test during Happy Hours; its checkout now passes no Promo. One follow-up is on branch `cr-6` (16.9), pushed at `8149942`, **not merged or deployed**; it has no migration. 463 tests pass (249 domain, 214 API). Typecheck, lint and build pass. Not tried by hand: the 6:00am cron, a Late Entry that is still in service, and saving an uploaded Opening Count (covered by an API test).
+**Status:** `cr-5` is merged and deployed, and 16.9 with `cr-6` (§19). **Before (2026-11-11):** CR-5 is merged to `main` (`3bfab98`) and deployed: migrations 0033-0034 are on production, and 16.1-16.8 are live. The only CI failure on the PR was the Top-up test during Happy Hours; its checkout now passes no Promo. One follow-up is on branch `cr-6` (16.9), pushed at `8149942`, **not merged or deployed**; it has no migration. 463 tests pass (249 domain, 214 API). Typecheck, lint and build pass. Not tried by hand: the 6:00am cron, a Late Entry that is still in service, and saving an uploaded Opening Count (covered by an API test).
 
 **Pick up here, in order:**
 
@@ -895,7 +937,7 @@ Grilled with the owner on 2026-11-10 (two rounds). Vocabulary is in `GLOSSARY.md
 
 Grilled with the owner on 2026-11-11 (two rounds). Built on `cr-6` on top of 16.9, which ships with it. Vocabulary in `GLOSSARY.md`: Cash Handover and Petty Cash Top-up updated; new Laundry and Laundry Breakdown; Catch-up Day and Guest Record extended. Migration 0035 (`cash_outs.breakdown_json`, and an `app_meta` marker for the Guest name tidy). **Next migration is 0036.**
 
-**Status (2026-11-11):** built, not committed. 480 tests pass (259 domain, 221 API). Typecheck, lint and build pass. Tried in a browser on a scratch copy of the local database: Nov 2-8 Edit and "Add service for this guest", Correct service, the Payments report and its filters, Sales per therapist opened straight after Daily sales, the Wednesday banner and the Laundry form.
+**Status:** merged (`main` `6589b83`) and deployed, with migration `0035_laundry_breakdown`. **Before (2026-11-11):** built, not committed. 480 tests pass (259 domain, 221 API). Typecheck, lint and build pass. Tried in a browser on a scratch copy of the local database: Nov 2-8 Edit and "Add service for this guest", Correct service, the Payments report and its filters, Sales per therapist opened straight after Daily sales, the Wednesday banner and the Laundry form.
 
 **17.1 Happy Hours at 6:00pm** is 16.9, unchanged; it ships in this batch.
 
@@ -921,9 +963,9 @@ Grilled with the owner on 2026-11-11 (two rounds). Built on `cr-6` on top of 16.
 
 **Also fixed on the way:** the Correct sales page's boxes lost their styling when given a width; they are wrapped instead.
 
-## 20. Happy Hours covers up to 2 hours of Swedish (on `main`)
+## 20. Happy Hours covers up to 2 hours of Swedish (`cr-7`, merged)
 
-Asked by the owner on 2026-11-11, after `cr-6` was merged; committed straight to `main` at the owner's request. No migration.
+Asked by the owner on 2026-11-11, after `cr-6` was merged. Merged as `cr-7` (`main` `e30f9c4`) and deployed. No migration.
 
 1. A Promo covers its Service and one more full hour of Top-ups (the first two 30-minute steps). The start of the Service decides it for the whole: a 2-hour Swedish started at 5:30pm gets 10% off both hours, though the second runs past 6:00pm.
 2. A half hour, or time past 2 hours, pays full price. Swedish at ₱500 with Happy Hours: 1 hour ₱450, 1.5 hours ₱700, 2 hours ₱900, 2.5 hours ₱1,150, 3 hours ₱1,400.
@@ -972,7 +1014,7 @@ Asked by the owner on 2026-11-12: the desk had no sign that something was sent f
 
 ## 26. Current status and cr-9 (branch `cr-9`)
 
-**Status (2026-11-14), superseded by §27's status:** `cr-8` (§21–§25) is merged to `main` (`f9fa078`) and deployed: production health reports `0036_deduction_refunds`. `cr-9` (items 1–6 below) is pushed to GitHub, not merged or deployed; it carries migration `0037_payroll_releases`, so the next one is 0038. 271 domain and 231 API tests pass; typecheck and lint are clean.
+**Status:** `cr-9` is merged (`main` `e41a922`) and deployed. **Before (2026-11-14):** `cr-8` (§21–§25) is merged to `main` (`f9fa078`) and deployed: production health reports `0036_deduction_refunds`. `cr-9` (items 1–6 below) is pushed to GitHub, not merged or deployed; it carries migration `0037_payroll_releases`, so the next one is 0038. 271 domain and 231 API tests pass; typecheck and lint are clean.
 
 **Built on `cr-9` so far:**
 
@@ -997,7 +1039,7 @@ Asked by the owner on 2026-11-12: the desk had no sign that something was sent f
 
 ## 27. Remove added time (`cr-10`, merged) and petty cash top-up any day (`cr-11`)
 
-**Status (2026-11-16), superseded by §29's status:** `cr-10` (items 1-6, Remove added time) is merged to `main` (`d6df8b5`, plan `f9f1fea`). `cr-11` holds item 7 (petty cash top-up any day), pushed, not merged or deployed. Neither has a migration, so the next is still 0038. 270 domain and 232 API tests pass (one Saturday-only domain test removed); typecheck, lint and build are clean.
+**Status:** `cr-10` and `cr-11` are merged (`main` `f9f1fea`, `cbd56fb`) and deployed. **Before (2026-11-16):** `cr-10` (items 1-6, Remove added time) is merged to `main` (`d6df8b5`, plan `f9f1fea`). `cr-11` holds item 7 (petty cash top-up any day), pushed, not merged or deployed. Neither has a migration, so the next is still 0038. 270 domain and 232 API tests pass (one Saturday-only domain test removed); typecheck, lint and build are clean.
 
 **Pick up here, in order:**
 
@@ -1188,7 +1230,7 @@ About 5.2 million rows on the last day, and rising as bookings and time records 
 
 ## 33. Daily sales: Short is the previous day's Cash to hand over less the day's Handed over (`cr-17`)
 
-**Status (2026-12-11):** `cr-17` is merged (`main` `3ff8902`); see §34 for what came after. **Before (2026-12-09):** `cr-16` (§32) is merged and deployed. `cr-17` (items 1–10) changes how Short is computed, adds Cash Advance corrections, days not paid and Final pay, leaves the Owner's Set-aside and Vouchers sold out of the Royalty, lists a Royalty month's Gross Sales per day, pages the Guests list, makes every box easier to see, slims December pay, and adds Usernames and Change role. It carries migrations `0039_ca_write_off`, `0040_unpaid_days` and `0041_royalty_set_aside`, so the next is 0042. Not merged. 275 domain and 253 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-11):** `cr-17` is merged (`main` `3ff8902`) and deployed; see §34 for what came after. **Before (2026-12-09):** `cr-16` (§32) is merged and deployed. `cr-17` (items 1–10) changes how Short is computed, adds Cash Advance corrections, days not paid and Final pay, leaves the Owner's Set-aside and Vouchers sold out of the Royalty, lists a Royalty month's Gross Sales per day, pages the Guests list, makes every box easier to see, slims December pay, and adds Usernames and Change role. It carries migrations `0039_ca_write_off`, `0040_unpaid_days` and `0041_royalty_set_aside`, so the next is 0042. Not merged. 275 domain and 253 API tests pass; typecheck, lint and build are clean.
 
 1. **Short, redefined** (asked 2026-12-09). The §32 Short compared each handover with the cash in the shop at that moment, which counted yesterday's leftover and stopped at the handover time, so it could not be checked against the rows and a carried shortfall showed again the next day. The owner's rule: **Short = the previous day's Cash to hand over − this day's Handed over.** Blank when nothing was handed over that day, or when at least the previous day's amount was handed over; — before go-live. For the first day of the range, the previous day's amount is the Sales Cash at the start of that day. Red, and pointing at it shows both amounts. Handed over keeps its own red check (less than the shop held at that moment, with the Receptionist's reason). The column definition and the report note say the new rule. Test: an opening count of ₱5,000 moved to yesterday and ₱3,000 handed over today shows Short ₱2,000.00; the single-day short handover now leaves Short blank. 249 API tests pass; typecheck is clean.
 2. **A Cash Advance not from the shop's cash** (asked 2026-12-09). Money that was already missing at a Day Close was charged to the person as a Cash Advance, but every Cash Advance in the app was recorded as paid out of Sales Cash, so the same amount came out twice and Sales Cash went negative. `POST /cash-advances/:id/not-from-shop {reason}` (`day.reopen`, like the payroll release action in §29) removes the advance's Cash-out, keeps the advance and the balance, moves a closed day's expected cash and variance, and logs `cash_advance.not_from_shop`. Cash Advances history shows "paid out of the shop's cash" or "not from the shop's cash" on each advance, with a **Not from the shop's cash** action. The Give CA box already had the option; it now reads "Paid out of the shop's cash now", with a hint when it is unticked. Today's Sales and Guests are not affected: only Sales Cash, the Cash tab, Daily sales and the Day Close's expected cash.
@@ -1203,7 +1245,7 @@ About 5.2 million rows on the last day, and rising as bookings and time records 
 
 ## 34. Correct payment method, and one Correct… menu per row (`cr-18`)
 
-**Status (2026-12-11), superseded by §35's status:** `cr-17` (§33) is merged (`main` `3ff8902`); `cr-18` starts from it. Merged (`main` `afa1a1c`). No migration (next is still 0043). 275 domain and 257 API tests pass; typecheck and lint are clean.
+**Status (2026-12-11), superseded by §35's status:** `cr-17` (§33) is merged (`main` `3ff8902`); `cr-18` starts from it. Merged (`main` `afa1a1c`) and deployed. No migration (next is still 0043). 275 domain and 257 API tests pass; typecheck and lint are clean.
 
 1. **Correct payment method** (asked 2026-12-11). The Receptionist entered a ₱750 sale as Cash when a companion had paid for two guests with one GCash transfer, so the Day Close read ₱750 short. Agreed with the owner: **no "Companion" Payment Method.** A Payment Method says how the money came in (Cash or GCash), not who paid; a third method would have no drawer to be counted in. A companion paying for several guests is GCash on each Sale with the same reference (references were never unique). GLOSSARY.md (Payment Method) says so. The fix for a wrong method is a correction:
    - `POST /sales/correct-payment {kind: 'sale' | 'voucher_sale', paymentId, method, gcashRef?, reason}` (`day.reopen`, Super Admin). Switches one payment line between Cash and GCash; the amount stays. GCash needs a reference; Cash clears it. Refused for a voided sale (404) or no change (400).
@@ -1266,7 +1308,7 @@ Asked 2026-12-12: the owner was unsure how to split each Therapist's refund by a
 
 ## 38. One Staff record per person, with an Employment History (`cr-22`)
 
-**Status (2026-12-14), superseded by §39's status:** `cr-22` is merged (`main` `d580fe3`). **Before:** pushed, not merged. Starts from `main` `cb0c89d` (§37). Migration `0045_employment_terms` (next 0046). The grouped menu and Help page, planned but not started, takes the next CR and touches none of these files.
+**Status (2026-12-14), superseded by §39's status:** `cr-22` is merged (`main` `d580fe3`) and deployed. **Before:** pushed, not merged. Starts from `main` `cb0c89d` (§37). Migration `0045_employment_terms` (next 0046). The grouped menu and Help page, planned but not started, takes the next CR and touches none of these files.
 
 Asked 2026-12-14: a role change made the owner deactivate a record and add a second one for the same person; the owner wants one record per person (ADR 0011). Owner's choices: history on its own table with a copy of the current role on `staff`; join existing pairs with a Merge action; Deferred Deductions kept after a change and collected only when the owner chooses; 13th Month Pay for the days after a change in December carried into January (recompute the year in January: paid lines stay); My Pay shows every role's Payslips; no future-dated changes.
 
@@ -1374,7 +1416,7 @@ The domain rules are in `packages/domain/src/leave.ts`. Checked in a browser on 
 
 ## 43. Deferred Deductions by bonus year, a Bonuses report, 13th Month Pay on My Pay, and Staff contacts in the Phonebook (`cr-27`)
 
-**Status (2026-12-17): start here.** `cr-26` (§42) is merged (`main` `b9513f6`) and deployed; `cr-27` starts from it. Pushed, not merged. No migration (next is still 0050). 304 domain and 303 API tests pass; typecheck and lint are clean. Checked in a browser on a scratch copy of the local database, as owner and Receptionist, after computing and paying 2026 bonuses there. The test for the login check (a Staff member can be saved and deactivated with a disabled login linked), left uncommitted on `cr-21` and never merged, is carried over into `API/test/payroll.test.ts`; the fix itself is already on `main`.
+**Status (2026-12-18), superseded by §44's status:** `cr-27` is merged (`main` `4985e11`) and deployed 2026-12-18. **Before (2026-12-17):** `cr-26` (§42) is merged (`main` `b9513f6`) and deployed; `cr-27` starts from it. Pushed, not merged. No migration (next is still 0050). 304 domain and 303 API tests pass; typecheck and lint are clean. Checked in a browser on a scratch copy of the local database, as owner and Receptionist, after computing and paying 2026 bonuses there. The test for the login check (a Staff member can be saved and deactivated with a disabled login linked), left uncommitted on `cr-21` and never merged, is carried over into `API/test/payroll.test.ts`; the fix itself is already on `main`.
 
 Agreed with the owner on 2026-12-17 after a grill. The 2026 Year-end Bonuses, with the Deferred Deductions and the Government Deduction Refunds, were paid on Dec 16.
 
@@ -1397,7 +1439,7 @@ Agreed with the owner on 2026-12-17 after a grill. The 2026 Year-end Bonuses, wi
 
 ## 44. Minimum wage what-if report (`cr-28`)
 
-**Status (2026-12-18): start here.** `cr-28` starts from `cr-27` (§43, pull request open), so merge `cr-27` first. No migration (next is still 0050).
+**Status (2026-12-18): start here.** `cr-27` (§43) is merged (`main` `4985e11`) and deployed; `cr-28` starts from it. Pushed, not merged. No migration (next is still 0050). 315 domain and 304 API tests pass; typecheck, lint and build are clean. Checked in a browser on a scratch copy of the local database, on laptop and phone sizes.
 
 Asked 2026-12-18: a what-if report that compares Commission with a daily minimum, whichever is higher for the day.
 
@@ -1406,4 +1448,10 @@ Asked 2026-12-18: a what-if report that compares Commission with a daily minimum
 - Left out: On-call Therapists, Relief Shifts, 13th Month Pay, holiday, overtime and night pay, and higher contributions. A short day counts as a whole day.
 - **Explained in plain words** (asked 2026-12-18), written from the figures of the dates chosen: In short (the answer), What the numbers say (average day, services needed, best and slowest months and weekdays), What if fewer therapists worked each day (a table of rosters), What to do next (numbered), and Check these before deciding (DOLE, exemptions, costs left out). One Therapist gets a short version. Also in the Excel and CSV notes. Rosters are estimates: same Guests, shared in turn, each service at the day's average; a roster is only suggested when it leaves a profit and at most 1 day in 10 passes 5 services each.
 - It changes no pay.
-- API: `GET /reports/minimum-wage?from&to&staff&by=month&wage` (`API/src/modules/minimumWageReport.ts`); rules in `packages/domain/src/minimum-wage.ts`. Reports can now carry `summary` figures.
+- API: `GET /reports/minimum-wage?from&to&staff&by=month&wage` (`API/src/modules/minimumWageReport.ts`); rules in `packages/domain/src/minimum-wage.ts`. Reports can now carry `summary` figures and `insights` (the explanation, built by `minimumWageInsights`).
+- **Help and documents brought up to date** (asked 2026-12-18): one status table in §14.0, the reference sections (§3, §4, §6, §7) matched to what is built, ADRs 0003 and 0005 amended, and new Help guides: the weekly payroll, December pay, receiving a handover, which report to open, confirming expenses, stock at the shop, sending stock, and logins.
+
+**After merge and deploy:**
+
+1. No Deploy DB is needed: there is no migration.
+2. Open Reports → Minimum wage what-if with This year chosen. Days from Go-live on are compared one by one there.

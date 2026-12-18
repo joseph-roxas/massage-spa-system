@@ -223,7 +223,7 @@ _Avoid_: SC/PWD promo
 A time-boxed Discount defined by Service, time-of-day window and validity dates. Happy Hours is the current one. A Service starting within the window gets it on that Service and on one more full hour of Top-ups, however late that hour runs; a half hour, or time past that, pays full price.
 
 **Happy Hours**:
-The Promo giving 10% off Swedish Massage (1hr) when the Service starts within its hours, the end time included (a 6:00pm start counts when it runs to 6:00pm), valid until 2026-11-30. A 2-hour Swedish started in its hours gets 10% off both hours; 1.5 hours gets it on the first hour only, and a third hour pays full price.
+The Promo giving 10% off Swedish Massage (1hr) when the Service starts within its hours, the end time included (a 6:00pm start counts when it runs to 6:00pm), valid until the date set under Settings (first set to 2026-11-30). A 2-hour Swedish started in its hours gets 10% off both hours; 1.5 hours gets it on the first hour only, and a third hour pays full price.
 
 **Voucher**:
 A serial-numbered, non-expiring prepaid entitlement to one specific Service, redeemable once by whoever presents the serial, only at this branch. Sold at that Service's Regular Price to a buyer, who is a Guest with a Guest Record. The Receptionist only sells serials she has Received through a Voucher Endorsement, picking each one herself.
@@ -307,7 +307,11 @@ _Avoid_: Bonus
 A blank printed form for writing a Therapist's or the Receptionist's Payslip by hand when the system can't be used; each has its own layout.
 
 **Minimum Wage Rate**:
-The current daily minimum wage in Cebu, set by the Super Admin; what a Reliever earns for a Relief Shift. Separate from the Receptionist's own daily rate, which is usually higher.
+The current daily minimum wage in Cebu, set by the Super Admin; what a Reliever earns for a Relief Shift, and what the Minimum Wage What-if compares with. Separate from the Receptionist's own daily rate, which is usually higher.
+
+**Minimum Wage What-if**:
+A report that shows what it would cost to pay each Therapist at least the Minimum Wage Rate for every day worked, by adding to the days whose Commission falls short. Days above it are untouched and do not make up for slow ones. It changes no pay.
+_Avoid_: Top-up alone for the amount added (a Top-up is more time on a Service)
 
 **Government Deductions**:
 The employee share of SSS, PhilHealth (PHIC) and Pag-IBIG withheld each Pay Week: each month's share split evenly over the Pay Weeks ending in that month, so a month withholds exactly what is remitted for it. The shop remits the full amount every month whether or not it was withheld. Pag-IBIG is always on the maximum fund salary, whatever the contribution bracket.

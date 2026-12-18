@@ -94,6 +94,7 @@ export function HandoverDialog({ onClose }: { onClose: () => void }) {
           Sales cash that should be in the shop: <span className="font-semibold">{peso(inShop)}</span>. Count the cash you are handing over and type that amount;
           petty cash stays.
         </p>
+        <p className="text-xs text-stone-500">Gave a therapist a tip the guest paid by GCash? That is not a handover: record it under Cash-outs → GCash tip.</p>
         <div className="grid grid-cols-[10rem_1fr] gap-3">
           <Field label="Amount counted out (₱)" hint={short ? `${peso(short)} less than expected` : undefined}>
             <Input required autoFocus inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />

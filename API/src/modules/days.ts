@@ -7,7 +7,7 @@ import { bookings, businessDays, cashOuts, cashTransfers, payments, sales, servi
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { openDayFor, openDays, requireOpenDay } from '../lib/business-days';
-import { pettyCashNow, salesCashAtStartOf } from '../lib/sales-cash';
+import { pettyCashNow, salesCashAtStartOf, salesCashNow } from '../lib/sales-cash';
 import { autoClockOutWrites, stillClockedIn } from '../lib/auto-clock-out';
 import { fail, invalidInput } from '../lib/http';
 import { nowIso } from '../lib/time';
@@ -17,8 +17,8 @@ import { requireAuth, requireCapability } from '../auth/middleware';
 const reasonBody = z.object({ reason: z.string().trim().min(3, 'Give a short reason.').max(300) });
 const dateParam = z.object({ date: isoDate });
 
-/** The only Cash-outs the form records; Petty cash comes from the Petty Cash Fund, Laundry from Sales Cash. */
-const FORM_CASH_OUTS = { petty_cash: 'petty', laundry: 'sales' } as const;
+/** The only Cash-outs the form records; Petty cash comes from the Petty Cash Fund, Laundry and GCash Tips from Sales Cash. */
+const FORM_CASH_OUTS = { petty_cash: 'petty', laundry: 'sales', gcash_tip: 'sales' } as const;
 
 const newCashOut = z.discriminatedUnion('category', [
   z.object({
@@ -31,6 +31,13 @@ const newCashOut = z.discriminatedUnion('category', [
     category: z.literal('laundry'),
     days: z.array(z.object({ day: isoDate, amount: z.number().int().min(1, 'Each day needs an amount due.').max(10_000_000) })).min(1, 'Add at least one day of laundry.').max(14),
     purpose: z.string().trim().max(200).optional(),
+  }),
+  /** A tip a Guest sent by GCash, given to the Therapist in cash. */
+  z.object({
+    category: z.literal('gcash_tip'),
+    amount: z.number().int().min(1, 'Enter the tip.').max(10_000_000),
+    staffId: z.string().min(1, 'Pick the therapist.'),
+    gcashRef: z.string().trim().min(1, 'Enter the GCash reference number.').max(40),
   }),
 ]);
 
@@ -100,7 +107,12 @@ async function closingState(c: Context<AuthedEnv>, day: string) {
   const totals = dayTotals(
     [...dayPayments, ...voucherPays],
     [...dayCashOuts.filter((x) => x.source === 'sales'), ...owed],
-    { carriedIn, transfersOut: Number(moved?.s ?? 0) },
+    {
+      carriedIn,
+      transfersOut: Number(moved?.s ?? 0),
+      // The Guest's GCash came in for a tip already given in cash, so the day expects that much more GCash.
+      gcashTips: dayCashOuts.filter((x) => x.category === 'gcash_tip').reduce((s, x) => s + x.amount, 0),
+    },
   );
   const vouchersSold = voucherPays.reduce((s, p) => s + p.amount, 0) as Centavos;
   // Everyone still clocked in gets an Auto Clock-out at the close time.
@@ -285,6 +297,14 @@ export const dayRoutes = new Hono<AuthedEnv>()
       const balance = await pettyCashNow(c.var.db);
       if (input.amount > balance) return fail(c, 409, 'petty_cash_short', `Only ${(balance / 100).toFixed(2)} is left in petty cash. Top it up from sales cash first.`);
       await c.var.db.insert(cashOuts).values({ ...base, amount: input.amount, purpose: input.purpose });
+      return c.json({ id }, 201);
+    }
+    if (input.category === 'gcash_tip') {
+      const person = await c.var.db.select().from(staff).where(eq(staff.id, input.staffId)).get();
+      if (!person || !person.active || person.kind !== 'therapist') return fail(c, 404, 'not_found', 'Therapist not found.');
+      const { amount: inShop } = await salesCashNow(c.var.db);
+      if (input.amount > inShop) return fail(c, 409, 'more_than_in_shop', `Only ${(inShop / 100).toFixed(2)} of sales cash should be in the shop.`);
+      await c.var.db.insert(cashOuts).values({ ...base, amount: input.amount, staffId: person.id, purpose: `GCash tip: ${person.displayName} · Ref ${input.gcashRef}` });
       return c.json({ id }, 201);
     }
     const problem = laundryBreakdownProblem(input.days, day);

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Field, Input, Select } from '../../components/ui';
 import { Modal } from '../../components/Modal';
-import { manilaTime } from '../../lib/attendance';
+import { manilaTime, useClockStaff } from '../../lib/attendance';
 import { longDate, parsePesos, peso } from '../../lib/format';
 import { laundryDaysPaidBefore } from '@spa/domain';
 import { CASH_OUT_CATEGORIES, FORM_CASH_OUTS, useCashOuts, useClosePreview, useDayAction, useLaundryPaidDays, type ClosePreview } from '../../lib/sales';
@@ -64,21 +64,27 @@ export function CashOutDialog({ day, onClose }: { day: string; onClose: () => vo
   const [category, setCategory] = useState<keyof typeof FORM_CASH_OUTS>('petty_cash');
   const [amount, setAmount] = useState('');
   const [purpose, setPurpose] = useState('');
+  const staff = useClockStaff();
+  const [staffId, setStaffId] = useState('');
+  const [gcashRef, setGcashRef] = useState('');
   const [laundry, setLaundry] = useState<LaundryRow[]>(() => freshLaundry(day));
   const centavos = parsePesos(amount);
   const laundryDays = laundry.map((r) => ({ day: r.day, amount: parsePesos(r.amount) ?? 0 }));
   const isLaundry = category === 'laundry';
+  const isTip = category === 'gcash_tip';
   const ready = isLaundry ? laundryDays.every((d) => d.day && d.amount > 0) : !!centavos;
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const body = isLaundry ? { category, days: laundryDays } : { category, amount: centavos, purpose };
+    const body = isLaundry ? { category, days: laundryDays } : isTip ? { category, amount: centavos, staffId, gcashRef } : { category, amount: centavos, purpose };
     save.mutate(
       { path: '/cash-outs', body },
       {
         onSuccess: () => {
           setAmount('');
           setPurpose('');
+          setStaffId('');
+          setGcashRef('');
           // Empty, not today: today was most likely just paid, and the next payment is another week's.
           setLaundry(freshLaundry(''));
         },
@@ -102,6 +108,29 @@ export function CashOutDialog({ day, onClose }: { day: string; onClose: () => vo
         </Field>
         {isLaundry ? (
           <LaundryBreakdown rows={laundry} setRows={setLaundry} />
+        ) : isTip ? (
+          <>
+            <div className="grid grid-cols-[1fr_8rem] gap-3">
+              <Field label="Therapist">
+                <Select required value={staffId} onChange={(e) => setStaffId(e.target.value)}>
+                  <option value="">Pick the therapist</option>
+                  {(staff.data?.staff ?? [])
+                    .filter((p) => p.kind === 'therapist')
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.displayName}
+                      </option>
+                    ))}
+                </Select>
+              </Field>
+              <Field label="Tip (₱)">
+                <Input required inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              </Field>
+            </div>
+            <Field label="GCash reference number" hint="The same one as the service if the guest sent both together. Two therapists tipped: one entry each.">
+              <Input required maxLength={40} value={gcashRef} onChange={(e) => setGcashRef(e.target.value)} />
+            </Field>
+          </>
         ) : (
           <div className="grid grid-cols-[1fr_8rem] gap-3">
             <Field label="What for">
@@ -194,6 +223,7 @@ export function DayCloseDialog({ date, onClose }: { date: string; onClose: () =>
   const [confirming, setConfirming] = useState(false);
   const p = preview.data;
   const countedCash = parsePesos(counted);
+  const tips = (p?.cashOuts ?? []).filter((x) => x.category === 'gcash_tip').reduce((s, x) => s + x.amount, 0);
   const variance = p && countedCash !== null ? countedCash - p.totals.expectedCash : null;
   // Guests left on a day not closed are finished here, since the board only shows today's.
   const guestAction = useDayAction();
@@ -284,6 +314,7 @@ export function DayCloseDialog({ date, onClose }: { date: string; onClose: () =>
               <Line label="Sales cash expected in the shop" value={peso(p.totals.expectedCash)} strong />
             </div>
             <Line label="GCash received" value={peso(p.totals.expectedGcash)} />
+            {tips > 0 && <p className="text-xs text-stone-500">Includes {peso(tips)} of tips paid by GCash, given to the therapists from sales cash.</p>}
             {p.vouchersSold > 0 && (
               <p className="pt-1 text-xs text-stone-500">Includes {peso(p.vouchersSold)} from vouchers sold today.</p>
             )}

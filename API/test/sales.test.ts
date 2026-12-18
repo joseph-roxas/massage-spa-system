@@ -395,7 +395,7 @@ describe('Early Close and Cash-outs', () => {
     expect((await json<{ cashOuts: unknown[] }>(await desk.get(`/cash-outs?day=${today()}`))).cashOuts).toHaveLength(0);
   });
 
-  it('offers only Petty cash (from the fund) and Laundry (from Sales Cash) on the form', async () => {
+  it('offers only Petty cash (from the fund), Laundry and GCash Tips (from Sales Cash) on the form', async () => {
     const desk = await loggedIn('receptionist');
     for (const category of ['supplies', 'food', 'transport', 'other'])
       expect((await desk.post('/cash-outs', { category, amount: 100, purpose: 'Something' })).status).toBe(400);
@@ -406,6 +406,45 @@ describe('Early Close and Cash-outs', () => {
       ['petty_cash', 'petty'],
       ['laundry', 'sales'],
     ]);
+  });
+
+  it('records a tip paid by GCash: cash out, GCash in, and never a sale, an expense or Commission', async () => {
+    const desk = await loggedIn('receptionist');
+    const admin = await loggedIn('super_admin');
+    const month = today().slice(0, 7);
+    const money = async () => {
+      const month$ = await json<{ totals: { cashOuts: number } }>(await admin.get(`/expenses?month=${month}`));
+      const report = await json<{ report: { rows: { category: string }[]; totals: { amount: number } } }>(await admin.get(`/reports/expenses?from=${today()}&to=${today()}`));
+      const dashboard = await json<{ kpis?: unknown }>(await admin.get(`/dashboard?month=${month}`));
+      const finance = await json<Record<string, unknown>>(await admin.get(`/finance/income-statement?from=${today()}&to=${today()}`));
+      return { month$, report, dashboard, finance };
+    };
+    await admin.post('/cash/opening', { amount: 100000 });
+    const t = await therapist(admin);
+    const b = await served(desk, t, 'thai-60');
+    await desk.post('/sales', { bookingId: b, payments: cash(50000) });
+    const before = await money();
+    const tip = { category: 'gcash_tip', amount: 20000, staffId: t, gcashRef: '900123' };
+
+    expect((await desk.post('/cash-outs', { ...tip, gcashRef: ' ' })).status).toBe(400);
+    expect((await desk.post('/cash-outs', { ...tip, staffId: 'nobody' })).status).toBe(404);
+    expect((await desk.post('/cash-outs', { ...tip, amount: 150001 })).status).toBe(409);
+    const { id } = await json<{ id: string }>(await desk.post('/cash-outs', tip));
+
+    expect(await money()).toEqual(before);
+    const s = await json<{ salesCash: number }>(await desk.get('/cash/summary'));
+    expect(s.salesCash).toBe(130000);
+    const preview = async () => (await json<Preview>(await desk.get(`/days/${today()}/close-preview`))).totals;
+    expect(await preview()).toMatchObject({ cashIn: 50000, gcashIn: 0, cashOut: 20000, expectedCash: 130000, expectedGcash: 20000 });
+
+    // Typed wrong: removed and recorded again while the day is open.
+    expect((await desk.send('DELETE', `/cash-outs/${id}`)).status).toBe(200);
+    expect(await preview()).toMatchObject({ expectedCash: 150000, expectedGcash: 0 });
+    await desk.post('/cash-outs', tip);
+    expect((await desk.post(`/days/${today()}/close`, { countedCash: 130000 })).status).toBe(200);
+    const d = await json<{ day: Record<string, unknown>; gcashTips: { amount: number; purpose: string }[] }>(await admin.get(`/sales/day-detail?day=${today()}`));
+    expect(d.day).toMatchObject({ variance: 0, expectedGcash: 20000 });
+    expect(d.gcashTips).toEqual([expect.objectContaining({ amount: 20000, purpose: expect.stringContaining('Ref 900123') })]);
   });
 });
 
@@ -724,6 +763,43 @@ describe('Sales Cash, petty cash and handovers', () => {
     // Day Close counts everything in the shop: the opening count, today's cash, less the handover.
     const p = await json<Preview>(await desk.get(`/days/${today()}/close-preview`));
     expect(p.totals).toMatchObject({ carriedIn: 500000, cashIn: 50000, transfersOut: 550000, expectedCash: 0 });
+  });
+
+  it('lets only the Super Admin remove a handover that never happened once its day is closed, and the Day Close follows', async () => {
+    const desk = await loggedIn('receptionist');
+    const admin = await loggedIn('super_admin');
+    await admin.post('/cash/opening', { amount: 100000 });
+    const b = await served(desk, await therapist(admin), 'thai-60');
+    await desk.post('/sales', { bookingId: b, payments: cash(50000) });
+    const { id } = await json<{ id: string }>(await desk.post('/cash/handovers', { amount: 20000, note: 'Pressed by mistake' }));
+    // The money never left the drawer, so the count is over by it.
+    expect((await desk.post(`/days/${today()}/close`, { countedCash: 150000 })).status).toBe(200);
+
+    const listed = async () =>
+      (await json<{ transfers: { id: string; dayClosed: boolean }[] }>(await admin.get(`/cash/transfers?from=${today()}&to=${today()}`))).transfers.find((t) => t.id === id);
+    expect((await listed())?.dayClosed).toBe(true);
+    expect((await desk.send('DELETE', `/cash/transfers/${id}`)).status).toBe(409);
+    expect((await desk.post(`/cash/handovers/${id}/remove`, { reason: 'No money given' })).status).toBe(403);
+    expect((await admin.post(`/cash/handovers/${id}/remove`, { reason: '' })).status).toBe(400);
+
+    expect((await admin.post(`/cash/handovers/${id}/remove`, { reason: 'No money given' })).status).toBe(200);
+    expect(await listed()).toBeUndefined();
+    const d = await json<{ day: Record<string, unknown>; corrections: { label: string; detail: string; reason: string }[] }>(await admin.get(`/sales/day-detail?day=${today()}`));
+    expect(d.day).toMatchObject({ expectedCash: 150000, countedCash: 150000, variance: 0 });
+    expect(d.day.closedAt).toBeTruthy();
+    // The audit log outlives each test, so other tests' corrections of today are listed too.
+    expect(d.corrections.filter((x) => x.label === 'Handover removed')).toEqual([expect.objectContaining({ detail: '₱200.00', reason: 'No money given' })]);
+    const s = await json<Summary>(await admin.get('/cash/summary'));
+    expect(s).toMatchObject({ salesCash: 150000, waiting: [] });
+    expect((await admin.post(`/cash/handovers/${id}/remove`, { reason: 'No money given' })).status).toBe(404);
+  });
+
+  it('keeps a handover the owner already confirmed', async () => {
+    const admin = await loggedIn('super_admin');
+    await admin.post('/cash/opening', { amount: 20000 });
+    const { id } = await json<{ id: string }>(await admin.post('/cash/handovers', { amount: 20000 }));
+    await admin.post(`/cash/handovers/${id}/receive`, { receivedAmount: 20000, receivedOn: today() });
+    expect((await admin.post(`/cash/handovers/${id}/remove`, { reason: 'No money given' })).status).toBe(409);
   });
 });
 

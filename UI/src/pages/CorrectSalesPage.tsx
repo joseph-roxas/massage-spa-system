@@ -33,6 +33,8 @@ type Detail = {
     sale: { id: string; regularPrice: number; discountType: string; discountAmount: number; amountDue: number; topUpsTotal: number; payments: PaymentLine[] } | null;
   }[];
   voucherSales: { id: string; serviceName: string; buyerName: string | null; qtyPaid: number; qtyFree: number; total: number; createdAt: string; serials: string[]; payments: PaymentLine[] }[];
+  /** Tips Guests paid by GCash, given to the Therapists from Sales Cash; in the day's expected GCash. */
+  gcashTips: { id: string; amount: number; purpose: string }[];
   /** Every correction made to this day, oldest first. */
   corrections: { id: number; at: string; byName: string | null; label: string; detail: string | null; counted: { before: number | null; after: number | null } | null; reason: string | null }[];
 };
@@ -77,6 +79,7 @@ export function CorrectSalesPage() {
   const [section, setSection] = useState<'services' | 'vouchers'>('services');
   const d = detail.data?.day;
   const corrections = detail.data?.corrections ?? [];
+  const tips = detail.data?.gcashTips ?? [];
   const rows = detail.data?.services ?? [];
   const soldVouchers = detail.data?.voucherSales ?? [];
 
@@ -277,6 +280,18 @@ export function CorrectSalesPage() {
                 </Button>
               </form>
             )}
+          </div>
+        )}
+        {tips.length > 0 && (
+          <div className="mt-3 text-sm text-stone-600">
+            <p>Tips paid by GCash, given from sales cash{d?.closedAt && ' (in the expected GCash, not in sales)'}:</p>
+            <ul>
+              {tips.map((t) => (
+                <li key={t.id}>
+                  {t.purpose} · {peso(t.amount)}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
         {corrections.length > 0 && <CorrectionsList corrections={corrections} />}

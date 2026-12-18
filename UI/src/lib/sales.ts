@@ -43,6 +43,7 @@ export type BusinessDay = {
 export const CASH_OUT_CATEGORIES = {
   petty_cash: 'Petty cash',
   laundry: 'Laundry',
+  gcash_tip: 'GCash tip',
   supplies: 'Supplies',
   food: 'Food / rice',
   transport: 'Transport',
@@ -55,6 +56,7 @@ export const CASH_OUT_CATEGORIES = {
 export const FORM_CASH_OUTS = {
   petty_cash: { hint: 'From the petty cash fund: rice, ballpens, paper, tape, phone load' },
   laundry: { hint: 'From sales cash. Enter each day’s amount due; the total adds itself up.' },
+  gcash_tip: { hint: 'From sales cash: a guest sent the tip by GCash and you give it to the therapist in cash' },
 } as const;
 
 export type CashOut = {

@@ -160,12 +160,12 @@ async function deductionBalances(db: Db, staffIds?: string[]) {
   return new Map(rows.map((r) => [r.staffId, Number(r.balance)]));
 }
 
-type LedgerLine = { staffId: string; entry: string; amount: number; weeksJson: string | null; weekStart: string | null };
+type LedgerLine = { staffId: string; entry: string; amount: number; weeksJson: string | null; weekStart: string | null; createdAt: string };
 
 async function ledgerLines(db: Db, staffIds: string[]): Promise<LedgerLine[]> {
   if (!staffIds.length) return [];
   return db
-    .select({ staffId: deductionLedger.staffId, entry: deductionLedger.entry, amount: deductionLedger.amount, weeksJson: deductionLedger.weeksJson, weekStart: payrolls.weekStart })
+    .select({ staffId: deductionLedger.staffId, entry: deductionLedger.entry, amount: deductionLedger.amount, weeksJson: deductionLedger.weeksJson, weekStart: payrolls.weekStart, createdAt: deductionLedger.createdAt })
     .from(deductionLedger)
     .leftJoin(payrolls, eq(payrolls.id, deductionLedger.payrollId))
     .where(inArray(deductionLedger.staffId, staffIds));
@@ -192,6 +192,17 @@ function deductionsOwed(lines: readonly LedgerLine[], staffId: string, draft?: {
   }
   const left = weeksOwed(weeks, paid);
   return { total: sumOf(left) + unlisted, weeks: numbered(left.filter((w) => w.weekStart)) };
+}
+
+/**
+ * The weeks a paid Year-end Bonus took, oldest first: what was owed just before it was marked paid,
+ * less what was still owed after. Its ledger line is written at the moment it is paid (`paidAt`).
+ */
+function weeksTakenBy(lines: readonly LedgerLine[], staffId: string, paidAt: string) {
+  const mine = lines.filter((l) => l.staffId === staffId);
+  const before = deductionsOwed(mine.filter((l) => l.createdAt < paidAt), staffId).weeks;
+  const after = deductionsOwed(mine.filter((l) => l.createdAt <= paidAt), staffId).weeks;
+  return before.filter((w) => !after.some((a) => a.weekStart === w.weekStart && a.amount === w.amount));
 }
 
 /** Business Days holding a Pay Week's Payroll back; days before Go-live were never run here. */
@@ -618,12 +629,12 @@ export const payrollRoutes = new Hono<AuthedEnv>()
 
   // ------------------------------------------------------------------ My Pay
 
-  /** The logged-in staff member's released Payslips and Cash Advance history. */
+  /** The logged-in staff member's released Payslips, paid December pay and Cash Advance history. */
   .get('/me/pay', async (c) => {
     const db = c.var.db;
     const person = await db.select().from(staff).where(eq(staff.userId, c.var.user.id)).get();
-    if (!person) return c.json({ staff: null, payslips: [], pastPayslips: [], ca: null });
-    const [released, ledger, advances, balance, past] = await Promise.all([
+    if (!person) return c.json({ staff: null, payslips: [], pastPayslips: [], ca: null, bonuses: [] });
+    const [released, ledger, advances, balance, past, paidYears] = await Promise.all([
       db
         // Every role's Payslips: one record per person (ADR 0011).
         .select({ id: payrolls.id, weekStart: payrolls.weekStart, kind: payrolls.kind, net: payrolls.net, releasedAt: payrolls.releasedAt })
@@ -634,7 +645,19 @@ export const payrollRoutes = new Hono<AuthedEnv>()
       db.select().from(cashAdvances).where(eq(cashAdvances.staffId, person.id)),
       caBalance(db, person.id),
       pastPayslipsOf(db, person.id),
+      db
+        .selectDistinct({ year: bonuses.year })
+        .from(bonuses)
+        .where(and(eq(bonuses.staffId, person.id), isNotNull(bonuses.paidAt)))
+        .orderBy(desc(bonuses.year)),
     ]);
+    // Paid December pay only, newest year first, as it was printed: every role's, like the Payslips (ADR 0011).
+    const paid = await Promise.all(
+      paidYears.map(async ({ year: y }) => {
+        const b = await bonusBreakdown(db, y, { yearEnd: true, thirteenth: true, staffId: person.id });
+        return { year: y, period: b.yearEnd.period, yearEnd: b.yearEnd.people.filter((p) => p.paidAt), thirteenthMonth: b.thirteenthMonth.people.filter((p) => p.paidAt) };
+      }),
+    );
     const weekOf = new Map(released.map((p) => [p.id, p.weekStart]));
     // Oldest first, as she would read a passbook.
     const entries = ledger.map((l) => ({
@@ -652,6 +675,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
       payslips: released,
       pastPayslips: past,
       ca: { entries, totalTaken: owed, totalRepaid: owed - writtenOff - balance, writtenOff, balance },
+      bonuses: paid,
     });
   })
 
@@ -1300,8 +1324,12 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     const people = everyone.filter((p) => terms.get(p.id)!.some((t) => t.kind === 'therapist' && !t.isOnCall));
     const ledger = await ledgerLines(db, people.map((p) => p.id));
     const firstWeek = payWeekOf(goLive, 'therapist').start;
+    const years = await bonusYears(db);
     return c.json({
       takeHomeFloor: await takeHomeFloor(db),
+      ...years,
+      /** The bonus year of Go-live: the opening balances and the one-time refund belong to it, and stay read-only once its bonus is paid. */
+      firstYear: Number(goLive.slice(0, 4)),
       people: people
         .filter((p) => p.active || balances.get(p.id))
         .map((p) => {
@@ -1322,6 +1350,48 @@ export const payrollRoutes = new Hono<AuthedEnv>()
             owedWeeks: deductionsOwed(ledger, p.id).weeks,
           };
         }),
+    });
+  })
+
+  /**
+   * A bonus year already paid, person by person: what was owed when the Year-end Bonus was paid, what weekly
+   * pay took back during the year, what the bonus took (and which weeks), the refund it carried, and what was left.
+   */
+  .get('/deferred-deductions/years/:year', zValidator('param', z.object({ year: z.coerce.number().pipe(year) }), invalidInput), async (c) => {
+    if (!can(c.var.user.role, 'payroll.therapist.approve')) return fail(c, 403, 'forbidden', 'You do not have access to this.');
+    const db = c.var.db;
+    const y = c.req.valid('param').year;
+    const paid = await db
+      .select({ bonus: bonuses, displayName: staff.displayName, firstName: staff.firstName, lastName: staff.lastName })
+      .from(bonuses)
+      .innerJoin(staff, eq(staff.id, bonuses.staffId))
+      .where(and(eq(bonuses.year, y), eq(bonuses.kind, 'year_end_bonus'), isNotNull(bonuses.paidAt)));
+    if (!paid.length) return fail(c, 404, 'not_found', 'No Year-end Bonus was paid for that year.');
+    const period = paid.find((r) => r.bonus.periodStart && r.bonus.periodEnd)?.bonus;
+    const lines = await ledgerLines(db, paid.map((r) => r.bonus.staffId));
+    return c.json({
+      year: y,
+      period: period ? { start: period.periodStart!, end: period.periodEnd! } : null,
+      people: paid.sort(bySurname).map(({ bonus: b, displayName, firstName, lastName }) => {
+        const mine = lines.filter((l) => l.staffId === b.staffId);
+        const inYear = (l: LedgerLine) => !!period && !!l.weekStart && l.weekStart >= period.periodStart! && l.weekStart <= period.periodEnd!;
+        return {
+          staffId: b.staffId,
+          displayName,
+          fullName: surnameFirst({ firstName, lastName }),
+          /** Owed just before the bonus was paid. */
+          owedAtBonus: deductionsOwed(mine.filter((l) => l.createdAt < b.paidAt!), b.staffId).total,
+          /** Taken back on weekly Payrolls in the bonus year. */
+          fromPay: sumOf(mine.filter((l) => l.entry === 'collected' && inYear(l))),
+          deferredInYear: sumOf(mine.filter((l) => l.entry === 'deferred' && inYear(l))),
+          byBonus: b.deduction,
+          weeksTaken: b.deduction ? weeksTakenBy(lines, b.staffId, b.paidAt!) : [],
+          refund: b.refund,
+          /** Still owed right after the bonus, carried into the next bonus year. */
+          leftAfter: deductionsOwed(mine.filter((l) => l.createdAt <= b.paidAt!), b.staffId).total,
+          paidAt: b.paidAt,
+        };
+      }),
     });
   })
 
@@ -1531,6 +1601,13 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     return c.json({ bonuses: rows.map((r) => ({ ...r.bonus, displayName: r.displayName })) });
   })
 
+  /** The years with any December pay already paid, newest first, for the Bonuses report's year picker. */
+  .get('/bonuses/years', async (c) => {
+    if (!can(c.var.user.role, 'reports.all')) return fail(c, 403, 'forbidden', 'You do not have access to this.');
+    const rows = await c.var.db.selectDistinct({ year: bonuses.year }).from(bonuses).where(isNotNull(bonuses.paidAt)).orderBy(desc(bonuses.year));
+    return c.json({ years: rows.map((r) => r.year) });
+  })
+
   /** The percentage that shares the chosen part of the profit, what each choice costs, and who it goes to. */
   .get(
     '/bonuses/year-end/suggestion',
@@ -1647,76 +1724,7 @@ export const payrollRoutes = new Hono<AuthedEnv>()
   /** December pay, person by person and month by month, for the screen and the printed pages. */
   .get('/bonuses/breakdown', zValidator('query', z.object({ year: z.coerce.number().pipe(year) }), invalidInput), async (c) => {
     const role = c.var.user.role;
-    const y = c.req.valid('query').year;
-    const db = c.var.db;
-    const rows = await db
-      .select({ bonus: bonuses, displayName: staff.displayName, firstName: staff.firstName, lastName: staff.lastName })
-      .from(bonuses)
-      .innerJoin(staff, eq(staff.id, bonuses.staffId))
-      .where(eq(bonuses.year, y))
-      .orderBy(asc(staff.displayName));
-    const yeb = can(role, 'payroll.therapist.approve') ? rows.filter((r) => r.bonus.kind === 'year_end_bonus').sort(bySurname) : [];
-    const thirteenth = can(role, 'payroll.receptionist.manage') ? rows.filter((r) => r.bonus.kind === 'thirteenth_month') : [];
-    const period = yeb.find((r) => r.bonus.periodStart && r.bonus.periodEnd)?.bonus;
-    const [commission, lines, basic, balances, refunds] = await Promise.all([
-      period ? commissionByMonth(db, { start: period.periodStart!, end: period.periodEnd! }) : new Map<string, Map<string, number>>(),
-      ledgerLines(db, yeb.map((r) => r.bonus.staffId)),
-      basicPayByMonth(db, y),
-      caBalances(db, thirteenth.map((r) => r.bonus.staffId)),
-      db.select().from(deductionRefunds).where(eq(deductionRefunds.bonusYear, y)),
-    ]);
-    const monthList = (m: Map<string, number> | undefined) => [...(m ?? new Map<string, number>())].map(([month, amount]) => ({ month, amount })).sort((a, b) => a.month.localeCompare(b.month));
-    return c.json({
-      yearEnd: {
-        period: period ? { start: period.periodStart, end: period.periodEnd } : null,
-        people: yeb.map(({ bonus: b, displayName, firstName, lastName }) => {
-          const owed = deductionsOwed(lines, b.staffId);
-          const months = monthList(commission.get(b.staffId));
-          return {
-            id: b.id,
-            staffId: b.staffId,
-            displayName,
-            fullName: surnameFirst({ firstName, lastName }),
-            months,
-            // Figures moved since the bonus was computed: compute again before paying.
-            stale: !b.paidAt && months.reduce((t, m) => t + m.amount, 0) !== b.basis,
-            total: b.basis,
-            bp: b.bp,
-            bonus: b.amount,
-            // Once paid, the weeks it cleared are no longer owed, so only the amount is left to show.
-            deferredWeeks: b.paidAt ? [] : owed.weeks.map((w) => w.number),
-            /** The same weeks with their Mondays, so the printout can give the dates. */
-            deferredWeekStarts: b.paidAt ? [] : owed.weeks.map((w) => ({ number: w.number, weekStart: w.weekStart })),
-            deduction: b.deduction,
-            /** The Government Deduction Refund paid with it. */
-            refund: b.refund,
-            refundBy: (({ sss, phic, pagibig }) => ({ sss, phic, pagibig }))(refunds.find((r) => r.staffId === b.staffId) ?? { sss: 0, phic: 0, pagibig: 0 }),
-            /** Why this person's refund differs from the usual, for the printout. */
-            refundNote: refunds.find((r) => r.staffId === b.staffId)?.note ?? null,
-            takesHome: b.amount - b.deduction + b.refund,
-            paidAt: b.paidAt,
-          };
-        }),
-      },
-      thirteenthMonth: {
-        people: thirteenth.map(({ bonus: b, displayName }) => {
-          const mine = basic.get(b.staffId);
-          return {
-            id: b.id,
-            staffId: b.staffId,
-            displayName,
-            months: monthList(mine?.months),
-            adjustment: mine?.adjustment ?? 0,
-            total: b.basis,
-            amount: b.amount,
-            caBalance: Math.max(0, balances.get(b.staffId) ?? 0),
-            deduction: b.deduction,
-            takesHome: b.amount - b.deduction,
-            paidAt: b.paidAt,
-          };
-        }),
-      },
-    });
+    return c.json(await bonusBreakdown(c.var.db, c.req.valid('query').year, { yearEnd: can(role, 'payroll.therapist.approve'), thirteenth: can(role, 'payroll.receptionist.manage') }));
   })
 
   /** The Cash Advance taken off a Receptionist's 13th Month Pay; repaid when it is marked paid. */
@@ -1766,6 +1774,97 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     ]);
     return c.json({ ok: true });
   });
+
+/**
+ * December pay for one year, person by person and month by month: the December pay page, the Bonuses
+ * report's printouts and My Pay all read it, so a paid bonus reprints exactly as it was handed out.
+ */
+async function bonusBreakdown(db: Db, y: number, show: { yearEnd: boolean; thirteenth: boolean; staffId?: string }) {
+  const rows = await db
+    .select({ bonus: bonuses, displayName: staff.displayName, firstName: staff.firstName, lastName: staff.lastName })
+    .from(bonuses)
+    .innerJoin(staff, eq(staff.id, bonuses.staffId))
+    .where(and(eq(bonuses.year, y), show.staffId ? eq(bonuses.staffId, show.staffId) : undefined))
+    .orderBy(asc(staff.displayName));
+  const yeb = show.yearEnd ? rows.filter((r) => r.bonus.kind === 'year_end_bonus').sort(bySurname) : [];
+  const thirteenth = show.thirteenth ? rows.filter((r) => r.bonus.kind === 'thirteenth_month') : [];
+  const period = yeb.find((r) => r.bonus.periodStart && r.bonus.periodEnd)?.bonus;
+  const [commission, lines, basic, balances, refunds] = await Promise.all([
+    period ? commissionByMonth(db, { start: period.periodStart!, end: period.periodEnd! }) : new Map<string, Map<string, number>>(),
+    ledgerLines(db, yeb.map((r) => r.bonus.staffId)),
+    thirteenth.length ? basicPayByMonth(db, y) : new Map<string, { months: Map<string, number>; adjustment: number }>(),
+    caBalances(db, thirteenth.map((r) => r.bonus.staffId)),
+    yeb.length ? db.select().from(deductionRefunds).where(eq(deductionRefunds.bonusYear, y)) : Promise.resolve([]),
+  ]);
+  const monthList = (m: Map<string, number> | undefined) => [...(m ?? new Map<string, number>())].map(([month, amount]) => ({ month, amount })).sort((a, b) => a.month.localeCompare(b.month));
+  return {
+    yearEnd: {
+      period: period ? { start: period.periodStart!, end: period.periodEnd! } : null,
+      people: yeb.map(({ bonus: b, displayName, firstName, lastName }) => {
+        const owed = deductionsOwed(lines, b.staffId);
+        const months = monthList(commission.get(b.staffId));
+        const refund = refunds.find((r) => r.staffId === b.staffId);
+        return {
+          id: b.id,
+          staffId: b.staffId,
+          displayName,
+          fullName: surnameFirst({ firstName, lastName }),
+          months,
+          // Figures moved since the bonus was computed: compute again before paying.
+          stale: !b.paidAt && months.reduce((t, m) => t + m.amount, 0) !== b.basis,
+          total: b.basis,
+          bp: b.bp,
+          bonus: b.amount,
+          // Once paid, the weeks it cleared are no longer owed, so only the amount is left to show.
+          deferredWeeks: b.paidAt ? [] : owed.weeks.map((w) => w.number),
+          /** The weeks with their Mondays, so the printout can give the dates: once paid, the weeks it took. */
+          deferredWeekStarts: (b.paidAt ? (b.deduction ? weeksTakenBy(lines, b.staffId, b.paidAt) : []) : owed.weeks).map((w) => ({ number: w.number, weekStart: w.weekStart })),
+          deduction: b.deduction,
+          /** The Government Deduction Refund paid with it. */
+          refund: b.refund,
+          refundBy: (({ sss, phic, pagibig }) => ({ sss, phic, pagibig }))(refund ?? { sss: 0, phic: 0, pagibig: 0 }),
+          /** Why this person's refund differs from the usual, for the printout. */
+          refundNote: refund?.note ?? null,
+          takesHome: b.amount - b.deduction + b.refund,
+          paidAt: b.paidAt,
+        };
+      }),
+    },
+    thirteenthMonth: {
+      people: thirteenth.map(({ bonus: b, displayName }) => {
+        const mine = basic.get(b.staffId);
+        return {
+          id: b.id,
+          staffId: b.staffId,
+          displayName,
+          months: monthList(mine?.months),
+          adjustment: mine?.adjustment ?? 0,
+          total: b.basis,
+          amount: b.amount,
+          caBalance: Math.max(0, balances.get(b.staffId) ?? 0),
+          deduction: b.deduction,
+          takesHome: b.amount - b.deduction,
+          paidAt: b.paidAt,
+        };
+      }),
+    },
+  };
+}
+
+/**
+ * Bonus years (glossary): the open one, whose Year-end Bonus is not paid yet and which today's owed weeks
+ * count toward, and the ones already paid, newest first.
+ */
+async function bonusYears(db: Db) {
+  const rows = await db
+    .selectDistinct({ year: bonuses.year })
+    .from(bonuses)
+    .where(and(eq(bonuses.kind, 'year_end_bonus'), isNotNull(bonuses.paidAt)))
+    .orderBy(desc(bonuses.year));
+  const pastYears = rows.map((r) => r.year);
+  const thisYear = Number(businessDayOf(new Date()).slice(0, 4));
+  return { openYear: pastYears.length ? Math.max(pastYears[0]! + 1, thisYear) : thisYear, pastYears };
+}
 
 /** The cut-off: fixed once any of the year's bonuses is paid, otherwise the last finished Pay Week. */
 async function bonusWindow(db: Db, y: number): Promise<PayWeek> {

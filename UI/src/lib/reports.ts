@@ -12,12 +12,16 @@ export const REPORT_LABELS: Record<ReportName, { title: string; blurb: string }>
   'service-times': { title: 'Services by time of day', blurb: 'Which services start at which hour' },
   foc: { title: 'Discounts & FOCs', blurb: 'Senior, PWD, promo, vouchers, complimentary' },
   payroll: { title: 'Payroll', blurb: 'Pay per person: deductions, net, paid' },
+  bonuses: { title: 'Bonuses', blurb: 'Year-end Bonus and 13th Month Pay paid, by year' },
   inventory: { title: 'Inventory', blurb: 'Received, spent, taken out, on hand' },
   expenses: { title: 'Expenses', blurb: 'Spending by category' },
 };
 
 /** Filters some reports take besides the dates; empty ones are left out. */
 export type ReportFilters = { therapist?: string; guest?: string; method?: string; staff?: string; by?: string };
+
+/** Years with December pay already paid, newest first. */
+export const useBonusYears = (enabled: boolean) => useQuery({ queryKey: ['bonuses', 'years'], queryFn: () => api<{ years: number[] }>('/bonuses/years'), enabled });
 
 export const useReport = (name: ReportName, from: string, to: string, filters: ReportFilters = {}) =>
   useQuery({

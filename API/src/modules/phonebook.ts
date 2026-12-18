@@ -26,6 +26,10 @@ const details = {
   availability: optText(120),
   notes: optText(500),
 };
+/** Only how to reach them: no name, no pay, nothing else from the Staff record. Same limits as Settings → Staff. */
+const staffContactFields = z
+  .object({ address: optText(300), contactNumber: optText(60), emergencyName: optText(120), emergencyRelationship: optText(40), emergencyNumber: optText(60) })
+  .strict();
 const vendorFields = z.object({ ...details, contact: optText(200), sellsItems: z.boolean().optional() });
 const agencyFields = z.object({ ...details, purpose: optText(200), phones: optText(200), emergency: z.boolean().optional() });
 
@@ -56,6 +60,35 @@ export const phonebookRoutes = new Hono<AuthedEnv>()
       .where(eq(staff.active, true))
       .orderBy(asc(staff.lastName), asc(staff.firstName));
     return c.json({ staff: rows });
+  })
+  /**
+   * Correct how to reach an active staff member: the Receptionist and the Super Admin, never the shared Reliever Login.
+   * Their name is changed only in Settings → Staff. It is the Staff record itself, audited like any staff edit.
+   */
+  .patch('/phonebook/staff/:id', requireCapability('phonebook.staff_contacts'), zValidator('json', staffContactFields, invalidInput), async (c) => {
+    const db = c.var.db;
+    const before = await db
+      .select({
+        id: staff.id,
+        active: staff.active,
+        address: staff.address,
+        contactNumber: staff.contactNumber,
+        emergencyName: staff.emergencyName,
+        emergencyRelationship: staff.emergencyRelationship,
+        emergencyNumber: staff.emergencyNumber,
+      })
+      .from(staff)
+      .where(eq(staff.id, c.req.param('id')))
+      .get();
+    if (!before?.active) return fail(c, 404, 'not_found', 'Staff member not found.');
+    const changes = c.req.valid('json');
+    if (!Object.keys(changes).length) return c.json({ ok: true });
+    const { id, active: _active, ...was } = before;
+    await db.batch([
+      db.update(staff).set(changes).where(eq(staff.id, id)),
+      auditInsert(db, { actorUserId: c.var.user.id, action: 'staff.contacts_update', entity: 'staff', entityId: id, before: was, after: changes }),
+    ]);
+    return c.json({ ok: true });
   })
 
   // ---- Vendors & services ----

@@ -4,6 +4,7 @@ import type { RefundStepKey } from '@spa/domain';
 import { Alert, Badge, Button, Card, Checkbox, Input, Select, td, th } from '../../components/ui';
 import { api } from '../../lib/api';
 import { longDate, parsePesos, peso, pesosText } from '../../lib/format';
+import { weekSpan } from './BonusPrint';
 import { STATUS_LABELS, STATUS_TONE, usePayrollAction, type PayrollStatus, type Refund } from '../../lib/payroll';
 
 type Week = { weekStart: string; number: number; amount: number };
@@ -66,38 +67,197 @@ function OpeningRow({ person }: { person: Person }) {
   );
 }
 
-/** What each Therapist owes in Government Deductions, and what they owed at go-live. */
-export function DeferredDeductions() {
-  const { data, error } = useQuery({
-    queryKey: ['payroll', 'deferred'],
-    queryFn: () => api<{ takeHomeFloor: number; people: Person[] }>('/deferred-deductions'),
-  });
-  if (error) return <Alert>{error.message}</Alert>;
-  if (!data) return null;
+type Now = { takeHomeFloor: number; openYear: number; pastYears: number[]; firstYear: number; people: Person[] };
+type PastPerson = {
+  staffId: string;
+  fullName: string;
+  owedAtBonus: number;
+  fromPay: number;
+  deferredInYear: number;
+  byBonus: number;
+  weeksTaken: Week[];
+  refund: number;
+  leftAfter: number;
+  paidAt: string;
+};
+
+/** "Week 50 (Dec 7 – 13)", one after another. */
+const weekList = (weeks: readonly Week[]) => weeks.map((w) => `Week ${w.number} (${weekSpan(w.weekStart)})`).join(', ');
+
+/** What a Therapist owed at go-live, as it was set; for a bonus year already paid. */
+function OpeningReadRow({ person }: { person: Person }) {
   return (
-    <div className="space-y-6">
-      <Card title="Deferred Deductions">
-        <p className="mb-4 text-sm text-stone-600">
-          Each Payroll takes only that week&rsquo;s Government Deductions, as long as the therapist keeps at least {peso(data.takeHomeFloor)}. What can&rsquo;t be taken stays here, and so does a week away with no work. Nothing is collected
-          automatically after that: it comes off their last working week or the Year-end Bonus, or sooner if they ask. Every Payslip shows the weeks and the total. Before setting an opening balance, click off any week the shop did not remit.
-        </p>
+    <tr className="align-top">
+      <td className={td}>
+        {person.fullName} {person.notEnrolled && <Badge>Not Enrolled</Badge>}
+        {person.openingWeeks && person.openingWeeks.length > 0 && <p className="mt-1 text-xs text-stone-500">Weeks {person.openingWeeks.map((w) => w.number).join(', ')}</p>}
+      </td>
+      <td className={`${td} text-right tabular-nums text-stone-500`}>{peso(person.suggested)}</td>
+      <td className={`${td} text-right tabular-nums`}>{person.opening === null ? '—' : peso(person.opening)}</td>
+    </tr>
+  );
+}
+
+/** Opening balances: set while the go-live bonus year is open, kept to read once its bonus is paid. */
+function OpeningCard({ people, readOnly }: { people: Person[]; readOnly: boolean }) {
+  return (
+    <Card title="Owed at go-live">
+      <p className="mb-4 text-sm text-stone-600">
+        {readOnly
+          ? 'What each therapist already owed when the system started, as it was set. Paid with that year’s Year-end Bonus; kept here to read.'
+          : 'What each therapist already owed when the system started. Before setting an opening balance, click off any week the shop did not remit.'}
+      </p>
+      <table className="w-full">
+        <thead>
+          <tr className="border-b border-stone-200">
+            <th className={th}>Therapist</th>
+            {!readOnly && <th className={`${th} text-right`}>Owed now</th>}
+            <th className={`${th} text-right`}>From your records</th>
+            <th className={`${th} text-right`}>Opening balance</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-stone-100">{people.map((p) => (readOnly ? <OpeningReadRow key={p.staffId} person={p} /> : <OpeningRow key={p.staffId} person={p} />))}</tbody>
+      </table>
+    </Card>
+  );
+}
+
+/** The open bonus year: who owes what now, week by week, toward the next Year-end Bonus. */
+function OpenYear({ data }: { data: Now }) {
+  const owing = data.people.filter((p) => p.balance > 0);
+  return (
+    <Card title={`Owed toward the ${data.openYear} Year-end Bonus`}>
+      <p className="mb-4 text-sm text-stone-600">
+        Each Payroll takes only that week&rsquo;s Government Deductions, as long as the therapist keeps at least {peso(data.takeHomeFloor)}. What can&rsquo;t be taken stays here, and so does a week away with no work. Nothing is collected
+        automatically after that: it comes off their last working week or the Year-end Bonus, or sooner if they ask. Every Payslip shows the weeks and the total. Weeks after last year&rsquo;s cut-off count toward this bonus year.
+      </p>
+      {owing.length === 0 ? (
+        <p className="text-sm text-stone-500">No therapist owes Deferred Deductions.</p>
+      ) : (
         <table className="w-full">
           <thead>
             <tr className="border-b border-stone-200">
               <th className={th}>Therapist</th>
+              <th className={th}>Weeks owed</th>
               <th className={`${th} text-right`}>Owed now</th>
-              <th className={`${th} text-right`}>From your records</th>
-              <th className={`${th} text-right`}>Opening balance</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
-            {data.people.map((p) => (
-              <OpeningRow key={p.staffId} person={p} />
+            {owing.map((p) => (
+              <tr key={p.staffId} className="align-top">
+                <td className={td}>
+                  {p.fullName} {p.notEnrolled && <Badge>Not Enrolled</Badge>}
+                </td>
+                <td className={`${td} text-sm text-stone-600`}>{p.owedWeeks.length ? weekList(p.owedWeeks) : 'Opening balance without weeks'}</td>
+                <td className={`${td} text-right font-semibold tabular-nums`}>{peso(p.balance)}</td>
+              </tr>
             ))}
           </tbody>
         </table>
-      </Card>
-      <RefundCard />
+      )}
+    </Card>
+  );
+}
+
+/** A bonus year already paid, to read: what was owed, what weekly pay and the bonus took, and what was left. */
+function PastYear({ year }: { year: number }) {
+  const { data, error } = useQuery({
+    queryKey: ['payroll', 'deferred', 'year', year],
+    queryFn: () => api<{ year: number; period: { start: string; end: string } | null; people: PastPerson[] }>(`/deferred-deductions/years/${year}`),
+  });
+  if (error) return <Alert>{error.message}</Alert>;
+  if (!data) return null;
+  const sum = (f: (p: PastPerson) => number) => data.people.reduce((t, p) => t + f(p), 0);
+  const totals = [sum((p) => p.deferredInYear), sum((p) => p.fromPay), sum((p) => p.owedAtBonus), sum((p) => p.byBonus), sum((p) => p.refund), sum((p) => p.leftAfter)];
+  return (
+    <Card title={`Bonus year ${year} · paid`}>
+      <p className="mb-4 text-sm text-stone-600">
+        {data.period ? `From ${longDate(data.period.start)} to the cut-off, ${longDate(data.period.end)}. ` : ''}
+        What each therapist owed when the {year} Year-end Bonus was paid, and what took it. Anything left is owed toward the next bonus year. To read only.
+      </p>
+      <table className="w-full">
+        <thead>
+          <tr className="border-b border-stone-200">
+            <th className={th}>Therapist</th>
+            <th className={`${th} text-right`}>Deferred in the year</th>
+            <th className={`${th} text-right`}>Taken from weekly pay</th>
+            <th className={`${th} text-right`}>Owed when paid</th>
+            <th className={`${th} text-right`}>Taken by the bonus</th>
+            <th className={`${th} text-right`}>Refund</th>
+            <th className={`${th} text-right`}>Left owing</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-stone-100">
+          {data.people.map((p) => (
+            <tr key={p.staffId} className="align-top">
+              <td className={td}>
+                {p.fullName}
+                <p className="text-xs text-stone-500">Paid {longDate(p.paidAt.slice(0, 10))}</p>
+              </td>
+              <td className={`${td} text-right tabular-nums`}>{peso(p.deferredInYear)}</td>
+              <td className={`${td} text-right tabular-nums`}>{peso(p.fromPay)}</td>
+              <td className={`${td} text-right tabular-nums`}>{peso(p.owedAtBonus)}</td>
+              <td className={`${td} text-right tabular-nums`}>
+                {p.byBonus ? `−${peso(p.byBonus)}` : '—'}
+                {p.weeksTaken.length > 0 && <p className="text-xs text-stone-500">{weekList(p.weeksTaken)}</p>}
+              </td>
+              <td className={`${td} text-right tabular-nums`}>{p.refund ? `+${peso(p.refund)}` : '—'}</td>
+              <td className={`${td} text-right font-semibold tabular-nums`}>{peso(p.leftAfter)}</td>
+            </tr>
+          ))}
+        </tbody>
+        {data.people.length > 1 && (
+          <tfoot>
+            <tr className="border-t-2 border-stone-200 font-semibold">
+              <td className={td}>Total</td>
+              {totals.map((n, i) => (
+                <td key={i} className={`${td} text-right tabular-nums`}>
+                  {peso(n)}
+                </td>
+              ))}
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </Card>
+  );
+}
+
+/**
+ * Deferred Deductions by bonus year: the open one, and a toggle for years already paid. The go-live year
+ * also holds the opening balances and the one-time Government Deduction Refund, read-only once paid.
+ */
+export function DeferredDeductions() {
+  const { data, error } = useQuery({ queryKey: ['payroll', 'deferred'], queryFn: () => api<Now>('/deferred-deductions') });
+  const [picked, setPicked] = useState<number | null>(null);
+  if (error) return <Alert>{error.message}</Alert>;
+  if (!data) return null;
+  const view = picked !== null && data.pastYears.includes(picked) ? picked : data.openYear;
+  const open = view === data.openYear;
+  const first = view === data.firstYear;
+  return (
+    <div className="space-y-6">
+      {data.pastYears.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-stone-600">Bonus year</span>
+          <div className="flex flex-wrap gap-0.5 rounded-md border border-stone-300 bg-white p-0.5" role="group" aria-label="Bonus year">
+            {[data.openYear, ...data.pastYears].map((y) => (
+              <button
+                key={y}
+                type="button"
+                aria-pressed={y === view}
+                onClick={() => setPicked(y)}
+                className={`rounded px-3 py-1 ${y === view ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}
+              >
+                {y} · {y === data.openYear ? 'open' : 'paid'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {open ? <OpenYear data={data} /> : <PastYear year={view} />}
+      {first && <OpeningCard people={data.people} readOnly={!open} />}
+      {first && <RefundCard readOnly={!open} />}
     </div>
   );
 }
@@ -206,7 +366,7 @@ function BonusCarrier({ person, refund }: { person: RefundPerson; refund?: numbe
   );
 }
 
-function RefundRow({ person }: { person: RefundPerson }) {
+function RefundRow({ person, readOnly }: { person: RefundPerson; readOnly: boolean }) {
   const act = usePayrollAction();
   const r = person.refund;
   const locked = r?.bonusYear ? !!person.bonus?.paidAt : !!r?.status && r.status !== 'draft';
@@ -231,15 +391,17 @@ function RefundRow({ person }: { person: RefundPerson }) {
           </td>
           <td className={td}>
             <BonusCarrier person={person} refund={r.total} />
-            <Button
-              variant="secondary"
-              className="mt-1 h-7 px-2 text-xs"
-              disabled={act.isPending || locked}
-              title={locked ? 'The Year-end Bonus carrying it is already paid' : undefined}
-              onClick={() => act.mutate({ path: `/deduction-refunds/${person.staffId}`, method: 'DELETE' })}
-            >
-              Remove
-            </Button>
+            {!readOnly && (
+              <Button
+                variant="secondary"
+                className="mt-1 h-7 px-2 text-xs"
+                disabled={act.isPending || locked}
+                title={locked ? 'The Year-end Bonus carrying it is already paid' : undefined}
+                onClick={() => act.mutate({ path: `/deduction-refunds/${person.staffId}`, method: 'DELETE' })}
+              >
+                Remove
+              </Button>
+            )}
             {act.error && <p className="mt-1 text-xs text-red-700">{act.error.message}</p>}
           </td>
         </>
@@ -256,17 +418,24 @@ function RefundRow({ person }: { person: RefundPerson }) {
               Week of {longDate(r.weekStart!)} {r.status && <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABELS[r.status]}</Badge>}
             </p>
             <p className="text-xs text-stone-500">{peso(r.cash)} on the Payroll</p>
-            <Button
-              variant="secondary"
-              className="mt-1 h-7 px-2 text-xs"
-              disabled={act.isPending || locked}
-              title={locked ? 'Send that Payroll back to draft first' : undefined}
-              onClick={() => act.mutate({ path: `/deduction-refunds/${person.staffId}`, method: 'DELETE' })}
-            >
-              Remove
-            </Button>
+            {!readOnly && (
+              <Button
+                variant="secondary"
+                className="mt-1 h-7 px-2 text-xs"
+                disabled={act.isPending || locked}
+                title={locked ? 'Send that Payroll back to draft first' : undefined}
+                onClick={() => act.mutate({ path: `/deduction-refunds/${person.staffId}`, method: 'DELETE' })}
+              >
+                Remove
+              </Button>
+            )}
             {act.error && <p className="mt-1 text-xs text-red-700">{act.error.message}</p>}
           </td>
+        </>
+      ) : readOnly ? (
+        <>
+          <td className={`${td} text-right text-stone-500`}>None</td>
+          <td className={td} />
         </>
       ) : (
         <SetRefund person={person} />
@@ -339,7 +508,7 @@ function RefundChecklist({ plan }: { plan: RefundPlan }) {
 }
 
 /** The one-time Government Deduction Refund for January–November 2026 (ADR 0010). */
-function RefundCard() {
+function RefundCard({ readOnly }: { readOnly: boolean }) {
   const { data, error } = useQuery({
     queryKey: ['payroll', 'refunds'],
     queryFn: () => api<{ plan: RefundPlan; people: RefundPerson[] }>('/deduction-refunds'),
@@ -353,7 +522,7 @@ function RefundCard() {
         a minus sign for an agency taken short. A Therapist&rsquo;s refund is paid with the Year-end Bonus: the bonus takes off everything they owe in Deferred Deductions and
         adds the refund, and its printout shows both. Nothing goes on a weekly Payroll. One refund per person.
       </p>
-      <RefundChecklist plan={data.plan} />
+      {readOnly ? <p className="mb-4 text-sm font-medium text-stone-700">Paid. Kept here to read.</p> : <RefundChecklist plan={data.plan} />}
       <div>
         <table className="w-full">
           <thead>
@@ -366,7 +535,7 @@ function RefundCard() {
           </thead>
           <tbody className="divide-y divide-stone-100">
             {data.people.map((p) => (
-              <RefundRow key={p.staffId} person={p} />
+              <RefundRow key={p.staffId} person={p} readOnly={readOnly} />
             ))}
           </tbody>
         </table>

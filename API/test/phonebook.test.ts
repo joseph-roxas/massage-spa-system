@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { businessDayOf } from '@spa/domain';
 import { loggedIn, PERSON, type Client } from './helpers';
@@ -22,6 +23,27 @@ describe('Phonebook', () => {
     expect((await desk.get('/settings/staff')).status).toBe(403);
     await admin.post(`/settings/staff/${id}/leave`, { reason: 'resigned', lastDay: PERSON.hireDate });
     expect(await list()).toBeUndefined();
+  });
+
+  it('lets the desk correct how to reach a staff member, never their name', async () => {
+    const { id } = await json<{ id: string }>(await admin.post('/settings/staff', { ...PERSON, kind: 'therapist', therapistClass: 'regular', firstName: 'Lia', lastName: 'Ramos', displayName: 'Lia R', contactNumber: '0917 000 0005' }));
+    const find = async () => (await json<{ staff: Record<string, unknown>[] }>(await desk.get('/phonebook/staff'))).staff.find((s) => s.id === id);
+    const fix = { address: 'New Street', contactNumber: '0917 000 0006', emergencyName: 'Ben Test', emergencyRelationship: 'Brother', emergencyNumber: '0917 000 0007' };
+    expect((await desk.send('PATCH', `/phonebook/staff/${id}`, fix)).status).toBe(200);
+    expect(await find()).toEqual({ id, lastName: 'Ramos', firstName: 'Lia', ...fix });
+    // Clearing a box clears it; the name is never taken here.
+    expect((await desk.send('PATCH', `/phonebook/staff/${id}`, { address: '' })).status).toBe(200);
+    expect(await find()).toMatchObject({ address: null });
+    expect((await desk.send('PATCH', `/phonebook/staff/${id}`, { firstName: 'Other' })).status).toBe(400);
+    expect((await desk.send('PATCH', `/phonebook/staff/${id}`, { dailyRate: 1 })).status).toBe(400);
+    expect((await admin.send('PATCH', `/phonebook/staff/${id}`, { contactNumber: '0917 000 0008' })).status).toBe(200);
+    // It is the Staff record itself, and the change is audited.
+    const record = await env.DB.prepare(`SELECT first_name, contact_number FROM staff WHERE id = ?`).bind(id).first();
+    expect(record).toEqual({ first_name: 'Lia', contact_number: '0917 000 0008' });
+    const audited = await env.DB.prepare(`SELECT count(*) AS n FROM audit_log WHERE action = 'staff.contacts_update' AND entity_id = ?`).bind(id).first<{ n: number }>();
+    expect(audited?.n).toBe(3);
+    await admin.post(`/settings/staff/${id}/leave`, { reason: 'resigned', lastDay: PERSON.hireDate });
+    expect((await desk.send('PATCH', `/phonebook/staff/${id}`, { address: 'Gone' })).status).toBe(404);
   });
 
   it('lets the desk add and edit vendors, and only the owner hide or delete them', async () => {

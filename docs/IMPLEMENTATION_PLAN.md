@@ -1354,7 +1354,7 @@ Checked in a browser on a local copy as owner and Receptionist; the Staff profil
 
 ## 42. The Receptionist's leave (`cr-26`)
 
-**Status (2026-12-15): start here.** `cr-25` (§41) is merged (`main` `99303ec`) and deployed; `cr-26` starts from it. Not merged or deployed. Migrations `0048_leave` and `0049_sick_leave` (next 0050). 303 domain and 295 API tests pass; typecheck, lint and build are clean.
+**Status (2026-12-17), superseded by §43's status:** `cr-26` is merged (`main` `b9513f6`) and deployed 2026-12-16, health `0049_sick_leave`. **Before (2026-12-15):** `cr-25` (§41) is merged (`main` `99303ec`) and deployed; `cr-26` starts from it. Migrations `0048_leave` and `0049_sick_leave` (next 0050). 303 domain and 295 API tests pass; typecheck, lint and build are clean.
 
 Asked by the owner on 2026-12-15, with the rules in [ADR 0013](adr/0013-paid-leave-days-on-the-next-open-payroll.md):
 
@@ -1371,3 +1371,23 @@ The domain rules are in `packages/domain/src/leave.ts`. Checked in a browser on 
 1. Run Deploy all (it has a migration) and check that health reports `0049_sick_leave`.
 2. Check that the Receptionist's login is linked to their Staff record (Settings → Staff) and that the record has the right hire date; without both they can't file paid leave.
 3. In January 2027, add the unused leave of 2026 to the payroll under Leave.
+
+## 43. Deferred Deductions by bonus year, a Bonuses report, 13th Month Pay on My Pay, and Staff contacts in the Phonebook (`cr-27`)
+
+**Status (2026-12-17): start here.** `cr-26` (§42) is merged (`main` `b9513f6`) and deployed; `cr-27` starts from it. Pushed, not merged. No migration (next is still 0050). 304 domain and 300 API tests pass; typecheck and lint are clean. Checked in a browser on a scratch copy of the local database, as owner and Receptionist, after computing and paying 2026 bonuses there. The test for the login check (a Staff member can be saved and deactivated with a disabled login linked), left uncommitted on `cr-21` and never merged, is carried over into `API/test/payroll.test.ts`; the fix itself is already on `main`.
+
+Agreed with the owner on 2026-12-17 after a grill. The 2026 Year-end Bonuses, with the Deferred Deductions and the Government Deduction Refunds, were paid on Dec 16.
+
+1. **Deferred Deductions stays** under Payroll. It is not a 2026 thing: the Take-home Floor and weeks away with no work keep adding owed weeks, and weeks after the 2026 cut-off (Dec 6) are already owed toward the 2027 Year-end Bonus.
+2. **Grouped by Bonus year** (glossary). The tab opens on the open bonus year ("Owed toward the 2027 Year-end Bonus") and lists the weeks owed by number and dates (e.g. "Week 50 (Dec 7 – 13)") in place of the opening-balance columns. A toggle shows past and paid bonus years, read-only: per person what was owed, taken from pay, taken by the bonus, and the refund. With nobody owing, the tab stays and says "No therapist owes Deferred Deductions".
+3. **2026 only, moved into the 2026 view, read-only:** the Government Deduction Refund card (with its checklist and payout date, and its Needs Attention reminder stops) and the "From your records" and "Opening balance" columns. Nothing is deleted.
+4. **Reports → Bonuses** (Super Admin, beside Payroll): a year picker in place of From/To (only years with a paid bonus) and the Payroll report's Staff filter. Two sections: Year-end Bonus (Therapists, by bonus year: Commission, Bonus %, Bonus, Deferred Deductions, Refund, Takes home, Paid on) and 13th Month Pay (the Receptionist, by calendar year). Paid ones only. Each row's Print reprints the same printout as December pay, no new layout. Therapists have no logins, so this is where their history is read and printed; no Therapist logins for now.
+5. **My Pay: a "13th Month Pay" section** for the Receptionist, one row per paid year: 13th Month Pay, Cash Advance taken off, takes home, paid on, opening the same printout. Paid ones only. (Her Government Deduction Refund already shows on the Payslip that carried it.)
+6. **Help** defines the bonus year on the Deferred Deductions guide (done with this plan); the Bonuses report and My Pay section get guides too.
+7. **Phonebook → Staff:** the Receptionist and the Super Admin can edit Address, Contact Number, and the Emergency Contact's name, relationship and number. The staff member's own name stays read-only there. Edits change the Staff record itself and are audited with before and after; the Reliever Login still only reads. Help's Phonebook guide says so.
+
+**As built:**
+
+- API: `GET /deferred-deductions` adds `openYear`, `pastYears` and `firstYear` (the go-live year); `GET /deferred-deductions/years/:year` gives a paid bonus year per person (deferred in the year, taken from weekly pay, owed when paid, taken by the bonus with its weeks, refund, left owing). `GET /bonuses/years` lists years with paid December pay. The `bonuses` report (Reports → Bonuses) takes the year as Jan 1 – Dec 31 and the Staff filter; each row keeps its bonus `id` for Print. `/me/pay` adds `bonuses`, paid only, built by the same `bonusBreakdown` as `GET /bonuses/breakdown`. `PATCH /phonebook/staff/:id` with the new `phonebook.staff_contacts` capability (Receptionist, Super Admin; not the Reliever), audited `staff.contacts_update`; a name or any other field is refused.
+- Fixed on the way: a paid Year-end Bonus reprinted without its weeks (the breakdown cleared `deferredWeekStarts` once paid). It now lists the weeks that bonus took, from the deduction ledger just before and after it was paid.
+- UI: the printout moved to `UI/src/pages/payroll/BonusPrint.tsx` (`YearEndPage`, `ThirteenthPage`, `usePrintOne`), shared by December pay, Reports → Bonuses and My Pay.

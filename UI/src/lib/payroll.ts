@@ -221,6 +221,8 @@ export type MyPay = {
     writtenOff: number;
     balance: number;
   } | null;
+  /** Paid December pay only, newest year first, as each was printed. */
+  bonuses: { year: number; period: { start: string; end: string } | null; yearEnd: YearEndPerson[]; thirteenthMonth: ThirteenthPerson[] }[];
 };
 
 export const useMyPay = () => useQuery({ queryKey: ['my-pay'], queryFn: () => api<MyPay>('/me/pay') });
@@ -278,8 +280,8 @@ export type BonusBreakdown = {
 };
 
 /** December pay person by person and month by month. */
-export const useBonusBreakdown = (year: number) =>
-  useQuery({ queryKey: ['bonuses', 'breakdown', year], queryFn: () => api<BonusBreakdown>(`/bonuses/breakdown?year=${year}`) });
+export const useBonusBreakdown = (year: number, enabled = true) =>
+  useQuery({ queryKey: ['bonuses', 'breakdown', year], queryFn: () => api<BonusBreakdown>(`/bonuses/breakdown?year=${year}`), enabled });
 
 export const useBonusSuggestion = (year: number, shareBp: number) =>
   useQuery({ queryKey: ['bonuses', year, 'suggestion', shareBp], queryFn: () => api<BonusSuggestion>(`/bonuses/year-end/suggestion?year=${year}&share=${shareBp}`) });

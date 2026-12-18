@@ -468,11 +468,17 @@ describe('My Pay', () => {
     const t = await newStaff(admin, { kind: 'therapist', therapistClass: 'regular' });
 
     // Not linked yet: nothing to show.
-    expect(await json(await desk.get('/me/pay'))).toEqual({ staff: null, payslips: [], pastPayslips: [], ca: null });
+    expect(await json(await desk.get('/me/pay'))).toEqual({ staff: null, payslips: [], pastPayslips: [], ca: null, bonuses: [] });
     // A login belongs to one staff member, and only a Receptionist login can be linked.
     expect((await admin.send('PATCH', `/settings/staff/${r}`, { userId: admin.id })).status).toBe(400);
     expect((await admin.send('PATCH', `/settings/staff/${r}`, { userId: desk.id })).status).toBe(200);
     expect((await admin.send('PATCH', `/settings/staff/${t}`, { userId: desk.id })).status).toBe(400);
+    // Once the login is disabled, the staff member can still be saved and deactivated with it linked.
+    const deskUser = (await json<{ user: { id: string } }>(await desk.get('/auth/me'))).user.id;
+    await env.DB.prepare(`UPDATE users SET status = 'disabled' WHERE id = ?`).bind(deskUser).run();
+    expect((await admin.send('PATCH', `/settings/staff/${r}`, { userId: desk.id, active: false })).status).toBe(200);
+    expect((await admin.send('PATCH', `/settings/staff/${r}`, { userId: desk.id, active: true })).status).toBe(200);
+    await env.DB.prepare(`UPDATE users SET status = 'active' WHERE id = ?`).bind(deskUser).run();
 
     const [, mon] = lastDays();
     await punched(r, mon!, '14:00', '23:00');

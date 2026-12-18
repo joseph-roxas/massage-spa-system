@@ -13,12 +13,13 @@ export const REPORT_LABELS: Record<ReportName, { title: string; blurb: string }>
   foc: { title: 'Discounts & FOCs', blurb: 'Senior, PWD, promo, vouchers, complimentary' },
   payroll: { title: 'Payroll', blurb: 'Pay per person: deductions, net, paid' },
   bonuses: { title: 'Bonuses', blurb: 'Year-end Bonus and 13th Month Pay paid, by year' },
+  'minimum-wage': { title: 'Minimum wage what-if', blurb: 'What topping up slow days to the minimum would cost' },
   inventory: { title: 'Inventory', blurb: 'Received, spent, taken out, on hand' },
   expenses: { title: 'Expenses', blurb: 'Spending by category' },
 };
 
 /** Filters some reports take besides the dates; empty ones are left out. */
-export type ReportFilters = { therapist?: string; guest?: string; method?: string; staff?: string; by?: string };
+export type ReportFilters = { therapist?: string; guest?: string; method?: string; staff?: string; by?: string; wage?: string };
 
 /** Years with December pay already paid, newest first. */
 export const useBonusYears = (enabled: boolean) => useQuery({ queryKey: ['bonuses', 'years'], queryFn: () => api<{ years: number[] }>('/bonuses/years'), enabled });
@@ -46,9 +47,17 @@ function save(blob: Blob, filename: string) {
 
 /** Downloads the table as shown, with the totals row last. */
 export function download(report: Report, format: 'csv' | 'xlsx', from: string, to: string) {
+  const figures = (report.summary ?? []).map((f) => `${f.label}: ${f.type === 'money' ? (Number(f.value) / 100).toFixed(2) : f.value}`);
   const rows = report.totals ? [...report.rows, report.totals] : report.rows;
   const base = `${report.title} ${from === to ? from : `${from} to ${to}`}`;
-  const notes = columnDefinitions(report.columns);
+  const words = (report.insights ?? []).flatMap((i) => [
+    i.title.toUpperCase(),
+    ...(i.lead ? [i.lead] : []),
+    ...(i.points ?? []),
+    ...(i.table ? [i.table.head, ...i.table.rows].map((r) => r.join(' | ')) : []),
+    ...(i.steps ?? []).map((s, n) => `${n + 1}. ${s}`),
+  ]);
+  const notes = [...figures, ...words, ...columnDefinitions(report.columns)];
   if (format === 'csv') save(new Blob([toCsv(report.columns, rows, notes)], { type: 'text/csv;charset=utf-8' }), `${base}.csv`);
   else save(new Blob([toXlsx(report.title, report.columns, rows, notes)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${base}.xlsx`);
 }

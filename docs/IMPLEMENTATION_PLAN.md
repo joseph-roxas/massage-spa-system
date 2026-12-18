@@ -1394,3 +1394,16 @@ Agreed with the owner on 2026-12-17 after a grill. The 2026 Year-end Bonuses, wi
 - API: `GET /deferred-deductions` adds `openYear`, `pastYears` and `firstYear` (the go-live year); `GET /deferred-deductions/years/:year` gives a paid bonus year per person (deferred in the year, taken from weekly pay, owed when paid, taken by the bonus with its weeks, refund, left owing). `GET /bonuses/years` lists years with paid December pay. The `bonuses` report (Reports → Bonuses) takes the year as Jan 1 – Dec 31 and the Staff filter; each row keeps its bonus `id` for Print. `/me/pay` adds `bonuses`, paid only, built by the same `bonusBreakdown` as `GET /bonuses/breakdown`. `PATCH /phonebook/staff/:id` with the new `phonebook.staff_contacts` capability (Receptionist, Super Admin; not the Reliever), audited `staff.contacts_update`; a name or any other field is refused.
 - Fixed on the way: a paid Year-end Bonus reprinted without its weeks (the breakdown cleared `deferredWeekStarts` once paid). It now lists the weeks that bonus took, from the deduction ledger just before and after it was paid.
 - UI: the printout moved to `UI/src/pages/payroll/BonusPrint.tsx` (`YearEndPage`, `ThirteenthPage`, `usePrintOne`), shared by December pay, Reports → Bonuses and My Pay.
+
+## 44. Minimum wage what-if report (`cr-28`)
+
+**Status (2026-12-18): start here.** `cr-28` starts from `cr-27` (§43, pull request open), so merge `cr-27` first. No migration (next is still 0050).
+
+Asked 2026-12-18: a what-if report that compares Commission with a daily minimum, whichever is higher for the day.
+
+- **Reports → Minimum wage what-if** (Super Admin): dates, Staff filter, By month, and a Daily minimum to try (empty uses Settings' Minimum Wage Rate). Days worked, Commission, Average per day, Top-up, Would be paid. Boxes above the table: profit now (Finance, same dates), top-up, profit after, Therapists a day now against what their Commission covers, and services each needs to reach the minimum.
+- From Go-live every finished day clocked in is compared on its own. Before it only weekly totals exist, so the week is compared as a whole: that top-up is the least it could be, and the report says so.
+- Left out: On-call Therapists, Relief Shifts, 13th Month Pay, holiday, overtime and night pay, and higher contributions. A short day counts as a whole day.
+- **Explained in plain words** (asked 2026-12-18), written from the figures of the dates chosen: In short (the answer), What the numbers say (average day, services needed, best and slowest months and weekdays), What if fewer therapists worked each day (a table of rosters), What to do next (numbered), and Check these before deciding (DOLE, exemptions, costs left out). One Therapist gets a short version. Also in the Excel and CSV notes. Rosters are estimates: same Guests, shared in turn, each service at the day's average; a roster is only suggested when it leaves a profit and at most 1 day in 10 passes 5 services each.
+- It changes no pay.
+- API: `GET /reports/minimum-wage?from&to&staff&by=month&wage` (`API/src/modules/minimumWageReport.ts`); rules in `packages/domain/src/minimum-wage.ts`. Reports can now carry `summary` figures.

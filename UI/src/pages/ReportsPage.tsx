@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { businessDayOf, choosesReportDates, monthRange, payWeekOf, previousMonth, reportsFor, warnKey, type Column, type Report, type ReportName, type Row } from '@spa/domain';
+import { businessDayOf, choosesReportDates, monthRange, payWeekOf, previousMonth, reportsFor, warnKey, type Column, type Figure, type Insight, type Report, type ReportName, type Row } from '@spa/domain';
 import { Alert, Button, Card, Checkbox, Field, Input, Select, td, th } from '../components/ui';
 import { useStaff } from '../lib/catalogue';
 import { useClockStaff } from '../lib/attendance';
 import { useCan, useCurrentUser } from '../lib/auth';
-import { longDate, peso } from '../lib/format';
+import { longDate, parsePesos, peso, pesosText } from '../lib/format';
 import { useBranding } from '../lib/branding';
 import { useBonusBreakdown } from '../lib/payroll';
 import { download, REPORT_LABELS, useBonusYears, useReport } from '../lib/reports';
@@ -93,6 +93,74 @@ export function ReportTable({ report, action }: { report: Report; action?: (row:
   );
 }
 
+/** The key figures above a what-if's table. */
+function Figures({ figures }: { figures: Figure[] }) {
+  return (
+    <dl className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {figures.map((f) => (
+        <div key={f.label} className="rounded-md border border-stone-200 px-3 py-2">
+          <dt className="text-xs text-stone-500">{f.label}</dt>
+          <dd className={`tabular-nums ${f.bold ? 'text-lg font-bold' : 'font-semibold'} ${f.type === 'money' && f.bold && Number(f.value) < 0 ? 'text-red-700' : 'text-stone-900'}`}>
+            {f.type === 'money' ? peso(Number(f.value)) : f.value}
+          </dd>
+          {f.definition && <p className="text-xs text-stone-500">{f.definition}</p>}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** The report in plain words: the answer first, then why, what could work and what to do. */
+function Insights({ insights }: { insights: Insight[] }) {
+  // A wide table stretches the page on a phone; the words stay within the screen.
+  return (
+    <div className="mb-6 max-w-[min(56rem,calc(100vw-4.5rem))] space-y-5 text-sm leading-relaxed text-stone-700">
+      {insights.map((i) => (
+        <section key={i.title} className={i.lead ? 'rounded-lg border border-teal-200 bg-teal-50 p-4' : ''}>
+          <h3 className="mb-1 font-semibold text-stone-900">{i.title}</h3>
+          {i.lead && <p className="text-base font-medium text-stone-900">{i.lead}</p>}
+          {i.points && (
+            <ul className={`list-disc space-y-1 pl-5 ${i.lead ? 'mt-2' : ''}`}>
+              {i.points.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          )}
+          {i.table && (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-stone-200">
+                    {i.table.head.map((h) => (
+                      <th key={h} className={tightTh}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {i.table.rows.map((r) => (
+                    <tr key={r[0]}>
+                      {r.map((v, n) => (
+                        <td key={i.table!.head[n]} className={`${tightTd} ${v.startsWith('a loss') ? 'text-red-700' : v.startsWith('a profit') ? 'text-teal-800' : ''}`}>{v}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {i.steps && (
+            <ol className="list-decimal space-y-1 pl-5">
+              {i.steps.map((s) => (
+                <li key={s}>{s}</li>
+              ))}
+            </ol>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 /** What each column means, always under the table so nobody has to remember. */
 function Definitions({ columns }: { columns: Column[] }) {
   const defined = columns.filter((c) => c.definition);
@@ -145,19 +213,22 @@ export function ReportsPage() {
   const staffId = params.get('staff') ?? '';
   // By month only means something when the dates cover more than one month.
   const spansMonths = from.slice(0, 7) !== to.slice(0, 7);
+  const isWhatIf = name === 'minimum-wage';
+  const wage = params.get('wage') ?? '';
+  const [wageTyped, setWageTyped] = useState(wage ? pesosText(Number(wage)) : '');
   const by = spansMonths && params.get('by') === 'month' ? 'month' : '';
   const set = (patch: Record<string, string>) =>
-    setParams(Object.fromEntries(Object.entries({ r: name, ...(isBonuses ? { year: String(bonusYear) } : { from, to }), therapist, guest, method, staff: staffId, by, ...patch }).filter(([, v]) => v)));
+    setParams(Object.fromEntries(Object.entries({ r: name, ...(isBonuses ? { year: String(bonusYear) } : { from, to }), therapist, guest, method, staff: staffId, by, wage, ...patch }).filter(([, v]) => v)));
   // The Guest box waits for a pause in typing before asking again.
   const [guestTyped, setGuestTyped] = useState(guest);
   useEffect(() => {
     const t = setTimeout(() => guestTyped !== guest && set({ guest: guestTyped }), 400);
     return () => clearTimeout(t);
   });
-  const filters = name === 'therapist-detail' ? { therapist } : name === 'payments' ? { guest, method } : name === 'payroll' ? { staff: staffId, by } : isBonuses ? { staff: staffId } : {};
+  const filters = name === 'therapist-detail' ? { therapist } : name === 'payments' ? { guest, method } : name === 'payroll' ? { staff: staffId, by } : isBonuses ? { staff: staffId } : isWhatIf ? { staff: staffId, by, wage } : {};
   const { data, error, isFetching } = useReport(name, from, to, filters);
   const staff = useClockStaff();
-  const everyone = useStaff(name === 'payroll' || isBonuses);
+  const everyone = useStaff(name === 'payroll' || isBonuses || isWhatIf);
   // Print reprints one paid bonus exactly as it was handed out.
   const { chosen, print } = usePrintOne();
   const printable = useBonusBreakdown(bonusYear, isBonuses);
@@ -229,12 +300,13 @@ export function ReportsPage() {
                   </Field>
                 </>
               )}
-              {(name === 'payroll' || isBonuses) && (
+              {(name === 'payroll' || isBonuses || isWhatIf) && (
                 <>
                   <Field label="Staff">
                     <Select value={staffId} onChange={(e) => set({ staff: e.target.value })}>
                       <option value="">All staff</option>
                       {[...(everyone.data?.staff ?? [])]
+                        .filter((s) => !isWhatIf || s.kind === 'therapist')
                         .sort((a, b) => Number(b.active) - Number(a.active) || a.displayName.localeCompare(b.displayName))
                         .map((s) => (
                           <option key={s.id} value={s.id}>
@@ -244,12 +316,26 @@ export function ReportsPage() {
                         ))}
                     </Select>
                   </Field>
-                  {name === 'payroll' && spansMonths && (
+                  {(name === 'payroll' || isWhatIf) && spansMonths && (
                     <div className="pb-2">
                       <Checkbox label="By month" checked={by === 'month'} onChange={(e) => set({ by: e.target.checked ? 'month' : '' })} />
                     </div>
                   )}
                 </>
+              )}
+              {isWhatIf && (
+                <Field label="Daily minimum (₱)">
+                  <div className="w-36">
+                    <Input
+                      inputMode="decimal"
+                      value={wageTyped}
+                      placeholder="From Settings"
+                      onChange={(e) => setWageTyped(e.target.value)}
+                      onBlur={() => set({ wage: parsePesos(wageTyped) ? String(parsePesos(wageTyped)) : '' })}
+                      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                    />
+                  </div>
+                </Field>
               )}
               {name === 'therapist-detail' && (
                 <Field label="Therapist">
@@ -299,6 +385,8 @@ export function ReportsPage() {
             {report && (
               <div className={isFetching ? 'opacity-60' : ''}>
                 <Chart name={name} report={report} />
+                {report.summary && <Figures figures={report.summary} />}
+                {report.insights && <Insights insights={report.insights} />}
                 <ReportTable
                   report={report}
                   action={

@@ -8,7 +8,7 @@ import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { requireOpenDay } from '../lib/business-days';
 import { fail, invalidInput } from '../lib/http';
-import { currentTransferDay, handoverState, pettyCashNow, salesCashNow, salesCashSince } from '../lib/sales-cash';
+import { currentTransferDay, handoverState, pettyCashNow, pettyCashUsed, salesCashNow, salesCashSince } from '../lib/sales-cash';
 import { nowIso } from '../lib/time';
 import { centavos, isoDate, todayInManila } from '../lib/validation';
 import { requireAuth, requireCapability } from '../auth/middleware';
@@ -45,6 +45,7 @@ export const cashRoutes = new Hono<AuthedEnv>()
       db.select({ status: payrolls.status }).from(payrolls).where(and(eq(payrolls.weekStart, receptionistWeek.start), eq(payrolls.kind, 'receptionist'))),
     ]);
     const { now } = state;
+    const pettyUsed = await pettyCashUsed(db, petty);
     // What has built up since the last handover; before any, since the latest opening count.
     const since = lastHandover?.createdAt ?? (await db.select({ at: cashTransfers.createdAt }).from(cashTransfers).where(eq(cashTransfers.kind, 'opening')).orderBy(desc(cashTransfers.createdAt)).get())?.at;
     const build = since ? await salesCashSince(db, since, now.amount) : null;
@@ -55,6 +56,7 @@ export const cashRoutes = new Hono<AuthedEnv>()
       day: now.day,
       salesCash: now.amount,
       pettyCash: petty,
+      pettyUsed,
       // Any day petty cash is below ₱800, so it is topped up when it runs low, not only on Saturday.
       topUpDue: topUpNeeded(petty),
       reminder,

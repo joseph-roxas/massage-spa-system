@@ -162,6 +162,26 @@ export async function pettyCashNow(db: DrizzleD1Database): Promise<Centavos> {
 }
 
 /**
+ * What the Petty Cash Fund was used for since its last Top-up, newest first. `notRefilled` is what that
+ * Top-up left short of ₱800, so the items and it add up to what is missing from the fund now.
+ */
+export async function pettyCashUsed(db: DrizzleD1Database, balance: number) {
+  const topUp = await db
+    .select({ day: cashTransfers.businessDay, amount: cashTransfers.amount, at: cashTransfers.createdAt })
+    .from(cashTransfers)
+    .where(eq(cashTransfers.kind, 'petty_topup'))
+    .orderBy(desc(cashTransfers.createdAt))
+    .get();
+  const items = await db
+    .select({ id: cashOuts.id, day: cashOuts.businessDay, purpose: cashOuts.purpose, amount: cashOuts.amount })
+    .from(cashOuts)
+    .where(and(eq(cashOuts.source, 'petty'), topUp ? gt(cashOuts.createdAt, topUp.at) : undefined))
+    .orderBy(desc(cashOuts.createdAt));
+  const total = items.reduce((s, x) => s + x.amount, 0);
+  return { lastTopUp: topUp ? { day: topUp.day, amount: topUp.amount } : null, items, total, notRefilled: topUpNeeded(balance) - total };
+}
+
+/**
  * Whether the Receptionist should hand over Sales Cash now, and on a Saturday
  * since when: the moment the last of Payroll, Laundry and the Petty Cash
  * Top-up was paid. Sunday to Wednesday need no check (handoverReminder).

@@ -1439,7 +1439,7 @@ Agreed with the owner on 2026-12-17 after a grill. The 2026 Year-end Bonuses, wi
 
 ## 44. Minimum wage what-if report (`cr-28`)
 
-**Status (2026-12-18): start here.** `cr-27` (§43) is merged (`main` `4985e11`) and deployed; `cr-28` starts from it. Pushed, not merged. No migration (next is still 0050). 315 domain and 304 API tests pass; typecheck, lint and build are clean. Checked in a browser on a scratch copy of the local database, on laptop and phone sizes.
+**Status (2026-12-18): start here.** `cr-27` (§43) is merged (`main` `4985e11`) and deployed; `cr-28` starts from it. Pushed, not merged. No migration (next is still 0050). 315 domain and 305 API tests pass; typecheck, lint and build are clean. Checked in a browser on a scratch copy of the local database, on laptop and phone sizes.
 
 Asked 2026-12-18: a what-if report that compares Commission with a daily minimum, whichever is higher for the day.
 
@@ -1450,6 +1450,7 @@ Asked 2026-12-18: a what-if report that compares Commission with a daily minimum
 - It changes no pay.
 - API: `GET /reports/minimum-wage?from&to&staff&by=month&wage` (`API/src/modules/minimumWageReport.ts`); rules in `packages/domain/src/minimum-wage.ts`. Reports can now carry `summary` figures and `insights` (the explanation, built by `minimumWageInsights`).
 - **Help and documents brought up to date** (asked 2026-12-18): one status table in §14.0, the reference sections (§3, §4, §6, §7) matched to what is built, ADRs 0003 and 0005 amended, and new Help guides: the weekly payroll, December pay, receiving a handover, which report to open, confirming expenses, stock at the shop, sending stock, and logins.
+- **Cash → Petty cash lists what it was used for** (asked 2026-12-18): each petty Cash-out since the last Top-up, newest first, with its day and amount, their total, and what a partial Top-up left short. `GET /cash/summary` adds `pettyUsed`. A Top-up starts the list again.
 
 **After merge and deploy:**
 

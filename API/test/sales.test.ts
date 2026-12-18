@@ -646,6 +646,29 @@ describe('Sales Cash, petty cash and handovers', () => {
     expect(p.totals).toMatchObject({ cashIn: 50000, cashOut: 0, expectedCash: 20000 });
   });
 
+  it('lists what petty cash was used for since the last Top-up', async () => {
+    type Used = { pettyUsed: { lastTopUp: { amount: number } | null; items: { purpose: string; amount: number }[]; total: number; notRefilled: number } };
+    const desk = await loggedIn('receptionist');
+    const admin = await loggedIn('super_admin');
+    const b = await served(desk, await therapist(admin), 'thai-60');
+    await desk.post('/sales', { bookingId: b, payments: cash(50000) });
+    const used = async () => (await json<Used>(await desk.get('/cash/summary'))).pettyUsed;
+    const buy = async (purpose: string, amount: number) => expect((await desk.post('/cash-outs', { category: 'petty_cash', amount, purpose })).status).toBe(201);
+
+    await buy('Rice 5 kg', 30000);
+    await desk.post('/cash-outs', { category: 'laundry', purpose: 'Laundry', breakdown: [{ day: today(), amount: 5000 }] });
+    // Laundry comes from Sales Cash, so it is not here.
+    expect(await used()).toMatchObject({ lastTopUp: null, items: [{ purpose: 'Rice 5 kg', amount: 30000 }], total: 30000, notRefilled: 0 });
+
+    // A Top-up of less than was needed starts the list again and says what it left short.
+    expect((await desk.post('/cash/petty-topups', { amount: 20000 })).status).toBe(201);
+    expect(await used()).toMatchObject({ lastTopUp: { amount: 20000 }, items: [], total: 0, notRefilled: 10000 });
+
+    await buy('Ballpens', 5000);
+    await buy('Tape', 2500);
+    expect(await used()).toMatchObject({ items: [{ purpose: 'Tape', amount: 2500 }, { purpose: 'Ballpens', amount: 5000 }], total: 7500, notRefilled: 10000 });
+  });
+
   it('shows on Daily sales what came in, what was paid out of cash, what was handed over and what is left', async () => {
     const desk = await loggedIn('receptionist');
     const admin = await loggedIn('super_admin');

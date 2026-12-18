@@ -505,6 +505,28 @@ export const GUIDES: HelpGuide[] = [
     notes: ['Only paid bonuses are listed. For a therapist’s weekly pay, use Reports → Payroll with the same name.'],
   },
   {
+    id: 'minimum-wage-what-if',
+    topic: 'Pay and cash advances',
+    title: 'What a daily minimum for therapists would cost',
+    roles: OWNER,
+    steps: [
+      'Open Reports → Minimum wage what-if and pick the dates, for example This year.',
+      'Start with In short: it says whether the shop could have paid it.',
+      'Read What the numbers say for the reasons, then What if fewer therapists worked each day for the options.',
+      'Follow What to do next in order, and settle Check these before deciding with DOLE and your bookkeeper.',
+      'The table below shows the figures behind it. Top-up is what the shop would add so no day pays less than the minimum. Days with higher commission stay as they are.',
+      'Tick By month to see slow months, or pick a name under Staff to see one therapist.',
+      'To try another amount, type it under Daily minimum. Leave it empty to use the one in Settings.',
+    ],
+    notes: [
+      'It is a what-if: nobody’s pay changes.',
+      'The explanation is written from the dates you pick, so a short or unusual period gives a misleading answer. Use at least three months.',
+      'The fewer-therapists figures are estimates: same guests, shared evenly.',
+      'From go-live each day is compared on its own. Before that only weekly totals are known, so the real top-up for those weeks would be higher.',
+      'It leaves out 13th Month Pay, holiday, overtime and night pay, and higher SSS, PhilHealth and Pag-IBIG.',
+    ],
+  },
+  {
     id: 'leave-file',
     topic: 'Pay and cash advances',
     title: 'File leave as the Receptionist',

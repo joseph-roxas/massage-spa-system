@@ -1,4 +1,5 @@
 import { toManila } from './calendar';
+import type { Insight } from './minimum-wage';
 import type { Role } from './permissions';
 
 /** Every report is a table: typed columns and rows keyed by column. */
@@ -12,7 +13,9 @@ export type Row = Record<string, string | number | null>;
  * text explains why. Not a column, so it is never exported.
  */
 export const warnKey = (key: string) => `${key}:warn`;
-export type Report = { title: string; columns: Column[]; rows: Row[]; totals?: Row; note?: string };
+/** A key figure shown above the table, e.g. the profit a what-if leaves. */
+export type Figure = { label: string; value: string | number; type: 'money' | 'text'; definition?: string; bold?: boolean };
+export type Report = { title: string; columns: Column[]; rows: Row[]; totals?: Row; note?: string; summary?: Figure[]; /** The report explained in plain words. */ insights?: Insight[] };
 
 export const REPORTS = [
   'daily-sales',
@@ -25,6 +28,7 @@ export const REPORTS = [
   'foc',
   'payroll',
   'bonuses',
+  'minimum-wage',
   'inventory',
   'expenses',
 ] as const;

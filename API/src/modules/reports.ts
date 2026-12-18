@@ -52,10 +52,11 @@ import { asOf, heldBetween, kindOn, termsFor } from '../lib/employment';
 import { fail, invalidInput } from '../lib/http';
 import { isoDate } from '../lib/validation';
 import { requireAuth } from '../auth/middleware';
+import { minimumWageReport } from './minimumWageReport';
 import { netSalesCashBefore, salesCashAtStartOf } from '../lib/sales-cash';
 
 type Db = DrizzleD1Database;
-type Range = { from: string; to: string; therapist?: string; guest?: string; method?: 'cash' | 'gcash'; staff?: string; by?: 'month' };
+type Range = { from: string; to: string; therapist?: string; guest?: string; method?: 'cash' | 'gcash'; staff?: string; by?: 'month'; wage?: number };
 
 const CASH_OUT_LABELS: Record<string, string> = { relief_pay: 'Relief pay', petty_cash: 'Petty cash', laundry: 'Laundry', supplies: 'Supplies', food: 'Food / rice', transport: 'Transport', other: 'Other' };
 
@@ -813,6 +814,7 @@ const BUILDERS: Record<ReportName, (db: Db, r: Range) => Promise<Report>> = {
   foc,
   payroll,
   bonuses: bonusReport,
+  'minimum-wage': minimumWageReport,
   inventory,
   expenses: expenseReport,
 };
@@ -826,6 +828,8 @@ const query = z
     method: z.enum(['cash', 'gcash']).optional(),
     staff: z.string().min(1).optional(),
     by: z.enum(['month']).optional(),
+    /** Minimum wage what-if: another daily minimum to try, in centavos. */
+    wage: z.coerce.number().int().min(1).max(1_000_000).optional(),
   })
   .refine((q) => q.from <= q.to, 'The start date must be on or before the end date.')
   .refine((q) => (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 <= 366, 'Choose at most a year at a time.');

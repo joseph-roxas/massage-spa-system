@@ -162,3 +162,57 @@ describe('reports', () => {
     expect((await report(admin, 'nope')).status).toBe(404);
   });
 });
+
+describe('Minimum wage what-if', () => {
+  type WhatIf = Report & { summary?: { label: string; value: string | number }[]; insights?: { title: string; lead?: string }[] };
+  const whatIf = async (c: Client, q: string) => (await json<{ report: WhatIf }>(await c.get(`/reports/minimum-wage?${q}`))).report;
+
+  it('tops up each slow day, leaves good days alone, and takes past weeks as a whole', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const t = await therapist(admin);
+    const now = new Date().toISOString();
+    const dtrRow = (day: string, relief = 0) =>
+      env.DB.prepare(`INSERT INTO dtr (id, staff_id, business_day, clock_in, clock_out, source, created_at, is_relief) VALUES (?, ?, ?, ?, ?, 'pin', ?, ?)`).bind(crypto.randomUUID(), t.id, day, `${day}T06:00:00.000Z`, `${day}T15:00:00.000Z`, now, relief);
+    const saved = await env.DB.prepare(`SELECT value_json FROM pay_rules WHERE key = 'go_live_date'`).first<{ value_json: string }>();
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO pay_rules (key, value_json, updated_at) VALUES ('go_live_date', '"2025-03-03"', ?) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json`).bind(now),
+      dtrRow('2025-03-04'), // no guests at all
+      dtrRow('2025-03-05', 1), // a Relief Shift, already paid the minimum
+      dtrRow('2025-03-06'),
+      env.DB.prepare(`INSERT INTO past_therapist_weeks (id, week_start, staff_id, gross, days_worked, net, created_at) VALUES (?, '2025-02-10', ?, 200000, 5, 200000, ?)`).bind(crypto.randomUUID(), t.id, now),
+    ]);
+    // Mar 6: ₱900 of Commission, above the minimum.
+    const b = await served(desk, t.id);
+    await desk.post('/sales', { bookingId: b, payments: [{ method: 'cash', amount: 50000 }] });
+    await env.DB.prepare(`UPDATE sales SET business_day = '2025-03-06', commission_amount = 90000 WHERE booking_id = ?`).bind(b).run();
+
+    const live = await whatIf(admin, `from=2025-03-03&to=2025-03-31&wage=60000&staff=${t.id}`);
+    expect(live.rows).toEqual([expect.objectContaining({ name: t.name, days: 2, commission: 90000, average: 45000, topUp: 60000, total: 150000, weekly: 0 })]);
+
+    // 5 days at ₱600 is ₱3,000; the week earned ₱2,000.
+    const all = await whatIf(admin, `from=2025-02-01&to=2025-03-31&wage=60000&staff=${t.id}&by=month`);
+    expect(all.rows.map((r) => [r.name, r.days, r.topUp, r.weekly])).toEqual([
+      ['February 2025', 5, 100000, 5],
+      ['March 2025', 2, 60000, 0],
+    ]);
+    expect(all.totals).toMatchObject({ days: 7, commission: 290000, topUp: 160000, total: 450000 });
+
+    // The whole shop also shows what is left of the profit.
+    const shop = await whatIf(admin, 'from=2025-03-03&to=2025-03-31&wage=60000');
+    const figure = (label: string) => Number(shop.summary!.find((f) => f.label === label)!.value);
+    expect(figure('Profit after the top-up')).toBe(figure('Profit now') - Number(shop.totals.topUp));
+
+    // Explained in plain words: one Therapist, then the whole shop.
+    expect(live.insights![0]!.lead).toBe(`${t.name} earned ₱450 a day on average over 2 days. Guaranteeing ₱600 would have added ₱600.`);
+    expect(shop.insights!.map((i) => i.title)).toEqual(expect.arrayContaining(['In short', 'What to do next', 'Check these before deciding']));
+
+    expect((await desk.get('/reports/minimum-wage?from=2025-03-03&to=2025-03-31')).status).toBe(403);
+    await env.DB.batch([
+      saved
+        ? env.DB.prepare(`UPDATE pay_rules SET value_json = ? WHERE key = 'go_live_date'`).bind(saved.value_json)
+        : env.DB.prepare(`DELETE FROM pay_rules WHERE key = 'go_live_date'`),
+      env.DB.prepare(`DELETE FROM past_therapist_weeks WHERE staff_id = ?`).bind(t.id),
+    ]);
+  });
+});

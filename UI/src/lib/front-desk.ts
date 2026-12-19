@@ -85,6 +85,11 @@ export type ReliefOwed = { staffId: string; displayName: string; amount: number;
 export const useReliefOwed = (enabled: boolean) =>
   useQuery({ queryKey: ['front-desk', 'relief-pay'], queryFn: () => api<{ owed: ReliefOwed[] }>('/relief-pay'), enabled });
 
+export type OnCallOwed = { staffId: string; displayName: string; day: string; amount: number };
+
+/** On-call pay still owed for a past day, after a correction raised its Commission. */
+export const useOnCallOwed = () => useQuery({ queryKey: ['front-desk', 'on-call-pay'], queryFn: () => api<{ owed: OnCallOwed[] }>('/on-call-pay') });
+
 export type Suggestion = {
   therapist: { staffId: string; reason: 'requested' | 'rotation' } | null;
   room: { roomId: number; flexMode: 'floor' | 'recliner' | null } | null;

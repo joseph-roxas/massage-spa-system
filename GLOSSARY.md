@@ -66,6 +66,10 @@ _Avoid_: Cert, licence (alone)
 A Therapist called in for a single day to handle extra guests, paid their commission at the end of that day rather than through weekly Payroll. The Receptionist can add one directly, always at the Regular rate.
 _Avoid_: Extra, reliever
 
+**On-call Difference**:
+What a correction made after Day Close leaves between an On-call Therapist's Commission for that day and what they were paid. If more is owed, the desk pays it later from Sales Cash, as pay for that earlier day; if too much was paid, it is shown and never collected.
+_Avoid_: Back pay, adjustment
+
 **Reliever**:
 The person covering the front desk on a Relief Shift: one of the shop's Therapists, or someone sent by headquarters (an Outside Reliever).
 _Avoid_: On-call, substitute, reserve
@@ -220,7 +224,7 @@ The 20% Senior Citizen or PWD Discount, which requires the Guest's ID number.
 _Avoid_: SC/PWD promo
 
 **Promo**:
-A time-boxed Discount defined by Service, time-of-day window and validity dates. Happy Hours is the current one. A Service starting within the window gets it on that Service and on one more full hour of Top-ups, however late that hour runs; a half hour, or time past that, pays full price.
+A time-boxed Discount defined by Service, time-of-day window and validity dates. Happy Hours is the current one. A Service starting within the window gets it on that Service and on one more full hour of Top-ups, however late that hour runs; a half hour, or time past that, pays full price. Once a Sale has used it, its Service, percentage and hours are fixed, and a corrected Sale keeps it as sold while it still qualifies.
 
 **Happy Hours**:
 The Promo giving 10% off Swedish Massage (1hr) when the Service starts within its hours, the end time included (a 6:00pm start counts when it runs to 6:00pm), valid until the date set under Settings (first set to 2026-11-30). A 2-hour Swedish started in its hours gets 10% off both hours; 1.5 hours gets it on the first hour only, and a third hour pays full price.

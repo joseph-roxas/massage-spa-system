@@ -279,7 +279,7 @@ export const GUIDES: HelpGuide[] = [
       'Type the reason and save.',
     ],
     notes: [
-      'It then counts in no sales, commission or royalty. On a closed day the expected cash drops; the count stays as it was.',
+      'It then counts in no sales, commission or royalty. On a closed day the expected cash drops; the count stays as it was. You see the new figures before you save.',
       'Not possible once that therapist’s payroll for the week is approved.',
     ],
   },
@@ -317,6 +317,39 @@ export const GUIDES: HelpGuide[] = [
       'Type the reason and save. The day’s expected cash and GCash move; the count stays.',
     ],
     notes: ['A wrong service or time: use Correct… → Service or Added time on that sale.'],
+  },
+  {
+    id: 'correct-preview',
+    topic: 'Fixing mistakes',
+    title: 'What a correction changes, before and after you save',
+    roles: OWNER,
+    steps: [
+      'Open Correct sales, pick the day, then choose what to fix under Correct….',
+      'Read the lines under the form: the new price, commission, expected cash and variance. Nothing is saved yet.',
+      'Type the reason and press Save.',
+      'If the day now shows short or over, a Correct count box opens. Use it only if the count was typed wrong. Otherwise press Leave it.',
+    ],
+    notes: [
+      'A sale made with a Promo keeps that Promo and its discount, even if the Promo has ended. It loses it only if the real service or start time doesn’t qualify.',
+      'A payroll draft for that week is updated by itself. An approved payroll must go back to draft first.',
+      '“Changed since you opened this” means someone else changed the sale or the day. Check the new figures and save again.',
+    ],
+  },
+  {
+    id: 'on-call-difference',
+    topic: 'Fixing mistakes',
+    title: 'Pay an on-call therapist more for a past day',
+    roles: DESK,
+    steps: [
+      'When the owner corrects a sale and more commission is owed, the Front Desk shows “Pay … more for” that day.',
+      'Give the cash from the drawer when the therapist is here.',
+      'Press Paid. It is recorded in today’s Cash-outs, and today’s Day Close expects that much less cash.',
+    ],
+    notes: [
+      'Their pay for today is separate: the Day Close still pays it in full.',
+      'Pressed by mistake? Open Cash-outs and press Remove while today is still open. The reminder comes back.',
+      'If the correction lowered their commission, the owner sees how much was overpaid. Nothing is collected.',
+    ],
   },
   {
     id: 'handover-mistake-desk',

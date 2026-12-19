@@ -3,7 +3,7 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { and, asc, eq, like } from 'drizzle-orm';
 import { effectiveOn, type Centavos } from '@spa/domain';
-import { HOLIDAY_TYPES, holidays, promos, rooms, SERVICE_KINDS, servicePrices, serviceSetAsides, services } from '@spa/db';
+import { HOLIDAY_TYPES, holidays, promos, rooms, sales, SERVICE_KINDS, servicePrices, serviceSetAsides, services } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { fail, invalidInput } from '../lib/http';
@@ -53,6 +53,10 @@ const promoFields = z
   })
   .refine((p) => p.endTime > p.startTime, { message: 'End time must be after start time.', path: ['endTime'] })
   .refine((p) => p.validTo >= p.validFrom, { message: 'End date must be on or after start date.', path: ['validTo'] });
+
+/** What a Sale was given: fixed once the Promo has one. Its name, dates and Active can still change. */
+const PROMO_TERMS = ['serviceId', 'percentBp', 'startTime', 'endTime'] as const;
+const soldWithPromo = and(eq(sales.discountType, 'promo'), eq(sales.status, 'paid'));
 
 const roomFields = z.object({ name, isFlex: z.boolean(), active: z.boolean() });
 const holidayFields = z.object({ name, type: z.enum(HOLIDAY_TYPES), raisesCommission: z.boolean() });
@@ -202,8 +206,9 @@ export const catalogueRoutes = new Hono<AuthedEnv>()
 
   // ---- Promos ----
   .get('/promos', async (c) => {
-    const rows = await c.var.db.select().from(promos).orderBy(asc(promos.validFrom));
-    return c.json({ promos: rows });
+    const [rows, sold] = await Promise.all([c.var.db.select().from(promos).orderBy(asc(promos.validFrom)), c.var.db.selectDistinct({ id: sales.discountRef }).from(sales).where(soldWithPromo)]);
+    const used = new Set(sold.map((s) => s.id));
+    return c.json({ promos: rows.map((p) => ({ ...p, used: used.has(p.id) })) });
   })
   .post('/promos', manage, zValidator('json', promoFields, invalidInput), async (c) => {
     const input = c.req.valid('json');
@@ -223,6 +228,11 @@ export const catalogueRoutes = new Hono<AuthedEnv>()
     const before = await db.select().from(promos).where(eq(promos.id, id)).get();
     if (!before) return fail(c, 404, 'not_found', 'Promo not found.');
     const input = c.req.valid('json');
+    // Correcting one of its past Sales checks these terms again, so they must stay what they were when it was sold.
+    const changed = PROMO_TERMS.some((k) => input[k] !== before[k]);
+    if (changed && (await db.select({ id: sales.id }).from(sales).where(and(soldWithPromo, eq(sales.discountRef, id))).get())) {
+      return fail(c, 409, 'promo_used', 'This promo already has sales, so its service, discount and hours can’t change. Add a new promo instead.');
+    }
     await db.batch([
       db.update(promos).set(input).where(eq(promos.id, id)),
       auditInsert(db, { actorUserId: c.var.user.id, action: 'promo.update', entity: 'promo', entityId: id, before, after: input }),

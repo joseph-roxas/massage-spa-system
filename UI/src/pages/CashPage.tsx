@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Field, FormPanel, Input, Select, td, th } from '../components/ui';
+import { CorrectionForm, CountFollowUp, type CountCheck } from '../components/CorrectionForm';
 import { useCan } from '../lib/auth';
 import { TRANSFER_LABELS, useCashAction, useCashSummary, useCashTransfers, type CashSummary, type CashTransfer } from '../lib/cash';
 import { longDate, parsePesos, peso, pesosText, todayManila } from '../lib/format';
@@ -184,6 +185,8 @@ export function CashPage() {
   const canCorrect = useCan('day.reopen');
   const summary = useCashSummary();
   const remove = useCashAction();
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [check, setCheck] = useState<CountCheck | null>(null);
   // A week is enough to see at a glance; older days are a date change away.
   const [from, setFrom] = useState(daysAgo(6));
   const [to, setTo] = useState(todayManila());
@@ -254,6 +257,8 @@ export function CashPage() {
         </div>
       )}
 
+      {check && <CountFollowUp key={`${check.day}:${check.variance}`} check={check} onDone={() => setCheck(null)} />}
+
       <Card title="History">
         <div className="mb-4 grid grid-cols-2 gap-3 sm:w-96">
           <Field label="From">
@@ -279,7 +284,8 @@ export function CashPage() {
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {rows.map((t) => (
-                  <tr key={t.id}>
+                  <Fragment key={t.id}>
+                  <tr>
                     <td className={td}>{longDate(t.businessDay)}</td>
                     <td className={td}>
                       {TRANSFER_LABELS[t.kind]}
@@ -320,19 +326,29 @@ export function CashPage() {
                         <button
                           type="button"
                           className="ml-2 text-xs text-stone-500 underline"
-                          disabled={remove.isPending}
-                          onClick={() => {
-                            const reason = prompt(
-                              `Remove this handover of ${peso(t.amount)}? ${longDate(t.businessDay)} is closed: its expected cash goes up by ${peso(t.amount)} and its count stays as it is. Give a short reason.`,
-                            );
-                            if (reason && reason.trim().length >= 3) remove.mutate({ path: `/cash/handovers/${t.id}/remove`, body: { reason } });
-                          }}
+                          onClick={() => (setRemoving(t.id), setCheck(null))}
                         >
                           Remove
                         </button>
                       )}
                     </td>
                   </tr>
+                  {removing === t.id && (
+                    <tr className="bg-teal-50/60">
+                      <td colSpan={4} className="px-3 pb-4">
+                        <CorrectionForm
+                          title={`Remove this handover of ${peso(t.amount)}, ${longDate(t.businessDay)}`}
+                          note="Only if no cash left the drawer."
+                          day={t.businessDay}
+                          path={`/cash/handovers/${t.id}/remove`}
+                          body={{}}
+                          onCancel={() => setRemoving(null)}
+                          onSaved={(left) => (setRemoving(null), setCheck(left))}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>

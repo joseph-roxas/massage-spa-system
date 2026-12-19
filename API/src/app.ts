@@ -14,6 +14,7 @@ import { serviceChangeRoutes } from './modules/service-changes';
 import { catchUpRoutes } from './modules/catch-up';
 import { onCallRoutes } from './modules/on-call';
 import { salesRoutes } from './modules/sales';
+import { correctionRoutes } from './modules/corrections';
 import { dayRoutes } from './modules/days';
 import { voucherRoutes } from './modules/vouchers';
 import { payrollRoutes } from './modules/payroll';
@@ -70,6 +71,7 @@ export function createApp(deps: AppDeps = {}) {
     .route('/', catchUpRoutes)
     .route('/', onCallRoutes)
     .route('/sales', salesRoutes)
+    .route('/sales', correctionRoutes)
     .route('/', dayRoutes)
     .route('/', voucherRoutes)
     .route('/', payrollRoutes)

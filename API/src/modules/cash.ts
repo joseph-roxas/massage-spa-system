@@ -6,6 +6,7 @@ import { businessDayOf, lastCompletedPayWeek, topUpNeeded } from '@spa/domain';
 import { businessDays, cashTransfers, payrolls, staff, users } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
+import { applyCorrection, correctionBody } from '../lib/corrections';
 import { requireOpenDay } from '../lib/business-days';
 import { fail, invalidInput } from '../lib/http';
 import { currentTransferDay, handoverState, pettyCashNow, pettyCashUsed, salesCashNow, salesCashSince } from '../lib/sales-cash';
@@ -200,28 +201,17 @@ export const cashRoutes = new Hono<AuthedEnv>()
   .post(
     '/cash/handovers/:id/remove',
     requireCapability('day.reopen'),
-    zValidator('json', z.object({ reason: z.string().trim().min(3, 'Give a short reason.').max(300) }), invalidInput),
+    zValidator('json', correctionBody({}), invalidInput),
     async (c) => {
       const db = c.var.db;
       const row = await db.select().from(cashTransfers).where(eq(cashTransfers.id, c.req.param('id'))).get();
       if (!row || row.kind !== 'handover') return fail(c, 404, 'not_found', 'Handover not found.');
       if (row.confirmedAt) return fail(c, 409, 'already_received', 'This handover is already confirmed as received.');
-      const day = await db.select().from(businessDays).where(eq(businessDays.date, row.businessDay)).get();
-      const closed = day?.closedAt && day.expectedCash !== null && day.countedCash !== null ? day : null;
-      const dayAfter = closed ? { expectedCash: closed.expectedCash! + row.amount, variance: closed.countedCash! - (closed.expectedCash! + row.amount) } : null;
-      await db.batch([
-        db.delete(cashTransfers).where(eq(cashTransfers.id, row.id)),
-        ...(closed && dayAfter ? [db.update(businessDays).set(dayAfter).where(eq(businessDays.date, closed.date))] : []),
-        auditInsert(db, {
-          actorUserId: c.var.user.id,
-          action: 'cash.handover_remove',
-          entity: 'cash_transfer',
-          entityId: row.id,
-          before: { transfer: row, day: closed ? { expectedCash: closed.expectedCash, variance: closed.variance } : null },
-          after: { day: dayAfter },
-          reason: c.req.valid('json').reason,
-        }),
-      ]);
-      return c.json({ ok: true, day: dayAfter });
+      return applyCorrection(c, c.req.valid('json'), {
+        businessDay: row.businessDay,
+        move: { cash: row.amount, gcash: 0 },
+        statements: [db.delete(cashTransfers).where(eq(cashTransfers.id, row.id))],
+        audit: { action: 'cash.handover_remove', entity: 'cash_transfer', entityId: row.id, before: { transfer: row } },
+      });
     },
   );

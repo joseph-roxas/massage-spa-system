@@ -1,9 +1,9 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { and, asc, eq, gte, isNotNull, ne, sql } from 'drizzle-orm';
-import { businessDayOf, dayTotals, earliestLaundryDay, laundryBreakdownProblem, laundryTotal, onCallOwed, parseLaundryBreakdown, SHOP_CLOSING_TIME, toManila, type Centavos } from '@spa/domain';
-import { bookings, businessDays, cashOuts, cashTransfers, payments, sales, services, staff, stockIns, voucherPayments, voucherSales } from '@spa/db';
+import { and, asc, eq, gte, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { businessDayOf, dayTotals, differenceAfterClose, earliestLaundryDay, laundryBreakdownProblem, laundryTotal, onCallOwed, parseLaundryBreakdown, SHOP_CLOSING_TIME, toManila, type Centavos } from '@spa/domain';
+import { bookings, businessDays, cashOuts, cashTransfers, onCallDifferences, payments, sales, services, staff, stockIns, voucherPayments, voucherSales } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { openDayFor, openDays, requireOpenDay } from '../lib/business-days';
@@ -46,7 +46,7 @@ const shortDay = (d: string) => new Date(`${d}T00:00:00+08:00`).toLocaleDateStri
 /** Everything Day Close needs to know about a day: what's unfinished, what's owed, what's in the drawer. */
 async function closingState(c: Context<AuthedEnv>, day: string) {
   const db = c.var.db;
-  const [row, dayBookings, paidSales, dayPayments, voucherPays, dayCashOuts, allStaff, svc, carriedIn, moved] = await Promise.all([
+  const [row, dayBookings, paidSales, dayPayments, voucherPays, dayCashOuts, allStaff, svc, carriedIn, moved, onCallPaid, differences] = await Promise.all([
     db.select().from(businessDays).where(eq(businessDays.date, day)).get(),
     db.select().from(bookings).where(eq(bookings.businessDay, day)),
     db.select().from(sales).where(and(eq(sales.businessDay, day), eq(sales.status, 'paid'))),
@@ -69,6 +69,12 @@ async function closingState(c: Context<AuthedEnv>, day: string) {
       .from(cashTransfers)
       .where(and(eq(cashTransfers.businessDay, day), ne(cashTransfers.kind, 'opening')))
       .get(),
+    // On-call pay for this day, whenever it was given: at its Day Close, or later for an On-call Difference.
+    db
+      .select({ staffId: cashOuts.staffId, amount: cashOuts.amount })
+      .from(cashOuts)
+      .where(and(eq(cashOuts.category, 'on_call_commission'), or(eq(cashOuts.forDay, day), and(isNull(cashOuts.forDay), eq(cashOuts.businessDay, day))))),
+    db.select().from(onCallDifferences).where(eq(onCallDifferences.businessDay, day)),
   ]);
 
   const onCallStaff = allStaff.filter((s) => s.isOnCall);
@@ -97,10 +103,11 @@ async function closingState(c: Context<AuthedEnv>, day: string) {
     }));
 
   const onCallIds = new Set(onCallStaff.map((s) => s.id));
-  const owed = onCallOwed(
-    paidSales.filter((s) => onCallIds.has(s.therapistId)).map((s) => ({ staffId: s.therapistId, amount: s.commissionAmount })),
-    dayCashOuts.filter((x) => x.category === 'on_call_commission' && x.staffId).map((x) => ({ staffId: x.staffId!, amount: x.amount })),
-  ).map((o) => ({ ...o, displayName: onCallStaff.find((s) => s.id === o.staffId)!.displayName }));
+  const earned = paidSales.filter((s) => onCallIds.has(s.therapistId)).map((s) => ({ staffId: s.therapistId, amount: s.commissionAmount }));
+  const given = onCallPaid.filter((x) => x.staffId).map((x) => ({ staffId: x.staffId!, amount: x.amount }));
+  const sumFor = (rows: typeof given, staffId: string) => rows.filter((r) => r.staffId === staffId).reduce((s, r) => s + r.amount, 0);
+  const settled = differences.map((d) => ({ staffId: d.staffId, amount: differenceAfterClose(sumFor(earned, d.staffId), sumFor(given, d.staffId)) }));
+  const owed = onCallOwed(earned, given).map((o) => ({ ...o, displayName: onCallStaff.find((s) => s.id === o.staffId)!.displayName }));
 
   // All Sales Cash in the shop is counted (ADR 0003): what was there, plus today's cash, less what left it.
   // On-call pay comes out at close, so expect it gone. Petty cash comes from its own fund.
@@ -117,7 +124,7 @@ async function closingState(c: Context<AuthedEnv>, day: string) {
   const vouchersSold = voucherPays.reduce((s, p) => s + p.amount, 0) as Centavos;
   // Everyone still clocked in gets an Auto Clock-out at the close time.
   const stillIn = await stillClockedIn(db, day);
-  return { row, blockers, owed, totals, vouchersSold, cashOuts: dayCashOuts, guests: paidSales.length, stillIn };
+  return { row, blockers, owed, settled, totals, vouchersSold, cashOuts: dayCashOuts, guests: paidSales.length, stillIn };
 }
 
 export const dayRoutes = new Hono<AuthedEnv>()
@@ -135,7 +142,7 @@ export const dayRoutes = new Hono<AuthedEnv>()
   })
 
   .get('/days/:date/close-preview', requireCapability('day.close'), zValidator('param', dateParam, invalidInput), async (c) => {
-    const { row, ...state } = await closingState(c, c.req.valid('param').date);
+    const { row, settled: _, ...state } = await closingState(c, c.req.valid('param').date);
     if (!row) return fail(c, 404, 'not_found', 'Nothing happened on that day.');
     return c.json({ day: row, ...state });
   })
@@ -184,6 +191,13 @@ export const dayRoutes = new Hono<AuthedEnv>()
             createdAt: now,
             createdBy: c.var.user.id,
           }),
+        ),
+        // A day closed again pays any On-call Difference with the rest; only an overpayment stays on record.
+        ...state.settled.map((s) =>
+          db
+            .update(onCallDifferences)
+            .set({ amount: s.amount, updatedAt: now })
+            .where(and(eq(onCallDifferences.staffId, s.staffId), eq(onCallDifferences.businessDay, date))),
         ),
         ...state.stillIn.flatMap((e) => autoClockOutWrites(db, c.var.user.id, e.id, now, 'Clocked out at Day Close')),
       ]);
@@ -321,7 +335,7 @@ export const dayRoutes = new Hono<AuthedEnv>()
     const db = c.var.db;
     const row = await db.select().from(cashOuts).where(eq(cashOuts.id, c.req.param('id'))).get();
     if (!row) return fail(c, 404, 'not_found', 'Cash-out not found.');
-    if (row.category === 'on_call_commission') return fail(c, 409, 'on_call_pay', 'On-call pay is recorded by Day Close.');
+    if (row.category === 'on_call_commission' && !row.forDay) return fail(c, 409, 'on_call_pay', 'On-call pay is recorded by Day Close.');
     if (row.category === 'cash_advance') return fail(c, 409, 'cash_advance', 'Remove the Cash Advance itself instead.');
     if (row.category === 'relief_pay') return fail(c, 409, 'relief_pay', 'Relief pay is recorded from the Front Desk prompt. Ask the Super Admin to correct it.');
     const stocked = await db.select({ id: stockIns.id }).from(stockIns).where(eq(stockIns.cashOutId, row.id)).get();
@@ -330,6 +344,15 @@ export const dayRoutes = new Hono<AuthedEnv>()
     if (blocked) return blocked;
     await db.batch([
       db.delete(cashOuts).where(eq(cashOuts.id, row.id)),
+      // Pay for an On-call Difference pressed by mistake: it is owed again.
+      ...(row.forDay && row.staffId
+        ? [
+            db
+              .update(onCallDifferences)
+              .set({ amount: sql`${onCallDifferences.amount} + ${row.amount}`, updatedAt: nowIso() })
+              .where(and(eq(onCallDifferences.staffId, row.staffId), eq(onCallDifferences.businessDay, row.forDay))),
+          ]
+        : []),
       auditInsert(db, { actorUserId: c.var.user.id, action: 'cash_out.delete', entity: 'cash_out', entityId: row.id, before: row }),
     ]);
     return c.json({ ok: true });

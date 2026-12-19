@@ -33,6 +33,7 @@ export const STAFF_REFS = [
   ['past_payslips', 'staff_id'],
   ['past_therapist_weeks', 'staff_id'],
   ['cash_outs', 'staff_id'],
+  ['on_call_differences', 'staff_id'],
   ['stock_outs', 'taken_by_staff_id'],
   ['certificates', 'staff_id'],
   ['employment_terms', 'staff_id'],

@@ -58,6 +58,20 @@ export function onCallOwed(
     .map(([staffId, amount]) => ({ staffId, amount: amount as Centavos }));
 }
 
+/** A closed day's figures. `countedCash` is null only on a day that was closed without a count. */
+export type DayFigures = { expectedCash: number; expectedGcash: number; countedCash: number | null; variance: number | null };
+/** Cash and GCash a correction adds to a day, or takes off it. */
+export type DayMove = { cash: number; gcash: number };
+
+/** A closed day after a correction: what was expected moves and the variance follows; what was counted stays (ADR 0003). */
+export function movedDay(day: DayFigures, move: DayMove): DayFigures {
+  const expectedCash = day.expectedCash + move.cash;
+  return { expectedCash, expectedGcash: day.expectedGcash + move.gcash, countedCash: day.countedCash, variance: day.countedCash === null ? day.variance : day.countedCash - expectedCash };
+}
+
+/** What an On-call Difference becomes when its day is closed again: that Day Close pays any shortfall, so only an overpayment stays. */
+export const differenceAfterClose = (commission: number, paid: number): number => Math.min(0, commission - paid);
+
 /**
  * When an Auto Clock-out ends a time record left open overnight: at its Business Day's Day Close,
  * or at closing time (11:00pm) if the day was never closed, but never before the clock-in itself.

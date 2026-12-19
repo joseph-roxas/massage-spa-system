@@ -160,7 +160,7 @@ export function CashOutDialog({ day, onClose }: { day: string; onClose: () => vo
                 {r.breakdown && <span className="mt-0.5 block text-xs text-stone-500">{r.breakdown.map((d) => `${longDate(d.day)} ${peso(d.amount)}`).join(' · ')}</span>}
               </span>
               <span className="tabular-nums">{peso(r.amount)}</span>
-              {r.category !== 'on_call_commission' && r.category !== 'cash_advance' && (
+              {(r.category !== 'on_call_commission' || r.forDay) && r.category !== 'cash_advance' && (
                 <button
                   type="button"
                   className="text-xs text-stone-500 underline"

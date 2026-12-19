@@ -103,6 +103,10 @@ It saves the account and database ids (not the token) to `.deploy.env`, which is
    It asks for the name, email and password. Run it again with the same email any time to reset the Super Admin password; a different email makes a second Super Admin.
 7. Log in and open **Settings → Hidden pages → Go-live**: it lists what is left (staff and PINs, the receptionist's rate and login, stock count, Cash Advance balances, paper vouchers) and the Sunday to start on. **Paper backup** in the menu prints the sheet for days the internet is down.
 
+### Vault Code (optional)
+
+Only for a shop with a vault. It keeps the vault's code encrypted, for the Super Admin and the Receptionist to look up on **Cash**. On Cloudflare, open the Worker `massage-spa-api` → Settings → Variables and Secrets and add `VAULT_KEY` as a **Secret** with at least 32 random characters. Then enter the code under **Settings → Business**. Without the key, nothing about a vault shows on Cash. If the key is lost or changed, set a new one and enter the code again. Locally, `npm run dev` sets a key for development only.
+
 ### Approval emails (optional)
 
 New user requests always appear under **Settings → Users → Pending requests**. To also email them to the Super Admin, add a domain to Cloudflare, enable Email Routing, verify `<superadmin_email>` as a destination, then in `API/wrangler.toml` set `EMAIL_FROM` and uncomment the `[[send_email]]` block. See [ADR 0002](docs/adr/0002-approval-email-admin-only.md).

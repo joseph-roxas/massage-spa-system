@@ -10,7 +10,7 @@ export type Env = {
   APP_URL: string;
   /** Sender address on the Email Routing domain. Only needed with EMAIL. */
   EMAIL_FROM?: string;
-  /** Worker secret that encrypts the Vault Code; without it the code can't be saved or shown. */
+  /** Worker secret that encrypts the Vault Code. Optional: only a shop with a vault needs it. */
   VAULT_KEY?: string;
   /** Cloudflare send_email binding; absent until a domain with Email Routing exists. */
   EMAIL?: SendEmail;

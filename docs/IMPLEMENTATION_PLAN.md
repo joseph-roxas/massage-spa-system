@@ -276,7 +276,7 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 - Every report is one table for a date range (max one year) by Business Day, with a totals row, a short note, and Excel/CSV download of exactly that table. Charts: daily Services-paid bars, commission/spending ranked bars, and a Service × start-hour heatmap.
 - FOC report groups: Senior, PWD, Promo, Voucher paid (Prepaid FOC), Voucher free 5+1 (Real FOC), Complimentary (Real FOC), with what the shop covered and the commission still paid.
 - "Requested" in Sales per therapist counts Guests who asked for that therapist and were served by them.
-- Receptionist: Daily sales and Guests per day, for today only.
+- Receptionist: Daily sales and Guests per day, for today only. (Since widened: §17 and §47.)
 
 ### 5.8c Go-live
 - `scripts/go-live-setup.sh` walks the owner through Cloudflare + GitHub setup (account, wrangler login, D1 create, token, secrets, Deploy all, production Super Admin).
@@ -343,7 +343,7 @@ Desktop-first, large touch-friendly buttons; one sidebar nav filtered by role.
 9. **Payroll**: pick Pay Week → generate → review → approve (admin) → release → payslips; CA entry with live cap.
 10. **Inventory**: on-hand list with low-stock badges, Stock-out, Purchase Order request/receive, item history (vendor, price, dates, last stock-out).
 11. **Admin**: Pending Users, Users, Services & Prices, Promos, Holidays, Commission rates, Pay rules, Rooms, Staff (PINs, deductions), Expenses, Recurring expenses, Royalty, Complimentary Service.
-12. **Reports**: date-range picker, tables + simple charts, Excel/CSV export; Bonuses picks a year, and Minimum wage what-if and Promo results explain their figures in words.
+12. **Reports**: date-range picker, tables + simple charts, Excel/CSV export; Bonuses picks a year, and Minimum wage what-if and Promo results explain their figures in words. Payroll, Bonuses and the what-if show in Finance, Promo results in Settings → Promos (§47).
 13. **Phonebook**: tabs for Staff (opens first), Guests, Vendors & services and Government, with a search box.
 14. **Help**: step-by-step guides for the signed-in role, by topic.
 
@@ -418,7 +418,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-19.** Everything up to §46 is merged and deployed, §45 (`cr-29`) last; production health reports `0051_promo_weekdays`, and the next migration is `0052`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-19.** Everything up to §46 is merged and deployed, §45 (`cr-29`) last; production health reports `0051_promo_weekdays`, and the next migration is `0052`, taken by §47 (`cr-31`: built and pushed, not merged), then `0053`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -1427,7 +1427,7 @@ Agreed with the owner on 2026-12-17 after a grill. The 2026 Year-end Bonuses, wi
 1. **Deferred Deductions stays** under Payroll. It is not a 2026 thing: the Take-home Floor and weeks away with no work keep adding owed weeks, and weeks after the 2026 cut-off (Dec 6) are already owed toward the 2027 Year-end Bonus.
 2. **Grouped by Bonus year** (glossary). The tab opens on the open bonus year ("Owed toward the 2027 Year-end Bonus") and lists the weeks owed by number and dates (e.g. "Week 50 (Dec 7 – 13)") in place of the opening-balance columns. A toggle shows past and paid bonus years, read-only: per person what was owed, taken from pay, taken by the bonus, and the refund. With nobody owing, the tab stays and says "No therapist owes Deferred Deductions".
 3. **2026 only, moved into the 2026 view, read-only:** the Government Deduction Refund card (with its checklist and payout date, and its Needs Attention reminder stops) and the "From your records" and "Opening balance" columns. Nothing is deleted.
-4. **Reports → Bonuses** (Super Admin, beside Payroll): a year picker in place of From/To (only years with a paid bonus) and the Payroll report's Staff filter. Two sections: Year-end Bonus (Therapists, by bonus year: Commission, Bonus %, Bonus, Deferred Deductions, Refund, Takes home, Paid on) and 13th Month Pay (the Receptionist, by calendar year). Paid ones only. Each row's Print reprints the same printout as December pay, no new layout. Therapists have no logins, so this is where their history is read and printed; no Therapist logins for now.
+4. **Reports → Bonuses** (Super Admin, beside Payroll; both in Finance since §47): a year picker in place of From/To (only years with a paid bonus) and the Payroll report's Staff filter. Two sections: Year-end Bonus (Therapists, by bonus year: Commission, Bonus %, Bonus, Deferred Deductions, Refund, Takes home, Paid on) and 13th Month Pay (the Receptionist, by calendar year). Paid ones only. Each row's Print reprints the same printout as December pay, no new layout. Therapists have no logins, so this is where their history is read and printed; no Therapist logins for now.
 5. **My Pay: a "13th Month Pay" section** for the Receptionist, one row per paid year: 13th Month Pay, Cash Advance taken off, takes home, paid on, opening the same printout. Paid ones only. (Her Government Deduction Refund already shows on the Payslip that carried it.)
 6. **Help** defines the bonus year on the Deferred Deductions guide (done with this plan); the Bonuses report and My Pay section get guides too.
 7. **Phonebook → Staff:** the Receptionist and the Super Admin can edit Address, Contact Number, and the Emergency Contact's name, relationship and number. The staff member's own name stays read-only there. Edits change the Staff record itself and are audited with before and after; the Reliever Login still only reads. Help's Phonebook guide says so.
@@ -1447,7 +1447,7 @@ Agreed with the owner on 2026-12-17 after a grill. The 2026 Year-end Bonuses, wi
 
 Asked 2026-12-18: a what-if report that compares Commission with a daily minimum, whichever is higher for the day.
 
-- **Reports → Minimum wage what-if** (Super Admin): dates, Staff filter, By month, and a Daily minimum to try (empty uses Settings' Minimum Wage Rate). Days worked, Commission, Average per day, Top-up, Would be paid. Boxes above the table: profit now (Finance, same dates), top-up, profit after, Therapists a day now against what their Commission covers, and services each needs to reach the minimum.
+- **Reports → Minimum wage what-if** (Super Admin; in Finance since §47): dates, Staff filter, By month, and a Daily minimum to try (empty uses Settings' Minimum Wage Rate). Days worked, Commission, Average per day, Top-up, Would be paid. Boxes above the table: profit now (Finance, same dates), top-up, profit after, Therapists a day now against what their Commission covers, and services each needs to reach the minimum.
 - From Go-live every finished day clocked in is compared on its own. Before it only weekly totals exist, so the week is compared as a whole: that top-up is the least it could be, and the report says so.
 - Left out: On-call Therapists, Relief Shifts, 13th Month Pay, holiday, overtime and night pay, and higher contributions. A short day counts as a whole day.
 - **Explained in plain words** (asked 2026-12-18), written from the figures of the dates chosen: In short (the answer), What the numbers say (average day, services needed, best and slowest months and weekdays), What if fewer therapists worked each day (a table of rosters), What to do next (numbered), and Check these before deciding (DOLE, exemptions, costs left out). One Therapist gets a short version. Also in the Excel and CSV notes. Rosters are estimates: same Guests, shared in turn, each service at the day's average; a roster is only suggested when it leaves a profit and at most 1 day in 10 passes 5 services each.
@@ -1459,7 +1459,7 @@ Asked 2026-12-18: a what-if report that compares Commission with a daily minimum
 **After merge and deploy:**
 
 1. No Deploy DB is needed: there is no migration.
-2. Open Reports → Minimum wage what-if with This year chosen. Days from Go-live on are compared one by one there.
+2. Open Finance → Minimum wage what-if (Reports before §47) with This year chosen. Days from Go-live on are compared one by one there.
 
 ## 45. Promo results, running a Promo again, and the Therapists' pay on Cash (`cr-29`)
 
@@ -1477,7 +1477,7 @@ Asked 2026-12-19: Happy Hours has ended. Can it run again for other dates, and c
 
 **Built**
 
-1. **Reports → Promo results** (Super Admin; `API/src/modules/promoResultsReport.ts`, rules in `packages/domain/src/promo-results.ts`). One row per Promo Run touching the dates chosen, each judged whole, with its verdict, the reasons and a table in words.
+1. **Reports → Promo results** (Super Admin; in Settings → Promos since §47; `API/src/modules/promoResultsReport.ts`, rules in `packages/domain/src/promo-results.ts`). One row per Promo Run touching the dates chosen, each judged whole, with its verdict, the reasons and a table in words.
 2. **Normal Day** (glossary): the same weekdays in the 4 weeks before, in the run's mix, without Holidays and other Promos' days; 8 weeks shown beside it. Needs two days of each weekday. Guests are counted as Services, as everywhere else.
 3. **Did it pay?** Extra Guests over the run × what the shop usually keeps of a Guest after Commission, against the Discounts given, with the break-even. Discounts from before Go-live aren't recorded, so they are estimated from the days that have them, and said to be.
 4. **Verdict:** too early to tell under 14 open days, or when the change is within the shop's usual ups and downs: the move that 4 in 5 ordinary stretches of the same length stayed within, over the year before. At least 8 such stretches are needed.
@@ -1495,7 +1495,7 @@ Asked 2026-12-19: Happy Hours has ended. Can it run again for other dates, and c
 
 1. Done 2026-12-19: health reports `0051_promo_weekdays`.
 2. Done 2026-12-19: the owner confirmed Happy Hours' first and last day on production are correct.
-3. Open Reports → Promo results and Cash → Pay week.
+3. Open Settings → Promos → Results (Reports → Promo results before §47) and Cash → Pay week.
 
 ## 46. One way to correct a past Sale and its closed day (`cr-30`)
 
@@ -1522,7 +1522,7 @@ Left out: GCash Tips recorded late, Relief pay on the Income Statement, Promo re
 
 ## 47. Pay reports in Finance, Promo results under Promos, busy hours for the desk, and the Vault Code (`cr-31`)
 
-**Status (2026-12-19).** Built on `main` `3687382`, not merged. Migration `0052_vault_code`, and one new Worker secret, `VAULT_KEY`. The owner agreed to all of it on 2026-12-19. 334 domain and 324 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data.
+**Status (2026-12-19).** Built on `main` `3687382`, not merged. Migration `0052_vault_code`, and one optional Worker secret, `VAULT_KEY`, for a shop with a vault. The owner agreed to all of it on 2026-12-19. 334 domain and 324 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data.
 
 **Built**
 
@@ -1534,9 +1534,11 @@ Left out: GCash Tips recorded late, Relief pay on the Income Statement, Promo re
 6. The code is kept encrypted (AES-GCM) with `VAULT_KEY`, in its own table, so no copy of the database holds it in readable form. A copy used with another key says the code can't be read.
 7. Each look, change and wrong password is in the audit log, never the code. The last 10 show under Settings → Business.
 
-**Deploying:** set `VAULT_KEY` on the Worker `massage-spa-api` as a **Secret** (at least 32 random characters; a plain-text variable would be removed by the next deploy). Without it everything else works, and the Vault Code says the key is missing. If the key is lost or changed, set a new one and enter the code again.
+8. The vault is optional, since not every shop has one. Cash shows nothing about it until a code is saved, and Settings → Business only says what to set up while the key is missing.
+
+**Deploying, for a shop with a vault:** set `VAULT_KEY` on the Worker `massage-spa-api` as a **Secret** (at least 32 random characters; a plain-text variable would be removed by the next deploy). If the key is lost or changed, set a new one and enter the code again.
 
 **After merge and deploy:**
 
 1. Health reports `0052_vault_code`.
-2. Set `VAULT_KEY`, then enter the code under Settings → Business and check it on Cash.
+2. With a vault: set `VAULT_KEY`, then enter the code under Settings → Business and check it on Cash.

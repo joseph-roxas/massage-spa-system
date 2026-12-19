@@ -13,7 +13,7 @@ describe('Vault Code', () => {
   it('shows the code to the owner and the Receptionist after their own password', async () => {
     const admin = await loggedIn('super_admin');
     const desk = await loggedIn('receptionist');
-    expect(await (await desk.get('/vault')).json()).toEqual({ updatedAt: null });
+    expect(await (await desk.get('/vault')).json()).toEqual({ updatedAt: null, ready: true });
     expect((await desk.post('/vault/reveal', { password: PASSWORD })).status).toBe(404);
 
     expect((await admin.send('PUT', '/vault', { code: CODE })).status).toBe(200);
@@ -59,6 +59,8 @@ describe('Vault Code', () => {
     await admin.send('PUT', '/vault', { code: CODE });
     const ask = (method: string, path: string, body: unknown, key: string | undefined) =>
       app.request(`https://spa.test/api/v1${path}`, { method, headers: { cookie: admin.cookie!, 'content-type': 'application/json' }, body: JSON.stringify(body) }, { ...env, VAULT_KEY: key });
+    const about = await app.request('https://spa.test/api/v1/vault', { headers: { cookie: admin.cookie! } }, { ...env, VAULT_KEY: undefined });
+    expect(await about.json()).toMatchObject({ ready: false });
     expect((await ask('PUT', '/vault', { code: CODE }, undefined)).status).toBe(503);
     expect((await ask('POST', '/vault/reveal', { password: PASSWORD }, undefined)).status).toBe(503);
     expect((await ask('POST', '/vault/reveal', { password: PASSWORD }, 'another-key-another-key-another-key')).status).toBe(409);

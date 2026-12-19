@@ -5,8 +5,8 @@ const KEY = ['vault'] as const;
 
 export type VaultLogLine = { id: number; at: string; what: 'viewed' | 'changed' | 'wrong_password'; who: string };
 
-/** Whether a Vault Code is saved, and since when; never the code. */
-export const useVault = (enabled = true) => useQuery({ queryKey: KEY, queryFn: () => api<{ updatedAt: string | null }>('/vault'), enabled });
+/** Whether a Vault Code is saved, since when, and whether the server has the key for one; never the code. */
+export const useVault = (enabled = true) => useQuery({ queryKey: KEY, queryFn: () => api<{ updatedAt: string | null; ready: boolean }>('/vault'), enabled });
 
 export const useVaultLog = () => useQuery({ queryKey: [...KEY, 'log'], queryFn: () => api<{ log: VaultLogLine[] }>('/vault/log') });
 

@@ -1,6 +1,6 @@
 # Implementation Plan — Massage Spa Booking & Management System
 
-Vocabulary follows [GLOSSARY.md](../GLOSSARY.md). Architecture decisions: [ADR 0001](adr/0001-cloudflare-d1-workers-pages.md) (Cloudflare D1/Workers/Pages), [ADR 0002](adr/0002-approval-email-admin-only.md) (user approval), [ADR 0003](adr/0003-day-close-counts-all-sales-cash.md) (Day Close), [ADR 0004](adr/0004-clock-in-on-front-desk-device-without-login.md) (Front-desk Device), [ADR 0005](adr/0005-shared-reliever-login.md) (Reliever Login); the rest are in [adr/](adr/). **Current work: §44 (`cr-28`).** What is merged and live: the table in §14.0.
+Vocabulary follows [GLOSSARY.md](../GLOSSARY.md). Architecture decisions: [ADR 0001](adr/0001-cloudflare-d1-workers-pages.md) (Cloudflare D1/Workers/Pages), [ADR 0002](adr/0002-approval-email-admin-only.md) (user approval), [ADR 0003](adr/0003-day-close-counts-all-sales-cash.md) (Day Close), [ADR 0004](adr/0004-clock-in-on-front-desk-device-without-login.md) (Front-desk Device), [ADR 0005](adr/0005-shared-reliever-login.md) (Reliever Login); the rest are in [adr/](adr/). **Current work: §45 (`cr-29`).** What is merged and live: the table in §14.0.
 
 ---
 
@@ -412,13 +412,13 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 - **Night shift differential:** DOLE requires +10% for work between 10:00pm and 6:00am. The receptionist's 10–11pm hour (and any OT) would qualify. Not yet in the rules — confirm whether to add it as a `pay_rules` entry.
 - **Domain for approval email** (see §12.3): without it, approvals work in-app only.
-- **Happy Hours after 2026-11-30:** that date has passed, so the promo no longer applies unless the Super Admin extended it or added another under Settings; that is a settings change, not code.
+- **Happy Hours ended 2026-11-30** (confirmed by the owner 2026-12-19). To run it again, use Add promo under Settings → Promos with the new dates; editing the old one would lose the dates it ran.
 
 ## 14. Status and handoff (as of 2026-11-08)
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-18.** Current work is §44 (`cr-28`): start there. Everything before it is merged and deployed; production health reports `0049_sick_leave`, and the next migration is `0050`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-19.** Everything up to §44 (`cr-28`) is merged and deployed; next is §45 (`cr-29`): proposed, not built; production health reports `0049_sick_leave`, and the next migration is `0050`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -448,11 +448,12 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-25` | §41 | `99303ec` | `0047` | yes |
 | `cr-26` | §42 | `b9513f6` | `0048`–`0049` | yes |
 | `cr-27` | §43 | `4985e11` | none | yes (2026-12-18) |
-| `cr-28` | §44 | not merged yet | none | no |
+| `cr-28` | §44 | `428c29f` | none | yes (2026-12-19) |
+| `cr-29` | §45 | not built yet | `0050`, if weekdays are added | no |
 
 **Still to do, by date:**
 
-- After `cr-28` is merged and deployed: open Reports → Minimum wage what-if on production and read it with This year chosen.
+- Read Reports → Minimum wage what-if on production with This year chosen: a single month with the year-end bonuses in it is not typical.
 - January 2027: recompute the 2026 13th Month Pay once December's last payrolls are approved, and add 2026's Unused Leave to the payroll (§42).
 - Not decided: the open items in §13.
 
@@ -1440,7 +1441,7 @@ Agreed with the owner on 2026-12-17 after a grill. The 2026 Year-end Bonuses, wi
 
 ## 44. Minimum wage what-if report (`cr-28`)
 
-**Status (2026-12-18): start here.** `cr-27` (§43) is merged (`main` `4985e11`) and deployed; `cr-28` starts from it. Pushed, not merged. No migration (next is still 0050). 315 domain and 305 API tests pass; typecheck, lint and build are clean. Checked in a browser on a scratch copy of the local database, on laptop and phone sizes.
+**Status (2026-12-19), superseded by §45's status:** `cr-28` is merged (`main` `428c29f`) and deployed. `cr-27` (§43) is merged (`main` `4985e11`) and deployed; `cr-28` started from it. No migration (next is still 0050). 315 domain and 305 API tests pass; typecheck, lint and build are clean. Checked in a browser on a scratch copy of the local database, on laptop and phone sizes.
 
 Asked 2026-12-18: a what-if report that compares Commission with a daily minimum, whichever is higher for the day.
 
@@ -1457,6 +1458,39 @@ Asked 2026-12-18: a what-if report that compares Commission with a daily minimum
 
 1. No Deploy DB is needed: there is no migration.
 2. Open Reports → Minimum wage what-if with This year chosen. Days from Go-live on are compared one by one there.
+
+## 45. Promo results, and running a Promo again (`cr-29`)
+
+**Status (2026-12-19): start here.** `cr-28` (§44) is merged (`main` `428c29f`) and deployed; `cr-29` starts from it and so far holds only this plan update. **Proposed to the owner, not yet agreed and not built.** Next migration is `0050`.
+
+Asked 2026-12-19: Happy Hours has ended. Can it run again for other dates, and can each run show whether it brought more Guests than regular days, by how much, whether it was a good choice, and whether and when to run it again, year on year?
+
+**How it works today**
+
+- Settings → Promos → **Add promo** already runs a Promo again with new dates. **Edit** overwrites the dates, percentage and hours of the old run; only the audit log (`promo.update`) keeps them.
+- A Sale keeps the Promo it used (`sales.discount_type = 'promo'`, `discount_ref` = the Promo's id) and its discount, and its Booking keeps `started_at`. Two runs sharing one Promo row can't be told apart by the Sale alone, so each run needs its own row.
+- Promos have no weekday choice.
+- Days before Go-live are Daily Summaries: Guests and money for the whole day, with no times and no Discounts by type. They can only support a whole-day comparison.
+- Records start in January 2026, so a year-on-year comparison is possible from 2027, or earlier only if the owner has daily totals for 2025. Whether This year's records accepts an earlier year has not been checked.
+
+**Proposed**
+
+1. **Reports → Promo results** (Super Admin), one row per run: dates, hours, Service, percentage, Guests who used it, and Guests and sales a day against normal, for the Promo's hours and for the whole day. Explained in plain words like §44, with the `summary` and `insights` a Report can already carry.
+2. **Normal** is the average of the same weekdays in the weeks before the run, leaving out Holidays and days another Promo ran. The whole day matters as well as the hours: Guests may only have moved from one hour to another.
+3. **Did it pay?** Discounts given, against what the shop kept from the extra Guests after Commission, which is paid on the Regular Price. Show how many more Guests were needed to break even.
+4. **Verdict:** worth it, not worth it, or too early to tell. A difference no bigger than the shop's usual ups and downs, or a run that is too short, is "too early to tell". The report says it shows what happened, not proof that the Promo caused it.
+5. **When to run it again:** the slowest weekdays and months from the records, and the same dates a year earlier once there are any.
+6. **Run again** on a Promo copies it to a new row with new dates, so the old run keeps its own. Consider refusing date changes on a Promo that has Sales.
+7. **Weekdays** on a Promo, e.g. Tuesday to Thursday only (a new column, every day by default; checked at checkout, on Correct sales and wherever a Promo is priced).
+
+**To settle with the owner first**
+
+- Go-ahead for all of it, or for the report alone.
+- Are there daily totals for 2025 to upload?
+- How many weeks count as normal (proposed: 4, shown beside 8).
+- Should dates on a Promo already used be locked, so that Run again is the only way?
+
+**Check first on production:** the dates and hours Happy Hours really ran. A local copy has them changed from the seed, and `0003_seed_catalogue.sql` is not proof.
 
 ## 46. One way to correct a past Sale and its closed day (`cr-30`)
 

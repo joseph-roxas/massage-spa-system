@@ -132,7 +132,7 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 - `services` — code, name, duration_min, is_combo, is_foot_type (allowed in Flex Room recliner mode), voucher_eligible, active.
 - `service_prices` — service_id, regular_price, effective_from.
 - `rooms` — number (1–8), is_flex.
-- `promos` — name, service_id, pct, start_time, end_time, valid_from, valid_to, active. (Seed: Happy Hours, Swedish 1hr, 10%, 14:00–17:59, until 2026-11-30.)
+- `promos` — name, service_id, pct, start_time, end_time, valid_from, valid_to, weekdays (JSON list, 0 = Sunday; every day by default, §45), active. One row per Promo Run. (Seed: Happy Hours, Swedish 1hr, 10%, 14:00–17:59, until 2026-11-30.)
 - `addons` — name, price. (Seed: Extra oil, 50.00.)
 
 **Bookings & sales**
@@ -188,7 +188,7 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 
 ### 5.3 Pricing & discounts
 1. `regular_price` = Service price effective on the Business Day (snapshot on sale).
-2. Candidate discounts: Statutory (20%, requires ID number, Senior or PWD) and any active Promo matching service + start time + date.
+2. Candidate discounts: Statutory (20%, requires ID number, Senior or PWD) and any active Promo matching service + start time + date + day of the week.
 3. Apply **only the largest** single discount. Voucher Redemption and Complimentary Service set `amount_due = 0` and exclude other discounts.
 4. Add-ons were retired in Phase 15. Top-ups are added to the price (§17, 15.3).
 5. Payment after Done; Cash/GCash split allowed; GCash ref required; total paid must equal amount due.
@@ -319,7 +319,7 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 | phonebook | `GET /phonebook/staff`, `PATCH /phonebook/staff/:id` (contacts only); CRUD `/phonebook/vendors` and `POST …/:id/hidden`; CRUD `/phonebook/agencies` and `POST …/:id/checked`; Guests through `/guests` (`DELETE /guests/:id` when nothing points to it) |
 | expenses | CRUD, recurring templates, confirm pending |
 | royalty | `GET /royalty?month=`, `POST /royalty/:id/confirm` |
-| reports | `GET /reports/{daily-sales|payments|therapist-sales|therapist-detail|therapist-changes|guests|service-times|foc|payroll|bonuses|minimum-wage|inventory|expenses}?from=&to=` → one table (typed columns, rows, totals; `minimum-wage` adds key figures and an explanation). Excel/CSV are made in the browser from that table (keeps the Worker light); Royalty lives on the Expenses screen. |
+| reports | `GET /reports/{daily-sales|payments|therapist-sales|therapist-detail|therapist-changes|guests|service-times|foc|promo-results|payroll|bonuses|minimum-wage|inventory|expenses}?from=&to=` → one table (typed columns, rows, totals; `minimum-wage` adds key figures and an explanation). Excel/CSV are made in the browser from that table (keeps the Worker light); Royalty lives on the Expenses screen. |
 | settings | services & prices, promos, holidays, commission rates, pay rules, rooms |
 
 **Cron Trigger** — one daily `0 22 * * *` (06:00 Manila, after even late closings):
@@ -343,7 +343,7 @@ Desktop-first, large touch-friendly buttons; one sidebar nav filtered by role.
 9. **Payroll**: pick Pay Week → generate → review → approve (admin) → release → payslips; CA entry with live cap.
 10. **Inventory**: on-hand list with low-stock badges, Stock-out, Purchase Order request/receive, item history (vendor, price, dates, last stock-out).
 11. **Admin**: Pending Users, Users, Services & Prices, Promos, Holidays, Commission rates, Pay rules, Rooms, Staff (PINs, deductions), Expenses, Recurring expenses, Royalty, Complimentary Service.
-12. **Reports**: date-range picker, tables + simple charts, Excel/CSV export; Bonuses picks a year, and Minimum wage what-if explains its figures in words.
+12. **Reports**: date-range picker, tables + simple charts, Excel/CSV export; Bonuses picks a year, and Minimum wage what-if and Promo results explain their figures in words.
 13. **Phonebook**: tabs for Guests, Vendors & services, Government and Staff, with a search box.
 14. **Help**: step-by-step guides for the signed-in role, by topic.
 
@@ -412,13 +412,13 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 - **Night shift differential:** DOLE requires +10% for work between 10:00pm and 6:00am. The receptionist's 10–11pm hour (and any OT) would qualify. Not yet in the rules — confirm whether to add it as a `pay_rules` entry.
 - **Domain for approval email** (see §12.3): without it, approvals work in-app only.
-- **Happy Hours ended 2026-11-30** (confirmed by the owner 2026-12-19). To run it again, use Add promo under Settings → Promos with the new dates; editing the old one would lose the dates it ran.
+- **Happy Hours ended 2026-11-30** (confirmed by the owner 2026-12-19). To run it again, press Run again under Settings → Promos (§45): the old run keeps its own dates and results.
 
 ## 14. Status and handoff (as of 2026-11-08)
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-19.** Everything up to §44 (`cr-28`) and §46 (`cr-30`) is merged and deployed; §45 (`cr-29`) is built, not merged; production health reports `0050_on_call_differences`, and the next migration is `0052`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-19.** Everything up to §44 (`cr-28`) and §46 (`cr-30`) is merged and deployed; §45 (`cr-29`) is built and pushed, not merged; production health reports `0050_on_call_differences`, and the next migration is `0052`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -454,6 +454,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 **Still to do, by date:**
 
+- Before `cr-29` is merged: check Happy Hours' first and last day on production (§45).
 - Read Reports → Minimum wage what-if on production with This year chosen: a single month with the year-end bonuses in it is not typical.
 - January 2027: recompute the 2026 13th Month Pay once December's last payrolls are approved, and add 2026's Unused Leave to the payroll (§42).
 - Not decided: the open items in §13.
@@ -1462,15 +1463,15 @@ Asked 2026-12-18: a what-if report that compares Commission with a daily minimum
 
 ## 45. Promo results, running a Promo again, and the Therapists' pay on Cash (`cr-29`)
 
-**Status (2026-12-19).** Built on `main` `6652ad1`, not merged. Migration `0051_promo_weekdays`. The owner agreed to all of it on 2026-12-19. 333 domain and 320 API tests pass; typecheck, lint and build are clean. Checked in a browser on made-up local data.
+**Status (2026-12-19).** Built on `main` `6652ad1`, pushed, not merged. Migration `0051_promo_weekdays`. The owner agreed to all of it on 2026-12-19. 333 domain and 320 API tests pass; typecheck, lint and build are clean. Checked in a browser on made-up local data.
 
 Asked 2026-12-19: Happy Hours has ended. Can it run again for other dates, and can each run show whether it brought more Guests than regular days, by how much, whether it was a good choice, and whether and when to run it again, year on year?
 
 **How it worked before**
 
-- Settings → Promos → **Add promo** already runs a Promo again with new dates. **Edit** overwrites the dates, percentage and hours of the old run; only the audit log (`promo.update`) keeps them.
+- Settings → Promos → **Add promo** could run a Promo again with new dates. **Edit** overwrote the dates, percentage and hours of the old run; only the audit log (`promo.update`) kept them.
 - A Sale keeps the Promo it used (`sales.discount_type = 'promo'`, `discount_ref` = the Promo's id) and its discount, and its Booking keeps `started_at`. Two runs sharing one Promo row can't be told apart by the Sale alone, so each run needs its own row.
-- Promos have no weekday choice.
+- Promos had no weekday choice.
 - Days before Go-live are Daily Summaries: Guests and money for the whole day, with no times and no Discounts by type. They can only support a whole-day comparison.
 - Records start in January 2026, so a year-on-year comparison is possible from 2027, or earlier only if the owner has daily totals for 2025. Whether This year's records accepts an earlier year has not been checked.
 
@@ -1486,7 +1487,8 @@ Asked 2026-12-19: Happy Hours has ended. Can it run again for other dates, and c
 8. **Weekdays** on a Promo, every day by default (`promos.weekdays`, a JSON list, 0 = Sunday). Checked in `promoProblem`, so checkout, Catch-up and Correct sales all follow it.
 9. **Locks:** with Sales, the weekdays and first day are fixed besides the terms §46 fixed; the last day can move until the run is over, never to before its last Sale.
 10. **Cash → Pay week, under Therapists:** net pay due, fully paid, partly paid, unpaid (nothing received yet) and what is needed to complete payroll, against the Sales Cash in the shop (`payrollProgress`). Net pay only. The Receptionist sees it; a Reliever sees only the badge.
-11. README has Technical details. The Super Admin's email is a placeholder everywhere but `API/wrangler.toml`, which needs the real one. The admin script now asks for the email every time, with no default.
+11. Help: Run a promo again, How much is still needed to finish payroll (not for the Reliever Login), and the checkout, payroll, handover and report guides follow.
+12. README has Technical details. The Super Admin's email is a placeholder everywhere but `API/wrangler.toml`, which needs the real one. The admin script now asks for the email every time, with no default.
 
 **Before deploying:** on production, check Happy Hours' first and last day, hours and percentage under Settings → Promos. After this is live its first day can't be changed, and a wrong one gives a wrong result.
 
@@ -1507,7 +1509,7 @@ Asked 2026-12-19, after an architecture review: nine corrections each moved a cl
 4. **A Sale keeps the Promo and percentage it was sold with**, even if the Promo was since re-dated or switched off, while the real Service and start time still qualify. A Sale with no Discount can still pick up a Promo it missed.
 5. **On-call Difference** (glossary). When a correction changes the Commission of an On-call Therapist the Day Close already paid, that day's Cash-out stays as recorded. More owed: the Front Desk shows it (`GET /on-call-pay`), and Paid (`POST /on-call-pay {staffId, day, amount}`) records a Cash-out today from Sales Cash with `for_day`. Overpaid: shown to the Super Admin, never collected. Closing a reopened day again settles it. Only corrections made after this is live count.
 6. **Draft Payrolls update themselves** when a correction changes their week. An approved Payroll still blocks a change of Commission.
-7. **A Promo with Sales keeps its terms:** Service, percentage and hours are fixed (409 `promo_used`); name, dates and Active can change. `GET /promos` adds `used`.
+7. **A Promo with Sales keeps its terms:** Service, percentage and hours are fixed (409 `promo_used`); name, dates and Active can change. `GET /promos` adds `used`. §45 also fixes its weekdays, its first day and, once the run is over, its last day.
 8. Correct payment takes several lines in one request (`lines: [...]`); the old one-line form still works.
 9. Tests: `API/test/corrections.test.ts`, and `movedDay` and `differenceAfterClose` in the domain. Help has two new guides.
 

@@ -235,7 +235,7 @@ What a Promo Run is compared with: the average of the same weekdays in the 4 wee
 _Avoid_: Baseline, regular day
 
 **Happy Hours**:
-The Promo giving 10% off Swedish Massage (1hr) when the Service starts within its hours, the end time included (a 6:00pm start counts when it runs to 6:00pm), valid until the date set under Settings (first set to 2026-11-30). A 2-hour Swedish started in its hours gets 10% off both hours; 1.5 hours gets it on the first hour only, and a third hour pays full price.
+The Promo giving 10% off Swedish Massage (1hr) when the Service starts within its hours, the end time included (a 6:00pm start counts when it runs to 6:00pm), on the dates and days of the week set under Settings. Its first Promo Run ended 2026-11-30. A 2-hour Swedish started in its hours gets 10% off both hours; 1.5 hours gets it on the first hour only, and a third hour pays full price.
 
 **Voucher**:
 A serial-numbered, non-expiring prepaid entitlement to one specific Service, redeemable once by whoever presents the serial, only at this branch. Sold at that Service's Regular Price to a buyer, who is a Guest with a Guest Record. The Receptionist only sells serials she has Received through a Voucher Endorsement, picking each one herself.

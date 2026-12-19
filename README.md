@@ -100,7 +100,7 @@ It saves the account and database ids (not the token) to `.deploy.env`, which is
    ```bash
    D1_DATABASE_ID=<id from step 2> npm run admin:create -w API -- --remote
    ```
-   Run it again any time to reset the Super Admin password.
+   It asks for the name, email and password. Run it again with the same email any time to reset the Super Admin password; a different email makes a second Super Admin.
 7. Log in and open **Settings → Hidden pages → Go-live**: it lists what is left (staff and PINs, the receptionist's rate and login, stock count, Cash Advance balances, paper vouchers) and the Sunday to start on. **Paper backup** in the menu prints the sheet for days the internet is down.
 
 ### Approval emails (optional)

@@ -1461,7 +1461,7 @@ Asked 2026-12-18: a what-if report that compares Commission with a daily minimum
 
 ## 45. Promo results, and running a Promo again (`cr-29`)
 
-**Status (2026-12-19): start here.** `cr-28` (§44) is merged (`main` `428c29f`) and deployed; `cr-29` starts from it and so far holds only this plan update. **Proposed to the owner, not yet agreed and not built.** Next migration is `0050`.
+**Status (2026-12-19): start here.** `cr-28` (§44) is merged (`main` `428c29f`) and deployed; `cr-29` starts from it and so far holds this plan update and a Help guide for Sales Cash not going up after a handover is removed from a closed day. **The Promo work below is proposed to the owner, not yet agreed and not built.** Next migration is `0050`.
 
 Asked 2026-12-19: Happy Hours has ended. Can it run again for other dates, and can each run show whether it brought more Guests than regular days, by how much, whether it was a good choice, and whether and when to run it again, year on year?
 

@@ -4,7 +4,7 @@ import { Card } from '../../components/ui';
 /** Pages used once to set the system up, kept out of the menu but still open for a correction. */
 const HIDDEN_PAGES = [
   { to: '/admin/catch-up', label: 'Nov 2–8 entry', about: 'Sales, time records, expenses and cash advances for Nov 2–8, typed in from the paper records.' },
-  { to: '/admin/go-live', label: 'Go-live', about: 'The first day the system was used for real sales.' },
+  { to: '/admin/go-live', label: 'Go-live', about: 'The checklist for the first day of real sales, and the starting count of sales cash in the shop.' },
   { to: '/admin/backfill', label: 'This year’s records', about: 'Daily totals and payslips from before go-live, uploaded from the spreadsheets.' },
 ];
 

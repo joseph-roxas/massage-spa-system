@@ -401,7 +401,7 @@ export const GUIDES: HelpGuide[] = [
       'Why: once a day is closed, sales cash starts from what was counted at Day Close. Removing the handover doesn’t change that count. While the day is still open, sales cash goes up as soon as you remove it.',
       'Was another day closed after it? Check that day’s count too. Sales cash follows the latest closed day.',
       'If the difference is some other amount, find out why before changing anything. Never type a count just to make the numbers match.',
-      'Don’t use Count sales cash in the shop for this. It leaves that day showing short.',
+      'Don’t use Count sales cash in the shop (Settings → Hidden pages → Go-live) for this. It leaves that day showing short.',
     ],
   },
   {
@@ -758,7 +758,7 @@ export const GUIDES: HelpGuide[] = [
     topic: 'Daily routine',
     title: 'See the vault’s code',
     roles: RECEPTIONIST,
-    steps: ['Open Cash and find Vault. Press Show code. Vault shows only when the shop has one and the owner has saved its code.', 'Type your own login password and press Show.', 'The code hides by itself after 30 seconds, or press Hide now.'],
+    steps: ['Open Cash and press Vault Code at the top. The button shows only when the shop has a vault and the owner has saved its code.', 'Type your own login password and press Show code.', 'The code hides by itself after 30 seconds, or press Hide now.'],
     notes: ['Each time the code is shown is recorded with your name. Don’t write it down near the vault or share it.', 'The Reliever Login doesn’t show it. A Reliever who needs the vault contacts the owner.'],
   },
   {

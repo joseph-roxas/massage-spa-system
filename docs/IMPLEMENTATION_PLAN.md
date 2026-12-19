@@ -418,7 +418,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-19.** Everything up to §46 is merged and deployed, §45 (`cr-29`) last; production health reports `0051_promo_weekdays`, and the next migration is `0052`, taken by §47 (`cr-31`: built and pushed, not merged), then `0053`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-19.** Everything up to §47 (`cr-31`) is merged and deployed; production health reports `0052_vault_code`, and the next migration is `0053`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -451,7 +451,8 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-28` | §44 | `428c29f` | none | yes (2026-12-19) |
 | `cr-30` | §46 | `6652ad1` | `0050` | yes (2026-12-19) |
 | `cr-29` | §45 | `3687382` | `0051` | yes (2026-12-19) |
-| `cr-31` | §47 | not merged | `0052` | no |
+| `cr-31` | §47 | `3002717` | `0052` | yes (2026-12-19) |
+| `cr-32` | §48 | not merged | none | no |
 
 **Still to do, by date:**
 
@@ -533,7 +534,7 @@ All seven slices are built on branch `cr-1`, one commit each (12.1–12.7), with
 5. **Front Desk reminder**: always "Sales Cash in shop ₱X since <last handover>". Once every payroll of the last completed Pay Week is released **and** this week's Laundry is recorded, it becomes "All paid: hand over ₱X (keep petty cash at ₱800)".
 6. **Cash Handover**: the Receptionist records the amount; status "Waiting for owner". Only the Super Admin clicks **Received**, entering the amount counted and "Me" or the name of who received it. Expected / handed over / received differences are kept and shown; confirm with a note is allowed.
 7. **Owner view**: Sales Cash in shop, handovers waiting, history of handovers, top-ups and payroll paid.
-8. **As built** (migration 0014): the `Cash` page (`/cash`) is the owner view, also visible to the Receptionist without the Received and count buttons. The one-time opening count is a `cash_transfers` row of kind `opening` ("Count sales cash in the shop", Super Admin), and any later count restarts the running total the same way. Payroll release takes `fromShopCash` (default true). The "hand over" reminder fires once last Pay Week's Payroll is all released and a Laundry Cash-out exists this Pay Week, until a handover is recorded this Pay Week. Owner-only actions use the new capability `cash.receive`.
+8. **As built** (migration 0014): the `Cash` page (`/cash`) is the owner view, also visible to the Receptionist without the Received and count buttons. The one-time opening count is a `cash_transfers` row of kind `opening` ("Count sales cash in the shop", Super Admin; on the Go-live page since §48), and any later count restarts the running total the same way. Payroll release takes `fromShopCash` (default true). The "hand over" reminder fires once last Pay Week's Payroll is all released and a Laundry Cash-out exists this Pay Week, until a handover is recorded this Pay Week. Owner-only actions use the new capability `cash.receive`.
 
 **12.4 Inventory: Storage, Shop Stock, Turnover, Receiving, Take-out Request, Item Kinds**
 
@@ -1522,7 +1523,7 @@ Left out: GCash Tips recorded late, Relief pay on the Income Statement, Promo re
 
 ## 47. Pay reports in Finance, Promo results under Promos, busy hours for the desk, and the Vault Code (`cr-31`)
 
-**Status (2026-12-19).** Built on `main` `3687382`, not merged. Migration `0052_vault_code`, and one optional Worker secret, `VAULT_KEY`, for a shop with a vault. The owner agreed to all of it on 2026-12-19. 334 domain and 324 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data.
+**Status (2026-12-19).** Built on `main` `3687382`. Merged (`main` `3002717`) and deployed. Migration `0052_vault_code`, and one optional Worker secret, `VAULT_KEY`, for a shop with a vault. The owner agreed to all of it on 2026-12-19. 334 domain and 324 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data.
 
 **Built**
 
@@ -1540,5 +1541,13 @@ Left out: GCash Tips recorded late, Relief pay on the Income Statement, Promo re
 
 **After merge and deploy:**
 
-1. Health reports `0052_vault_code`.
+1. Done 2026-12-19: health reports `0052_vault_code`.
 2. With a vault: set `VAULT_KEY`, then enter the code under Settings → Business and check it on Cash.
+
+## 48. The Vault Code as a button on Cash, and the cash count moved to Go-live (`cr-32`)
+
+**Status (2026-12-19).** Built on `main` `3002717`, not merged. No migration. 334 domain tests pass; typecheck, lint and build are clean; the API didn't change. Checked in a browser on scratch local data.
+
+The Vault section on Cash took too much space. It is now a **Vault Code** button with an eye icon at the top of the page, which opens a small window asking for one's own login password. The rules of §47 are unchanged: 30 seconds, every look recorded, no button until a code is saved, never for the Reliever Login. Closing the window forgets the code.
+
+**Count sales cash in the shop** moved from Cash to Settings → Hidden pages → Go-live. It sets where the running Sales Cash starts, and was needed once, on 2026-11-09. Day Close's count corrects the figure from then on, and a second count here replaces it, which can hide missing cash. Counts already saved, the figures and `POST /cash/opening` are unchanged.

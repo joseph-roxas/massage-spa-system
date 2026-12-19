@@ -6,7 +6,7 @@ import { Alert, Button, Card, Field, Input } from './ui';
 
 const SHOWN_SECONDS = 30;
 
-/** The Vault Code on Cash: hidden until one's own login password is typed, then shown for 30 seconds. */
+/** The Vault Code on Cash: hidden until one's own login password is typed, then shown for 30 seconds. Not every shop has a vault, so nothing shows until a code is saved. */
 export function VaultCard() {
   const allowed = useCan('vault.view');
   const vault = useVault(allowed);
@@ -27,7 +27,8 @@ export function VaultCard() {
     return () => clearInterval(tick);
   }, [code, reset]);
 
-  if (!allowed) return null;
+  const savedAt = vault.data?.updatedAt;
+  if (!allowed || (!savedAt && !vault.error)) return null;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -41,12 +42,10 @@ export function VaultCard() {
     setAsking(false);
   }
 
-  const savedAt = vault.data?.updatedAt;
   return (
     <div className="print:hidden">
       <Card title="Vault">
         {vault.error && <Alert>{vault.error.message}</Alert>}
-        {vault.data && !savedAt && <p className="text-sm text-stone-500">No Vault Code saved yet. The owner enters it under Settings → Business.</p>}
         {savedAt && (
           <div className="space-y-3">
             {code ? (

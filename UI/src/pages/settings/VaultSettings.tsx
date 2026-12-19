@@ -18,11 +18,20 @@ export function VaultSettings() {
     save.mutate(code.trim(), { onSuccess: () => setCode('') });
   }
 
+  // Optional: a shop without a vault never sets the key, and needs no form here.
+  if (vault.data && !vault.data.ready && !savedAt) {
+    return (
+      <Card title="Vault Code">
+        <p className="max-w-lg text-sm text-stone-600">Optional, for a shop with a vault. To keep its code here, first set the VAULT_KEY secret on Cloudflare.</p>
+      </Card>
+    );
+  }
+
   return (
     <Card title="Vault Code">
       <form className="max-w-lg space-y-4" onSubmit={submit}>
         <p className="text-sm text-stone-600">
-          The code that opens the shop’s vault. You and the Receptionist can see it on Cash after typing your own login password. Saving here doesn’t change the vault itself, so change both together.
+          Optional: the code that opens the shop’s vault, if it has one. You and the Receptionist can see it on Cash after typing your own login password. Saving here doesn’t change the vault itself, so change both together.
         </p>
         {(vault.error ?? log.error ?? save.error) && <Alert>{(vault.error ?? log.error ?? save.error)!.message}</Alert>}
         {save.isSuccess && <Alert tone="success">Saved.</Alert>}

@@ -420,7 +420,7 @@ Cash from sales held at the shop, often for several days, from which the Recepti
 _Avoid_: Cash on hand, drawer
 
 **Vault Code**:
-The code that opens the shop's small vault. The Super Admin sets it; only they and the Receptionist may see it, never a Reliever. Each look is recorded.
+The code that opens the shop's small vault, for a shop that has one. The Super Admin sets it; only they and the Receptionist may see it, never a Reliever. Each look is recorded.
 _Avoid_: Vault password, keyword
 
 **Cash Handover**:

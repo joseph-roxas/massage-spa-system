@@ -17,13 +17,13 @@ const ACTIONS = { 'vault.reveal': 'viewed', 'vault.wrong_password': 'wrong_passw
 
 const NOT_READY = 'The Vault Code can’t be used yet: the VAULT_KEY secret is not set on Cloudflare.';
 
-/** The code that opens the shop's vault. It leaves the API only from /vault/reveal, and never enters the audit log. */
+/** The code that opens the shop's vault, for a shop that has one. It leaves the API only from /vault/reveal, and never enters the audit log. */
 export const vaultRoutes = new Hono<AuthedEnv>()
   .use('/vault', requireAuth)
   .use('/vault/*', requireAuth)
   .get('/vault', requireCapability('vault.view'), async (c) => {
     const row = await c.var.db.select({ updatedAt: vaultCode.updatedAt }).from(vaultCode).where(eq(vaultCode.id, ROW)).get();
-    return c.json({ updatedAt: row?.updatedAt ?? null });
+    return c.json({ updatedAt: row?.updatedAt ?? null, ready: vaultReady(c.env.VAULT_KEY) });
   })
   .post('/vault/reveal', requireCapability('vault.view'), zValidator('json', z.object({ password: z.string().min(1).max(200) }), invalidInput), async (c) => {
     const db = c.var.db;

@@ -4,7 +4,7 @@ import { monthLabel } from '../../lib/expenses';
 import type { MonthAmount, ThirteenthPerson, YearEndPerson } from '../../lib/payroll';
 
 /*
- * December pay on paper: one portrait page per person. The December pay page, Reports → Bonuses and
+ * December pay on paper: one portrait page per person. The December pay page, Finance → Bonuses and
  * My Pay all print from here, so a paid bonus reprints exactly as it was handed out.
  */
 

@@ -35,8 +35,8 @@ export const REPORTS = [
 ] as const;
 export type ReportName = (typeof REPORTS)[number];
 
-/** What a Reliever may run, for today only. */
-export const DAILY_REPORTS: readonly ReportName[] = ['daily-sales', 'payments', 'guests'];
+/** What a Reliever may run: today only, except where `choosesReportDates` says otherwise. */
+export const DAILY_REPORTS: readonly ReportName[] = ['daily-sales', 'payments', 'guests', 'service-times'];
 
 /** What the Receptionist may run, for any dates. */
 export const RECEPTIONIST_REPORTS: readonly ReportName[] = [...DAILY_REPORTS, 'therapist-detail', 'therapist-changes'];
@@ -45,8 +45,11 @@ export function reportsFor(role: Role): readonly ReportName[] {
   return role === 'super_admin' ? REPORTS : role === 'receptionist' ? RECEPTIONIST_REPORTS : DAILY_REPORTS;
 }
 
-/** The shared Reliever Login may be used by a Therapist, so it stays on today's figures. */
-export const choosesReportDates = (role: Role) => role !== 'reliever';
+/**
+ * The shared Reliever Login may be used by a Therapist, so it stays on today's figures. Services by
+ * time of day is open to any dates: it has only counts, no money and no names.
+ */
+export const choosesReportDates = (role: Role, report: ReportName) => role !== 'reliever' || report === 'service-times';
 
 /** "Label: definition" for each column that has one, in column order. */
 export function columnDefinitions(columns: readonly Column[]): string[] {

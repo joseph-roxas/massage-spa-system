@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router';
 import { monthOf, monthRange, previousQuarter, quarterOf, quarterRange } from '@spa/domain';
-import { Alert, Badge, Button, Card, Field, FormPanel, Input, Select, td } from '../components/ui';
+import { Alert, Badge, Button, Card, Field, FormPanel, Input, PillTabs, Select, td } from '../components/ui';
 import { useCan } from '../lib/auth';
 import { dueText, useFinanceAction, useIncomeStatement, usePercentageTax, type QuarterStatus, type Statement } from '../lib/finance';
 import { longDate, parsePesos, peso, pesosText, todayManila } from '../lib/format';
+import { REPORT_LABELS } from '../lib/reports';
+import { ReportView } from './reports/ReportView';
 
 type Period = 'month' | 'quarter' | 'year';
 
@@ -251,12 +254,33 @@ function PercentageTaxCard() {
   );
 }
 
+const TABS = ['overview', 'payroll', 'bonuses', 'minimum-wage'] as const;
+type Tab = (typeof TABS)[number];
+
 export function FinancePage() {
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.find((t) => t === params.get('tab')) ?? 'overview';
+  // Dates and filters stay when changing tabs, as they do between reports.
+  const open = (t: Tab) => {
+    const next = new URLSearchParams(params);
+    next.set('tab', t);
+    setParams(next);
+  };
   return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Finance</h1>
-      <PercentageTaxCard />
-      <IncomeStatementCard />
-    </div>
+    <>
+      {/* Printing a bonus leaves only its page. */}
+      <div className={`mb-6 flex flex-wrap items-center justify-between gap-3 ${tab === 'bonuses' ? 'print:hidden' : ''}`}>
+        <h1 className="text-2xl font-semibold">Finance</h1>
+        <PillTabs tabs={TABS.map((t) => [t, t === 'overview' ? 'Overview' : REPORT_LABELS[t].title])} value={tab} onChange={open} />
+      </div>
+      {tab === 'overview' ? (
+        <div className="space-y-6">
+          <PercentageTaxCard />
+          <IncomeStatementCard />
+        </div>
+      ) : (
+        <ReportView key={tab} name={tab} keep={{ tab }} />
+      )}
+    </>
   );
 }

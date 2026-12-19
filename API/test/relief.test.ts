@@ -144,6 +144,15 @@ describe('Reliever Login', () => {
     // Receptionist powers minus Payroll.
     expect((await pc.get(`/payroll/weeks/${last().start}`)).status).toBe(403);
     expect((await pc.get('/me/pay')).status).toBe(403);
+    expect((await pc.get('/vault')).status).toBe(403);
+    expect((await pc.post('/vault/reveal', { password: login.password })).status).toBe(403);
+    // Today's figures only, except the counts in Services by time of day.
+    const today = businessDayOf(new Date());
+    const past = `from=${lastDays()[3]!}&to=${today}`;
+    expect((await pc.get(`/reports/daily-sales?${past}`)).status).toBe(403);
+    expect((await pc.get(`/reports/daily-sales?from=${today}&to=${today}`)).status).toBe(200);
+    expect((await pc.get(`/reports/service-times?${past}`)).status).toBe(200);
+    expect((await pc.get(`/reports/therapist-detail?${past}`)).status).toBe(403);
     expect((await pc.post('/cash-outs', { category: 'laundry', days: [{ day: businessDayOf(new Date()), amount: 15000 }] })).status).toBe(201);
     // A time record added under the shared login is credited to the Reliever clocked in.
     const t = await newStaff(owner, THERAPIST);

@@ -1,9 +1,12 @@
-import { EVERY_DAY, WEEKDAY_NAMES, weekdaysText } from '@spa/domain';
+import { EVERY_DAY, PROMO_VERDICTS, WEEKDAY_NAMES, weekdaysText } from '@spa/domain';
 import { useState, type FormEvent } from 'react';
-import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, Select } from '../../components/ui';
+import { Link, useSearchParams } from 'react-router';
+import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, PillTabs, Select } from '../../components/ui';
 import { usePromos, useSave, useServices, type Promo } from '../../lib/catalogue';
 import { clock, longDate, percent, todayManila } from '../../lib/format';
+import { useReport } from '../../lib/reports';
 import { TimeInput } from '../../components/TimeInput';
+import { ReportView } from '../reports/ReportView';
 
 type Draft = Omit<Promo, 'id' | 'percentBp' | 'used' | 'lastUsed'> & { percent: string };
 /** Monday first. */
@@ -94,7 +97,21 @@ function PromoForm({ promo, copyOf, onDone }: { promo?: Promo; copyOf?: Promo; o
   );
 }
 
+const VERDICT_TONES: Record<string, 'teal' | 'red' | 'stone'> = { [PROMO_VERDICTS.worth_it]: 'teal', [PROMO_VERDICTS.not_worth_it]: 'red' };
+
+/** The promos, or how each run of them did. */
 export function PromosSettings() {
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') === 'results' ? 'results' : 'promos';
+  return (
+    <div className="space-y-4">
+      <PillTabs tabs={[['promos', 'Promos'], ['results', 'Results']]} value={view} onChange={(v) => setParams(v === 'results' ? { view: v } : {})} />
+      {view === 'results' ? <ReportView name="promo-results" keep={{ view }} /> : <PromoList />}
+    </div>
+  );
+}
+
+function PromoList() {
   const promos = usePromos();
   const services = useServices();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
@@ -104,12 +121,16 @@ export function PromosSettings() {
     setAgain(copy);
   };
   const today = todayManila();
+  // The last year's runs, the most one report covers; an older one opens its results without the answer here.
+  const yearAgo = addDays(today, -365);
+  const results = useReport('promo-results', yearAgo, today);
+  const verdicts = new Map(results.data?.report.rows.map((r) => [r.id, String(r.verdict)]));
   const name = (id: string) => services.data?.services.find((s) => s.id === id)?.name ?? id;
 
   return (
     <Card title="Promos" actions={editing !== 'new' && <Button onClick={() => open('new', null)}>Add promo</Button>}>
       <p className="mb-4 text-sm text-stone-500">
-        A promo is one Discount option. The guest always gets the single largest Discount they qualify for; Discounts never stack. Reports → Promo results shows whether each one paid for itself.
+        A promo is one Discount option. The guest always gets the single largest Discount they qualify for; Discounts never stack. Each finished promo shows whether it paid for itself; press the answer to see why.
       </p>
       {editing === 'new' && (
         <div className="mb-4">
@@ -119,6 +140,10 @@ export function PromosSettings() {
       <ul className="divide-y divide-stone-100">
         {promos.data?.promos.map((p) => {
           const status = !p.active ? 'Off' : p.validTo < today ? 'Ended' : p.validFrom > today ? 'Upcoming' : 'Running';
+          const finished = status === 'Ended' || status === 'Off';
+          const verdict = verdicts.get(p.id) ?? (finished && p.validTo < yearAgo ? 'See results' : null);
+          const resultsTo = p.validTo < today ? p.validTo : today;
+          const resultsFrom = [p.validFrom, addDays(resultsTo, -365)].sort().at(-1)!;
           return (
             <li key={p.id} className="py-3">
               {editing === p.id ? (
@@ -127,7 +152,12 @@ export function PromosSettings() {
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="font-medium">
-                      {p.name} <Badge tone={status === 'Running' ? 'teal' : status === 'Upcoming' ? 'amber' : 'stone'}>{status}</Badge>
+                      {p.name} <Badge tone={status === 'Running' ? 'teal' : status === 'Upcoming' ? 'amber' : 'stone'}>{status}</Badge>{' '}
+                      {finished && verdict && (
+                        <Link to={`?view=results&from=${resultsFrom}&to=${resultsTo}`} title="See how it did" className="underline decoration-dotted underline-offset-2">
+                          <Badge tone={VERDICT_TONES[verdict] ?? 'stone'}>{verdict}</Badge>
+                        </Link>
+                      )}
                     </p>
                     <p className="text-sm text-stone-600">
                       {percent(p.percentBp)} off {name(p.serviceId)} · starts {clock(p.startTime)} to {clock(p.endTime)}, {weekdaysText(p.weekdays)} ·{' '}
@@ -135,7 +165,7 @@ export function PromosSettings() {
                     </p>
                   </div>
                   <div className="flex flex-wrap justify-end gap-2">
-                    {(status === 'Ended' || status === 'Off') && again !== p.id && (
+                    {finished && again !== p.id && (
                       <Button variant="secondary" className="h-8 px-3" onClick={() => open(null, p.id)}>Run again</Button>
                     )}
                     <Button variant="secondary" className="h-8 px-3" onClick={() => open(p.id, null)}>Edit</Button>

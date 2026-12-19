@@ -118,6 +118,19 @@ export function Badge({ tone = 'stone', children }: { tone?: 'stone' | 'teal' | 
   return <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>;
 }
 
+/** A row of pills for switching between views of one page. */
+export function PillTabs<T extends string>({ tabs, value, onChange }: { tabs: readonly (readonly [T, string])[]; value: T; onChange: (tab: T) => void }) {
+  return (
+    <div className="inline-flex flex-wrap gap-0.5 rounded-md border border-stone-300 bg-white p-0.5 text-sm">
+      {tabs.map(([key, label]) => (
+        <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)} className={`rounded px-3 py-1.5 ${value === key ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** A light panel for an inline add/edit form. */
 export function FormPanel({ children, onSubmit }: { children: ReactNode; onSubmit: (e: FormEvent) => void }) {
   return (

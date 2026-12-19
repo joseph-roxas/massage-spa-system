@@ -39,6 +39,11 @@ describe('permissions', () => {
     expect(can('reliever', 'phonebook.use')).toBe(true);
   });
 
+  it('shows the Vault Code to the Receptionist, not the shared Reliever Login', () => {
+    expect(can('receptionist', 'vault.view')).toBe(true);
+    expect(can('reliever', 'vault.view')).toBe(false);
+  });
+
   it('grants nothing without a role', () => {
     expect(can(null, 'bookings.manage')).toBe(false);
   });

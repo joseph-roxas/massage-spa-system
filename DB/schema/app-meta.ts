@@ -6,6 +6,16 @@ export const appMeta = sqliteTable('app_meta', {
   value: text('value').notNull(),
 });
 
+/** The shop vault's code, encrypted with the Worker's VAULT_KEY secret; one row, none until the owner enters it. */
+export const vaultCode = sqliteTable('vault_code', {
+  id: integer('id').primaryKey(),
+  /** AES-GCM output and its IV, both base64. Never the code itself. */
+  cipher: text('cipher').notNull(),
+  iv: text('iv').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  updatedBy: text('updated_by'),
+});
+
 /** The business's own name and logo; one row, shown before anyone logs in. */
 export const branding = sqliteTable('branding', {
   id: integer('id').primaryKey(),

@@ -1,6 +1,7 @@
 import { Fragment, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Field, FormPanel, Input, Select, td, th } from '../components/ui';
 import { CorrectionForm, CountFollowUp, type CountCheck } from '../components/CorrectionForm';
+import { VaultCard } from '../components/VaultCard';
 import { useCan } from '../lib/auth';
 import { TRANSFER_LABELS, useCashAction, useCashSummary, useCashTransfers, type CashSummary, type CashTransfer } from '../lib/cash';
 import { longDate, parsePesos, peso, pesosText, todayManila } from '../lib/format';
@@ -295,6 +296,8 @@ export function CashPage() {
       )}
 
       {check && <CountFollowUp key={`${check.day}:${check.variance}`} check={check} onDone={() => setCheck(null)} />}
+
+      <VaultCard />
 
       <Card title="History">
         <div className="mb-4 grid grid-cols-2 gap-3 sm:w-96">

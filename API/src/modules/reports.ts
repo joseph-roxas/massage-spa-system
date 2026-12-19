@@ -844,7 +844,7 @@ export const reportRoutes = new Hono<AuthedEnv>()
     const role = c.var.user.role;
     const range = c.req.valid('query');
     if (!reportsFor(role).includes(name)) return fail(c, 403, 'forbidden', 'You do not have access to this report.');
-    if (!choosesReportDates(role)) {
+    if (!choosesReportDates(role, name)) {
       const today = businessDayOf(new Date());
       if (range.from !== today || range.to !== today) return fail(c, 403, 'today_only', 'You can see today’s figures only.');
     }

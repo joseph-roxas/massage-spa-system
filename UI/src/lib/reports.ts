@@ -19,6 +19,14 @@ export const REPORT_LABELS: Record<ReportName, { title: string; blurb: string }>
   expenses: { title: 'Expenses', blurb: 'Spending by category' },
 };
 
+/** Reports shown on another page than Reports, and what opens them there. */
+export const REPORT_HOMES: Partial<Record<ReportName, { path: string; params: Record<string, string> }>> = {
+  payroll: { path: '/finance', params: { tab: 'payroll' } },
+  bonuses: { path: '/finance', params: { tab: 'bonuses' } },
+  'minimum-wage': { path: '/finance', params: { tab: 'minimum-wage' } },
+  'promo-results': { path: '/settings/promos', params: { view: 'results' } },
+};
+
 /** Filters some reports take besides the dates; empty ones are left out. */
 export type ReportFilters = { therapist?: string; guest?: string; method?: string; staff?: string; by?: string; wage?: string };
 

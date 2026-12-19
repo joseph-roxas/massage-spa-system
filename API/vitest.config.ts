@@ -8,7 +8,7 @@ export default defineConfig(async () => {
     plugins: [
       cloudflareTest({
         wrangler: { configPath: './wrangler.toml' },
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+        miniflare: { bindings: { TEST_MIGRATIONS: migrations, VAULT_KEY: 'a-key-used-only-by-the-tests-0123456789' } },
       }),
     ],
     test: { setupFiles: ['./test/apply-migrations.ts'] },

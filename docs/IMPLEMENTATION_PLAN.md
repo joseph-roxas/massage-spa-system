@@ -418,7 +418,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-19.** Everything up to §44 (`cr-28`) and §46 (`cr-30`) is merged and deployed; §45 (`cr-29`) is built and pushed, not merged; production health reports `0050_on_call_differences`, and the next migration is `0052`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-19.** Everything up to §46 is merged and deployed, §45 (`cr-29`) last; production health reports `0051_promo_weekdays`, and the next migration is `0052`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -450,12 +450,12 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-27` | §43 | `4985e11` | none | yes (2026-12-18) |
 | `cr-28` | §44 | `428c29f` | none | yes (2026-12-19) |
 | `cr-30` | §46 | `6652ad1` | `0050` | yes (2026-12-19) |
-| `cr-29` | §45 | not merged | `0051` | no |
+| `cr-29` | §45 | `3687382` | `0051` | yes (2026-12-19) |
+| `cr-31` | §47 | not merged | `0052` | no |
 
 **Still to do, by date:**
 
-- Before `cr-29` is merged: check Happy Hours' first and last day on production (§45).
-- Read Reports → Minimum wage what-if on production with This year chosen: a single month with the year-end bonuses in it is not typical.
+- Read Finance → Minimum wage what-if (under Reports before `cr-31`) on production with This year chosen: a single month with the year-end bonuses in it is not typical.
 - January 2027: recompute the 2026 13th Month Pay once December's last payrolls are approved, and add 2026's Unused Leave to the payroll (§42).
 - Not decided: the open items in §13.
 
@@ -489,7 +489,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
   - D1 allows at most 100 bound parameters per query.
   - Every migration ends by updating `app_meta.schema_version`. The next migration is `0018_*` (0012–0017 are on `cr-1`).
 
-### 14.2 Phase 12: owner's change requests after testing (built on `cr-1`, in PR #1, not merged)
+### 14.2 Phase 12: owner's change requests after testing (built on `cr-1`, merged)
 
 All seven slices are built on branch `cr-1`, one commit each (12.1–12.7), with migrations 0012–0017; each slice ends with an **As built** note where it differs from the plan. Every decision here was confirmed with the owner on 2026-11-04 (three grilling rounds); the vocabulary is in `GLOSSARY.md` and the Day Close change in ADR 0003. Build on branch `cr-1`, one commit per slice, in this order.
 
@@ -1463,7 +1463,7 @@ Asked 2026-12-18: a what-if report that compares Commission with a daily minimum
 
 ## 45. Promo results, running a Promo again, and the Therapists' pay on Cash (`cr-29`)
 
-**Status (2026-12-19).** Built on `main` `6652ad1`, pushed, not merged. Migration `0051_promo_weekdays`. The owner agreed to all of it on 2026-12-19. 333 domain and 320 API tests pass; typecheck, lint and build are clean. Checked in a browser on made-up local data.
+**Status (2026-12-19).** Built on `main` `6652ad1`. Merged (`main` `3687382`) and deployed. Migration `0051_promo_weekdays`. The owner agreed to all of it on 2026-12-19. 333 domain and 320 API tests pass; typecheck, lint and build are clean. Checked in a browser on made-up local data.
 
 Asked 2026-12-19: Happy Hours has ended. Can it run again for other dates, and can each run show whether it brought more Guests than regular days, by how much, whether it was a good choice, and whether and when to run it again, year on year?
 
@@ -1488,14 +1488,14 @@ Asked 2026-12-19: Happy Hours has ended. Can it run again for other dates, and c
 9. **Locks:** with Sales, the weekdays and first day are fixed besides the terms §46 fixed; the last day can move until the run is over, never to before its last Sale.
 10. **Cash → Pay week, under Therapists:** net pay due, fully paid, partly paid, unpaid (nothing received yet) and what is needed to complete payroll, against the Sales Cash in the shop (`payrollProgress`). Net pay only. The Receptionist sees it; a Reliever sees only the badge.
 11. Help: Run a promo again, How much is still needed to finish payroll (not for the Reliever Login), and the checkout, payroll, handover and report guides follow.
-12. README has Technical details. The Super Admin's email is a placeholder everywhere but `API/wrangler.toml`, which needs the real one. The admin script now asks for the email every time, with no default.
-
-**Before deploying:** on production, check Happy Hours' first and last day, hours and percentage under Settings → Promos. After this is live its first day can't be changed, and a wrong one gives a wrong result.
+12. **Phonebook** opens on Staff, which is now the first tab.
+13. README has Technical details. The Super Admin's email is a placeholder everywhere but `API/wrangler.toml`, which needs the real one. The admin script now asks for the email every time, with no default.
 
 **After merge and deploy:**
 
-1. Run Deploy all and check that health reports `0051_promo_weekdays`.
-2. Open Reports → Promo results and Cash → Pay week.
+1. Done 2026-12-19: health reports `0051_promo_weekdays`.
+2. Done 2026-12-19: the owner confirmed Happy Hours' first and last day on production are correct.
+3. Open Reports → Promo results and Cash → Pay week.
 
 ## 46. One way to correct a past Sale and its closed day (`cr-30`)
 
@@ -1517,5 +1517,26 @@ Left out: GCash Tips recorded late, Relief pay on the Income Statement, Promo re
 
 **After merge and deploy:**
 
-1. Run Deploy all (it has a migration) and check that health reports `0050_on_call_differences`.
-2. Rebase `cr-29` onto `main`.
+1. Done 2026-12-19: health reported `0050_on_call_differences`.
+2. Done 2026-12-19: `cr-29` rebased onto `main`.
+
+## 47. Pay reports in Finance, Promo results under Promos, busy hours for the desk, and the Vault Code (`cr-31`)
+
+**Status (2026-12-19).** Built on `main` `3687382`, not merged. Migration `0052_vault_code`, and one new Worker secret, `VAULT_KEY`. The owner agreed to all of it on 2026-12-19. 334 domain and 324 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data.
+
+**Built**
+
+1. **Finance** has four tabs: Overview (percentage tax and income statement), Payroll, Bonuses and Minimum wage what-if. The three left Reports. Expenses and Inventory stay there: like the others, they show what happened in the shop.
+2. **Settings → Promos** has two views, Promos and Results. Each finished promo shows its verdict, which opens its results. Promo results left Reports.
+3. The reports themselves and `/reports/:name` didn't change. `ReportView` shows one report on any page; `REPORT_HOMES` says which live elsewhere, and old `/reports?r=…` links go there with their dates and filters.
+4. **Services by time of day** is open to the Receptionist and the Reliever Login, for any dates, starting on this month. It has only counts, no money and no names. The Reliever's other reports stay on today only.
+5. **Vault Code** (glossary). The Super Admin enters it under Settings → Business. They and the Receptionist see it on Cash for 30 seconds after typing their own login password (`vault.view`). The Reliever Login never does: it is shared, so every Reliever would know the code for good.
+6. The code is kept encrypted (AES-GCM) with `VAULT_KEY`, in its own table, so no copy of the database holds it in readable form. A copy used with another key says the code can't be read.
+7. Each look, change and wrong password is in the audit log, never the code. The last 10 show under Settings → Business.
+
+**Deploying:** set `VAULT_KEY` on the Worker `massage-spa-api` as a **Secret** (at least 32 random characters; a plain-text variable would be removed by the next deploy). Without it everything else works, and the Vault Code says the key is missing. If the key is lost or changed, set a new one and enter the code again.
+
+**After merge and deploy:**
+
+1. Health reports `0052_vault_code`.
+2. Set `VAULT_KEY`, then enter the code under Settings → Business and check it on Cash.

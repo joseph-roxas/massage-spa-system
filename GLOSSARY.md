@@ -322,7 +322,7 @@ A blank printed form for writing a Therapist's or the Receptionist's Payslip by 
 The current daily minimum wage in Cebu, set by the Super Admin; what a Reliever earns for a Relief Shift, and what the Minimum Wage What-if compares with. Separate from the Receptionist's own daily rate, which is usually higher.
 
 **Minimum Wage What-if**:
-A report that shows what it would cost to pay each Therapist at least the Minimum Wage Rate for every day worked, by adding to the days whose Commission falls short. Days above it are untouched and do not make up for slow ones. It changes no pay.
+A calculation of what it would cost to pay each Therapist at least the Minimum Wage Rate for every day worked, by adding to the days whose Commission falls short. Days above it are untouched and do not make up for slow ones. It changes no pay.
 _Avoid_: Top-up alone for the amount added (a Top-up is more time on a Service)
 
 **Government Deductions**:
@@ -418,6 +418,10 @@ _Avoid_: Replenishment
 **Sales Cash**:
 Cash from sales held at the shop, often for several days, from which the Receptionist pays Payroll, Laundry and Petty Cash Top-ups.
 _Avoid_: Cash on hand, drawer
+
+**Vault Code**:
+The code that opens the shop's small vault. The Super Admin sets it; only they and the Receptionist may see it, never a Reliever. Each look is recorded.
+_Avoid_: Vault password, keyword
 
 **Cash Handover**:
 The Receptionist giving the Super Admin all Sales Cash, or a Reliever doing so at the end of every Relief Shift. Wednesday-to-Friday sales are held for Payroll, Laundry and the Petty Cash Top-up, so the Receptionist never hands over on Thursday or Friday unless asked; on Saturday she hands over once last week's Payroll is released, Laundry is paid and the Petty Cash Fund is back at ₱800; from Sunday to Wednesday she hands over whatever Sales Cash is in the shop, as often as it builds up. It is complete only when the Super Admin confirms receipt, naming who received it if not them. One recorded by mistake can be removed until it is confirmed: by anyone at the desk while its Business Day is open, and only by the Super Admin, with a reason, once that day is closed.

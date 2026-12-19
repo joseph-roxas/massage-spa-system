@@ -4,7 +4,7 @@ import { Alert, Badge, Button, Card, Input, td, th } from '../../components/ui';
 import { longDate, peso, percent } from '../../lib/format';
 import { download } from '../../lib/reports';
 import { monthLabel, shiftMonth, useExpenseAction, useRoyalty, useRoyaltyDays, type RoyaltyStatement } from '../../lib/expenses';
-import { ReportTable } from '../ReportsPage';
+import { ReportTable } from '../reports/ReportView';
 
 const DAY_COLUMNS: Column[] = [
   { key: 'date', label: 'Business Day', type: 'date' },

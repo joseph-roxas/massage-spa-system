@@ -44,6 +44,8 @@ export const CAPABILITIES = [
   'leave.file',
   /** Approve or decline leave, and pay out unused Service Incentive Leave. */
   'leave.approve',
+  /** See the Vault Code, after typing one's own password again. */
+  'vault.view',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -63,10 +65,11 @@ const RECEPTIONIST: readonly Capability[] = [
   'phonebook.use',
   'phonebook.staff_contacts',
   'leave.file',
+  'vault.view',
 ];
 
-/** The Receptionist's powers minus Payroll, leave, adding staff and correcting staff contacts; a Reliever still records the Cash Handover. */
-const RELIEVER = RECEPTIONIST.filter((c) => c !== 'payroll.therapist.generate' && c !== 'payroll.view_own' && c !== 'leave.file' && c !== 'staff.add_on_call' && c !== 'phonebook.staff_contacts');
+/** The Receptionist's powers minus Payroll, leave, adding staff and correcting staff contacts or the Vault Code; a Reliever still records the Cash Handover. */
+const RELIEVER = RECEPTIONIST.filter((c) => c !== 'payroll.therapist.generate' && c !== 'payroll.view_own' && c !== 'leave.file' && c !== 'staff.add_on_call' && c !== 'phonebook.staff_contacts' && c !== 'vault.view');
 
 const GRANTS: Record<Role, ReadonlySet<Capability>> = {
   super_admin: new Set(CAPABILITIES),

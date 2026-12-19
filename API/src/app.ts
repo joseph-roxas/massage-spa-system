@@ -33,6 +33,7 @@ import { deviceRoutes, deviceStatusRoutes } from './modules/devices';
 import { reliefRoutes } from './modules/relief';
 import { rejectRoutes } from './modules/rejects';
 import { brandingRoutes } from './modules/branding';
+import { vaultRoutes } from './modules/vault';
 import { backfillRoutes } from './modules/backfill';
 import { dashboardRoutes } from './modules/dashboard';
 import { notifierFor, type Notifier } from './notify/notifier';
@@ -92,6 +93,7 @@ export function createApp(deps: AppDeps = {}) {
     .route('/', reliefRoutes)
     .route('/', rejectRoutes)
     .route('/', brandingRoutes)
+    .route('/', vaultRoutes)
     .route('/', backfillRoutes)
     .notFound((c) => fail(c, 404, 'not_found', 'No such endpoint.'))
     .onError((err, c) => {

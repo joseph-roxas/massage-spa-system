@@ -33,6 +33,9 @@ export function longDate(iso: string): string {
 }
 
 /** 14:00 → 2:00 PM */
+/** An instant in Manila, e.g. "Dec 19, 2026, 3:05 PM". */
+export const dateTime = (iso: string) => new Date(iso).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+
 export function clock(hhmm: string): string {
   const [h = 0, m = 0] = hhmm.split(':').map(Number);
   const suffix = h >= 12 ? 'PM' : 'AM';

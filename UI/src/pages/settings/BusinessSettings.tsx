@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Card, Field, Input } from '../../components/ui';
+import { VaultSettings } from './VaultSettings';
 import { isSvg, shrinkLogo, useBranding, useBrandingDetails, useSaveBranding, type Branding, type BrandingDetails } from '../../lib/branding';
 
 function BusinessForm({ saved }: { saved: Branding & BrandingDetails }) {
@@ -71,9 +72,12 @@ export function BusinessSettings() {
   const { data, error } = useBranding();
   const details = useBrandingDetails();
   return (
-    <Card title="Business">
-      {(error ?? details.error) && <Alert>{(error ?? details.error)!.message}</Alert>}
-      {data && details.data && <BusinessForm saved={{ ...data, ...details.data }} />}
-    </Card>
+    <div className="space-y-6">
+      <Card title="Business">
+        {(error ?? details.error) && <Alert>{(error ?? details.error)!.message}</Alert>}
+        {data && details.data && <BusinessForm saved={{ ...data, ...details.data }} />}
+      </Card>
+      <VaultSettings />
+    </div>
   );
 }

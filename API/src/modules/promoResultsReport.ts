@@ -98,6 +98,7 @@ export async function promoResultsReport(db: Db, r: { from: string; to: string }
 
       const title = `${p.name}, ${shortDate(p.validFrom)} – ${shortDate(p.validTo, true)}`;
       const row: Row = {
+        id: p.id,
         name: p.name,
         terms: `${p.percentBp / 100}% off ${p.serviceName}, ${clock(p.startTime)} to ${clock(p.endTime)}, ${weekdaysText(p.weekdays)}`,
         from: p.validFrom,

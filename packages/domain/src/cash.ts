@@ -90,3 +90,31 @@ export function handoverReminder(input: { today: IsoDate; salesCash: number; pay
   if (day === 6) return input.payrollReleased && input.laundryPaid && input.pettyCashFull ? 'hand_over' : 'hold';
   return 'hand_over';
 }
+
+/** One Payroll of the week, and what was handed over so far. */
+export type PayrollProgress = { status: 'draft' | 'approved' | 'released'; net: number; paid: number };
+type Group = { count: number; amount: Centavos };
+
+/**
+ * How far a week's Payroll is, all in net pay: who was paid in full, who got only a part, who got nothing
+ * yet, and what is still needed to finish. A net pay below zero has nothing to hand over. Null before the
+ * week's Payroll is generated. `short` is what Sales Cash lacks for the rest.
+ */
+export function payrollProgress(rows: readonly PayrollProgress[], salesCash: number) {
+  if (!rows.length) return null;
+  const due = (r: PayrollProgress) => Math.max(0, r.net);
+  const group = (list: readonly PayrollProgress[], amount: (r: PayrollProgress) => number): Group => ({ count: list.length, amount: list.reduce((s, r) => s + amount(r), 0) as Centavos });
+  const open = rows.filter((r) => r.status !== 'released');
+  const needed = open.reduce((s, r) => s + Math.max(0, r.net - r.paid), 0);
+  return {
+    net: group(rows, due),
+    full: group(rows.filter((r) => r.status === 'released'), (r) => r.paid),
+    /** `amount` is what they got so far, `of` their whole net pay. */
+    part: { ...group(open.filter((r) => r.paid > 0), (r) => r.paid), of: open.filter((r) => r.paid > 0).reduce((s, r) => s + due(r), 0) as Centavos },
+    unpaid: group(open.filter((r) => r.paid <= 0), due),
+    /** Not approved yet, so their amounts can still change. */
+    drafts: rows.filter((r) => r.status === 'draft').length,
+    needed: needed as Centavos,
+    short: Math.max(0, needed - Math.max(0, salesCash)) as Centavos,
+  };
+}

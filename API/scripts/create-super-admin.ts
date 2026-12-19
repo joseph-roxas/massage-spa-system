@@ -20,26 +20,25 @@ const echo = writeToOutput._writeToOutput.bind(rl);
 // Reading lines from one iterator (rather than rl.question) also works when answers are piped in.
 const lines = rl[Symbol.asyncIterator]();
 
-async function ask(question: string, { hidden = false, fallback = '' } = {}): Promise<string> {
-  const label = fallback ? `${question}[${fallback}] ` : question;
-  process.stdout.write(label);
+async function ask(question: string, { hidden = false } = {}): Promise<string> {
+  process.stdout.write(question);
   // Echo nothing while a password is typed.
   writeToOutput._writeToOutput = hidden ? () => {} : echo;
   const { value } = await lines.next();
   writeToOutput._writeToOutput = echo;
   if (hidden) process.stdout.write('\n');
-  return (typeof value === 'string' ? value.trim() : '') || fallback;
+  return typeof value === 'string' ? value.trim() : '';
 }
 
 const sql = (v: string) => `'${v.replace(/'/g, "''")}'`;
 
 const firstName = await ask('First name: ');
 const lastName = await ask('Last name: ');
-const email = (await ask('Email: ', { fallback: 'desiree.ababon@gmail.com' })).toLowerCase();
+const email = (await ask('Email (<superadmin_email>): ')).toLowerCase();
 const password = await ask(`Password (min ${MIN_PASSWORD_LENGTH} chars): `, { hidden: true });
 rl.close();
-if (!firstName || !lastName || password.length < MIN_PASSWORD_LENGTH) {
-  console.error('First name, last name and a long enough password are required.');
+if (!firstName || !lastName || !/^[^\s@<>]+@[^\s@<>]+$/.test(email) || password.length < MIN_PASSWORD_LENGTH) {
+  console.error('First name, last name, an email and a long enough password are required.');
   process.exit(1);
 }
 

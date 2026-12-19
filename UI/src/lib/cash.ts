@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { payrollProgress } from '@spa/domain';
 import { api } from './api';
 
 export type CashTransfer = {
@@ -46,6 +47,10 @@ export type CashSummary = {
   /** The Therapists' last finished Pay Week (Monday to Sunday) and whether all of it is paid. */
   payWeek: { start: string; end: string };
   payrollReleased: boolean;
+  /** Whether this login may see the Therapists' net pay. */
+  seesPay: boolean;
+  /** How far that week's Payroll is, in net pay; null before it is generated. */
+  payProgress: ReturnType<typeof payrollProgress>;
   /** The Receptionist's last finished Pay Week (Sunday to Saturday) and whether it is fully paid. */
   receptionistPayWeek: { start: string; end: string };
   receptionistPaid: boolean;

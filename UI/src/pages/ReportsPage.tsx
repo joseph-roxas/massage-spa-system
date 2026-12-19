@@ -201,11 +201,12 @@ export function ReportsPage() {
   const [params, setParams] = useSearchParams();
   const name = (allowed.includes(params.get('r') as ReportName) ? params.get('r') : (allowed[0] ?? 'daily-sales')) as ReportName;
   // The owner starts on the month, the desk on today; Therapist Commission always starts on today.
+  // Promo results starts on the year, so a run that is over still shows.
   // Bonuses go by year, not dates: the newest year with any paid, until another is picked.
   const isBonuses = name === 'bonuses';
   const bonusYears = useBonusYears(isBonuses);
   const bonusYear = Number(params.get('year')) || bonusYears.data?.years[0] || Number(today.slice(0, 4));
-  const from = isBonuses ? `${bonusYear}-01-01` : canPickDates ? (params.get('from') ?? (all && name !== 'therapist-detail' ? `${today.slice(0, 7)}-01` : today)) : today;
+  const from = isBonuses ? `${bonusYear}-01-01` : canPickDates ? (params.get('from') ?? (name === 'promo-results' ? `${today.slice(0, 4)}-01-01` : all && name !== 'therapist-detail' ? `${today.slice(0, 7)}-01` : today)) : today;
   const to = isBonuses ? `${bonusYear}-12-31` : canPickDates ? (params.get('to') ?? today) : today;
   const therapist = params.get('therapist') ?? '';
   const guest = params.get('guest') ?? '';
@@ -248,7 +249,7 @@ export function ReportsPage() {
             <button
               key={r}
               type="button"
-              onClick={() => set(r === 'therapist-detail' ? { r, from: today, to: today } : { r })}
+              onClick={() => set(r === 'therapist-detail' ? { r, from: today, to: today } : r === 'promo-results' ? { r, from: `${today.slice(0, 4)}-01-01`, to: today } : { r })}
               title={REPORT_LABELS[r].blurb}
               className={`block rounded-md border px-3 py-2 text-left text-sm 2xl:w-full 2xl:border-0 ${
                 r === name ? 'border-teal-700 bg-teal-700 text-white' : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-100 2xl:bg-transparent'

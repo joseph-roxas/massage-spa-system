@@ -11,6 +11,7 @@ export const REPORT_LABELS: Record<ReportName, { title: string; blurb: string }>
   guests: { title: 'Guests per day', blurb: 'Walk-ins, scheduled, Senior and PWD, no-shows' },
   'service-times': { title: 'Services by time of day', blurb: 'Which services start at which hour' },
   foc: { title: 'Discounts & FOCs', blurb: 'Senior, PWD, promo, vouchers, complimentary' },
+  'promo-results': { title: 'Promo results', blurb: 'Whether each promo brought more guests and paid for itself' },
   payroll: { title: 'Payroll', blurb: 'Pay per person: deductions, net, paid' },
   bonuses: { title: 'Bonuses', blurb: 'Year-end Bonus and 13th Month Pay paid, by year' },
   'minimum-wage': { title: 'Minimum wage what-if', blurb: 'What topping up slow days to the minimum would cost' },

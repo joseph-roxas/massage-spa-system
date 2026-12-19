@@ -53,6 +53,7 @@ import { fail, invalidInput } from '../lib/http';
 import { isoDate } from '../lib/validation';
 import { requireAuth } from '../auth/middleware';
 import { minimumWageReport } from './minimumWageReport';
+import { promoResultsReport } from './promoResultsReport';
 import { netSalesCashBefore, salesCashAtStartOf } from '../lib/sales-cash';
 
 type Db = DrizzleD1Database;
@@ -815,6 +816,7 @@ const BUILDERS: Record<ReportName, (db: Db, r: Range) => Promise<Report>> = {
   payroll,
   bonuses: bonusReport,
   'minimum-wage': minimumWageReport,
+  'promo-results': promoResultsReport,
   inventory,
   expenses: expenseReport,
 };

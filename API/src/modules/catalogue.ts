@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { and, asc, eq, like } from 'drizzle-orm';
-import { effectiveOn, type Centavos } from '@spa/domain';
-import { HOLIDAY_TYPES, holidays, promos, rooms, sales, SERVICE_KINDS, servicePrices, serviceSetAsides, services } from '@spa/db';
+import { and, asc, eq, like, max } from 'drizzle-orm';
+import { effectiveOn, EVERY_DAY, toManila, type Centavos } from '@spa/domain';
+import { bookings, HOLIDAY_TYPES, holidays, promos, rooms, sales, SERVICE_KINDS, servicePrices, serviceSetAsides, services } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { fail, invalidInput } from '../lib/http';
@@ -49,14 +49,34 @@ const promoFields = z
     endTime: hhmm,
     validFrom: isoDate,
     validTo: isoDate,
+    /** 0 = Sunday … 6 = Saturday; left out, a new Promo runs every day and an old one keeps its own. */
+    weekdays: z
+      .array(z.number().int().min(0).max(6))
+      .min(1, 'Choose at least one day of the week.')
+      .transform((d) => [...new Set(d)].sort((a, b) => a - b))
+      .optional(),
     active: z.boolean(),
   })
   .refine((p) => p.endTime > p.startTime, { message: 'End time must be after start time.', path: ['endTime'] })
   .refine((p) => p.validTo >= p.validFrom, { message: 'End date must be on or after start date.', path: ['validTo'] });
 
-/** What a Sale was given: fixed once the Promo has one. Its name, dates and Active can still change. */
-const PROMO_TERMS = ['serviceId', 'percentBp', 'startTime', 'endTime'] as const;
+/**
+ * What a Sale was given: fixed once the Promo has one, and so is its first day, so each run keeps its own
+ * record for Promo results. Its name and Active can still change, and its last day until the run is over.
+ */
+const PROMO_TERMS = ['serviceId', 'percentBp', 'startTime', 'endTime', 'weekdays'] as const;
 const soldWithPromo = and(eq(sales.discountType, 'promo'), eq(sales.status, 'paid'));
+
+/** The last day each Promo was used, by the Service's start; only Promos with Sales are in it. */
+async function lastUsed(db: AuthedEnv['Variables']['db'], promoId?: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ id: sales.discountRef, at: max(bookings.startedAt), day: max(sales.businessDay) })
+    .from(sales)
+    .innerJoin(bookings, eq(bookings.id, sales.bookingId))
+    .where(and(soldWithPromo, promoId ? eq(sales.discountRef, promoId) : undefined))
+    .groupBy(sales.discountRef);
+  return new Map(rows.flatMap((r) => (r.id ? [[r.id, r.at ? toManila(new Date(r.at)).date : r.day!]] : [])));
+}
 
 const roomFields = z.object({ name, isFlex: z.boolean(), active: z.boolean() });
 const holidayFields = z.object({ name, type: z.enum(HOLIDAY_TYPES), raisesCommission: z.boolean() });
@@ -206,12 +226,12 @@ export const catalogueRoutes = new Hono<AuthedEnv>()
 
   // ---- Promos ----
   .get('/promos', async (c) => {
-    const [rows, sold] = await Promise.all([c.var.db.select().from(promos).orderBy(asc(promos.validFrom)), c.var.db.selectDistinct({ id: sales.discountRef }).from(sales).where(soldWithPromo)]);
-    const used = new Set(sold.map((s) => s.id));
-    return c.json({ promos: rows.map((p) => ({ ...p, used: used.has(p.id) })) });
+    const [rows, used] = await Promise.all([c.var.db.select().from(promos).orderBy(asc(promos.validFrom)), lastUsed(c.var.db)]);
+    return c.json({ promos: rows.map((p) => ({ ...p, used: used.has(p.id), lastUsed: used.get(p.id) ?? null })) });
   })
   .post('/promos', manage, zValidator('json', promoFields, invalidInput), async (c) => {
-    const input = c.req.valid('json');
+    const body = c.req.valid('json');
+    const input = { ...body, weekdays: body.weekdays ?? [...EVERY_DAY] };
     const db = c.var.db;
     const service = await db.select({ id: services.id }).from(services).where(eq(services.id, input.serviceId)).get();
     if (!service) return fail(c, 400, 'unknown_service', 'Pick an existing service.');
@@ -227,11 +247,17 @@ export const catalogueRoutes = new Hono<AuthedEnv>()
     const id = c.req.param('id');
     const before = await db.select().from(promos).where(eq(promos.id, id)).get();
     if (!before) return fail(c, 404, 'not_found', 'Promo not found.');
-    const input = c.req.valid('json');
+    const body = c.req.valid('json');
+    const input = { ...body, weekdays: body.weekdays ?? before.weekdays };
     // Correcting one of its past Sales checks these terms again, so they must stay what they were when it was sold.
-    const changed = PROMO_TERMS.some((k) => input[k] !== before[k]);
-    if (changed && (await db.select({ id: sales.id }).from(sales).where(and(soldWithPromo, eq(sales.discountRef, id))).get())) {
-      return fail(c, 409, 'promo_used', 'This promo already has sales, so its service, discount and hours can’t change. Add a new promo instead.');
+    const terms = PROMO_TERMS.some((k) => String(input[k]) !== String(before[k]));
+    const dates = input.validFrom !== before.validFrom || input.validTo !== before.validTo;
+    const last = terms || dates ? (await lastUsed(db, id)).get(id) : undefined;
+    if (last) {
+      if (terms) return fail(c, 409, 'promo_used', 'This promo already has sales, so its service, discount, hours and weekdays can’t change. Add a new promo instead.');
+      if (input.validFrom !== before.validFrom) return fail(c, 409, 'promo_used', 'This promo already has sales, so its first day can’t change.');
+      if (before.validTo < todayInManila()) return fail(c, 409, 'promo_used', 'This run is over, so its dates can’t change. Use Run again for new dates.');
+      if (input.validTo < last) return fail(c, 409, 'promo_used', `This promo was last used on ${last}, so it can’t end before that.`);
     }
     await db.batch([
       db.update(promos).set(input).where(eq(promos.id, id)),

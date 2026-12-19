@@ -99,7 +99,7 @@ describe('A corrected Sale that was sold with a Promo', () => {
     for (const change of [{ startTime: '13:00' }, { endTime: '19:00' }, { percentBp: 1500 }, { serviceId: 'thai-60' }]) {
       expect(await json(await admin.send('PUT', `/catalogue/promos/${id}`, { ...body, ...change }))).toMatchObject({ error: 'promo_used' });
     }
-    expect((await admin.send('PUT', `/catalogue/promos/${id}`, { ...body, name: 'Renamed', validTo: addDays(day, 30), active: false })).status).toBe(200);
+    expect((await admin.send('PUT', `/catalogue/promos/${id}`, { ...body, name: 'Renamed', active: false })).status).toBe(200);
   });
 });
 

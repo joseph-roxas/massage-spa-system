@@ -224,7 +224,15 @@ The 20% Senior Citizen or PWD Discount, which requires the Guest's ID number.
 _Avoid_: SC/PWD promo
 
 **Promo**:
-A time-boxed Discount defined by Service, time-of-day window and validity dates. Happy Hours is the current one. A Service starting within the window gets it on that Service and on one more full hour of Top-ups, however late that hour runs; a half hour, or time past that, pays full price. Once a Sale has used it, its Service, percentage and hours are fixed, and a corrected Sale keeps it as sold while it still qualifies.
+A time-boxed Discount defined by Service, time-of-day window, days of the week and validity dates. Happy Hours was the first. A Service starting within the window gets it on that Service and on one more full hour of Top-ups, however late that hour runs; a half hour, or time past that, pays full price. Once a Sale has used it, its Service, percentage, hours, days of the week and first day are fixed, and so is its last day once the run is over; a corrected Sale keeps it as sold while it still qualifies.
+
+**Promo Run**:
+One stretch of dates a Promo ran. Running it again makes a new Promo Run with its own dates, so each one's results stay apart.
+_Avoid_: Campaign, re-opening a Promo
+
+**Normal Day**:
+What a Promo Run is compared with: the average of the same weekdays in the 4 weeks before it, leaving out Holidays and days another Promo ran. A run was worth it when the extra Guests over a Normal Day brought in more, after Commission, than its Discounts cost, and the change is bigger than the shop's usual ups and downs.
+_Avoid_: Baseline, regular day
 
 **Happy Hours**:
 The Promo giving 10% off Swedish Massage (1hr) when the Service starts within its hours, the end time included (a 6:00pm start counts when it runs to 6:00pm), valid until the date set under Settings (first set to 2026-11-30). A 2-hour Swedish started in its hours gets 10% off both hours; 1.5 hours gets it on the first hour only, and a third hour pays full price.
@@ -289,7 +297,7 @@ Monday through Sunday for Therapists, Sunday through Saturday for the Receptioni
 The weekly computation of each staff member's pay for one Pay Week, net of Government Deductions and Cash Advance repayment.
 
 **Release**:
-Handing a staff member the net pay of an approved Payroll, all at once or in parts as Sales Cash allows (some today, the rest tomorrow). Each part paid from the shop's cash leaves Sales Cash that day. The Payroll is fully released once the parts reach its net pay; until then it is part released, with the rest still to be released.
+Handing a staff member the net pay of an approved Payroll, all at once or in parts as Sales Cash allows (some today, the rest tomorrow). Each part paid from the shop's cash leaves Sales Cash that day. The Payroll is fully released once the parts reach its net pay; until then it is part released ("Partly paid" on Cash), with the rest still to be released.
 _Avoid_: Payout (that is the refund's payout date), disbursement
 
 **Payslip**:

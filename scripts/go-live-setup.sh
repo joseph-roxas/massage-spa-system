@@ -308,7 +308,7 @@ pause "Press Enter once the run is green."
 
 stage "Your Super Admin login"
 say "Creates your login on the live system. It asks for your name, email and a password."
-note "Email defaults to desiree.ababon@gmail.com. Run this stage again any time to reset the password."
+note "Use <superadmin_email>. Run this stage again with the same email any time to reset the password."
 if confirm "Create the Super Admin on the live database now?"; then
   D1_DATABASE_ID="$D1_DATABASE_ID" npm run admin:create -w API -- --remote
 else

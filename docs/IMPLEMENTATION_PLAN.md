@@ -405,7 +405,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 1. Create Cloudflare account (free); create D1 database, Worker, Pages project.
 2. Create API token; add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` to the GitHub repo secrets.
-3. (Optional, ~₱600/yr) add a domain to Cloudflare and enable Email Routing; verify desiree.ababon@gmail.com as a destination → approval emails start working.
+3. (Optional, ~₱600/yr) add a domain to Cloudflare and enable Email Routing; verify `<superadmin_email>` as a destination → approval emails start working.
 4. Set the Super Admin password on first deploy (seed creates the account with a one-time setup link printed in the deploy log).
 
 ## 13. Open items (flagged, not decided)
@@ -418,7 +418,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-19.** Everything up to §44 (`cr-28`) is merged and deployed; next is §45 (`cr-29`): proposed, not built; production health reports `0049_sick_leave`, and the next migration is `0050`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-19.** Everything up to §44 (`cr-28`) and §46 (`cr-30`) is merged and deployed; §45 (`cr-29`) is built, not merged; production health reports `0050_on_call_differences`, and the next migration is `0052`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -449,7 +449,8 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-26` | §42 | `b9513f6` | `0048`–`0049` | yes |
 | `cr-27` | §43 | `4985e11` | none | yes (2026-12-18) |
 | `cr-28` | §44 | `428c29f` | none | yes (2026-12-19) |
-| `cr-29` | §45 | not built yet | `0050`, if weekdays are added | no |
+| `cr-30` | §46 | `6652ad1` | `0050` | yes (2026-12-19) |
+| `cr-29` | §45 | not merged | `0051` | no |
 
 **Still to do, by date:**
 
@@ -1459,13 +1460,13 @@ Asked 2026-12-18: a what-if report that compares Commission with a daily minimum
 1. No Deploy DB is needed: there is no migration.
 2. Open Reports → Minimum wage what-if with This year chosen. Days from Go-live on are compared one by one there.
 
-## 45. Promo results, and running a Promo again (`cr-29`)
+## 45. Promo results, running a Promo again, and the Therapists' pay on Cash (`cr-29`)
 
-**Status (2026-12-19): start here.** `cr-28` (§44) is merged (`main` `428c29f`) and deployed; `cr-29` starts from it and so far holds this plan update and a Help guide for Sales Cash not going up after a handover is removed from a closed day. **The Promo work below is proposed to the owner, not yet agreed and not built.** Next migration is `0050`.
+**Status (2026-12-19).** Built on `main` `6652ad1`, not merged. Migration `0051_promo_weekdays`. The owner agreed to all of it on 2026-12-19. 333 domain and 320 API tests pass; typecheck, lint and build are clean. Checked in a browser on made-up local data.
 
 Asked 2026-12-19: Happy Hours has ended. Can it run again for other dates, and can each run show whether it brought more Guests than regular days, by how much, whether it was a good choice, and whether and when to run it again, year on year?
 
-**How it works today**
+**How it worked before**
 
 - Settings → Promos → **Add promo** already runs a Promo again with new dates. **Edit** overwrites the dates, percentage and hours of the old run; only the audit log (`promo.update`) keeps them.
 - A Sale keeps the Promo it used (`sales.discount_type = 'promo'`, `discount_ref` = the Promo's id) and its discount, and its Booking keeps `started_at`. Two runs sharing one Promo row can't be told apart by the Sale alone, so each run needs its own row.
@@ -1473,28 +1474,30 @@ Asked 2026-12-19: Happy Hours has ended. Can it run again for other dates, and c
 - Days before Go-live are Daily Summaries: Guests and money for the whole day, with no times and no Discounts by type. They can only support a whole-day comparison.
 - Records start in January 2026, so a year-on-year comparison is possible from 2027, or earlier only if the owner has daily totals for 2025. Whether This year's records accepts an earlier year has not been checked.
 
-**Proposed**
+**Built**
 
-1. **Reports → Promo results** (Super Admin), one row per run: dates, hours, Service, percentage, Guests who used it, and Guests and sales a day against normal, for the Promo's hours and for the whole day. Explained in plain words like §44, with the `summary` and `insights` a Report can already carry.
-2. **Normal** is the average of the same weekdays in the weeks before the run, leaving out Holidays and days another Promo ran. The whole day matters as well as the hours: Guests may only have moved from one hour to another.
-3. **Did it pay?** Discounts given, against what the shop kept from the extra Guests after Commission, which is paid on the Regular Price. Show how many more Guests were needed to break even.
-4. **Verdict:** worth it, not worth it, or too early to tell. A difference no bigger than the shop's usual ups and downs, or a run that is too short, is "too early to tell". The report says it shows what happened, not proof that the Promo caused it.
-5. **When to run it again:** the slowest weekdays and months from the records, and the same dates a year earlier once there are any.
-6. **Run again** on a Promo copies it to a new row with new dates, so the old run keeps its own. Consider refusing date changes on a Promo that has Sales.
-7. **Weekdays** on a Promo, e.g. Tuesday to Thursday only (a new column, every day by default; checked at checkout, on Correct sales and wherever a Promo is priced).
+1. **Reports → Promo results** (Super Admin; `API/src/modules/promoResultsReport.ts`, rules in `packages/domain/src/promo-results.ts`). One row per Promo Run touching the dates chosen, each judged whole, with its verdict, the reasons and a table in words.
+2. **Normal Day** (glossary): the same weekdays in the 4 weeks before, in the run's mix, without Holidays and other Promos' days; 8 weeks shown beside it. Needs two days of each weekday. Guests are counted as Services, as everywhere else.
+3. **Did it pay?** Extra Guests over the run × what the shop usually keeps of a Guest after Commission, against the Discounts given, with the break-even. Discounts from before Go-live aren't recorded, so they are estimated from the days that have them, and said to be.
+4. **Verdict:** too early to tell under 14 open days, or when the change is within the shop's usual ups and downs: the move that 4 in 5 ordinary stretches of the same length stayed within, over the year before. At least 8 such stretches are needed.
+5. **Its hours** are compared only when every week before it has service times, so not for a run starting within 4 weeks of Go-live.
+6. **When to run one again:** slowest weekdays and months of the last year. The same days a year earlier show by themselves once there are any. The Promo is new this year, so that starts in 2027.
+7. **Run again** (Settings → Promos, on one that ended or is off) starts a new row on the same terms.
+8. **Weekdays** on a Promo, every day by default (`promos.weekdays`, a JSON list, 0 = Sunday). Checked in `promoProblem`, so checkout, Catch-up and Correct sales all follow it.
+9. **Locks:** with Sales, the weekdays and first day are fixed besides the terms §46 fixed; the last day can move until the run is over, never to before its last Sale.
+10. **Cash → Pay week, under Therapists:** net pay due, fully paid, partly paid, unpaid (nothing received yet) and what is needed to complete payroll, against the Sales Cash in the shop (`payrollProgress`). Net pay only. The Receptionist sees it; a Reliever sees only the badge.
+11. README has Technical details. The Super Admin's email is a placeholder everywhere but `API/wrangler.toml`, which needs the real one. The admin script now asks for the email every time, with no default.
 
-**To settle with the owner first**
+**Before deploying:** on production, check Happy Hours' first and last day, hours and percentage under Settings → Promos. After this is live its first day can't be changed, and a wrong one gives a wrong result.
 
-- Go-ahead for all of it, or for the report alone.
-- Are there daily totals for 2025 to upload?
-- How many weeks count as normal (proposed: 4, shown beside 8).
-- Should dates on a Promo already used be locked, so that Run again is the only way?
+**After merge and deploy:**
 
-**Check first on production:** the dates and hours Happy Hours really ran. A local copy has them changed from the seed, and `0003_seed_catalogue.sql` is not proof.
+1. Run Deploy all and check that health reports `0051_promo_weekdays`.
+2. Open Reports → Promo results and Cash → Pay week.
 
 ## 46. One way to correct a past Sale and its closed day (`cr-30`)
 
-**Status (2026-12-19).** Built from `main` `428c29f`, before `cr-29` (§45). Not pushed. Migration `0050_on_call_differences`. 320 domain and 315 API tests pass; typecheck, lint and build are clean. Checked in a browser on made-up local data.
+**Status (2026-12-19).** Built from `main` `428c29f`, before `cr-29` (§45). Merged (`main` `6652ad1`) and deployed. Migration `0050_on_call_differences`. 320 domain and 315 API tests pass; typecheck, lint and build are clean. Checked in a browser on made-up local data.
 
 Asked 2026-12-19, after an architecture review: nine corrections each moved a closed day's cash in their own copy of the same code, and the copies disagreed.
 

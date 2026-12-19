@@ -26,6 +26,7 @@ export const REPORTS = [
   'guests',
   'service-times',
   'foc',
+  'promo-results',
   'payroll',
   'bonuses',
   'minimum-wage',

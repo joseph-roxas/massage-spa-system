@@ -191,7 +191,7 @@ export async function handoverState(db: DrizzleD1Database, today: string) {
   const lastWeek = lastCompletedPayWeek(today, 'therapist');
   const [now, weekPayrolls, laundry, petty, topUp] = await Promise.all([
     salesCashNow(db),
-    db.select({ status: payrolls.status, releasedAt: payrolls.releasedAt }).from(payrolls).where(and(eq(payrolls.weekStart, lastWeek.start), eq(payrolls.kind, 'therapist'))),
+    db.select({ id: payrolls.id, status: payrolls.status, net: payrolls.net, releasedAt: payrolls.releasedAt }).from(payrolls).where(and(eq(payrolls.weekStart, lastWeek.start), eq(payrolls.kind, 'therapist'))),
     db
       .select({ createdAt: cashOuts.createdAt })
       .from(cashOuts)
@@ -211,5 +211,5 @@ export async function handoverState(db: DrizzleD1Database, today: string) {
   const reminder = handoverReminder({ today, salesCash: now.amount, payrollReleased, laundryPaid: !!laundry, pettyCashFull });
   const saturday = weekdayOf(today) === 6;
   const dueSince = reminder === 'hand_over' && saturday ? ([laundry?.createdAt, topUp?.createdAt, ...weekPayrolls.map((p) => p.releasedAt)].filter((x): x is string => !!x).sort().at(-1) ?? null) : null;
-  return { now, lastWeek, payrollReleased, laundryPaid: !!laundry, pettyCashFull, reminder, dueSince };
+  return { now, lastWeek, weekPayrolls, payrollReleased, laundryPaid: !!laundry, pettyCashFull, reminder, dueSince };
 }

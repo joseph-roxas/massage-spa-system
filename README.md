@@ -13,6 +13,24 @@ Booking, sales, payroll, staff records, inventory, a phonebook and reporting for
 | `DB/` | Drizzle schema, D1 migrations, seed | Cloudflare D1 |
 | `packages/domain` | Pure business rules (pricing, commission, payroll…) | shared |
 
+## Technical details
+
+| | |
+|---|---|
+| **Layout** | npm workspaces: `UI`, `API`, `DB`, `packages/domain`. TypeScript 5.9, strict. Node 22 or later. |
+| **UI** | React 18, Vite 8, React Router 7, TanStack Query 5, Tailwind 4, ExcelJS (loaded on demand). Cloudflare Pages. |
+| **API** | Hono 4 with Zod 4 validation, 278 endpoints under `/api/v1`. Cloudflare Workers. Pages forwards `/api` to it, so both share one address. |
+| **Database** | Cloudflare D1 (SQLite) through Drizzle 0.45. 65 tables and 52 migrations, the latest `0051_promo_weekdays`. Money is stored in whole centavos. |
+| **Business rules** | `@spa/domain`: plain functions for pricing, pay, tax, leave and permissions, used by both UI and API. |
+| **Login** | Passwords hashed with PBKDF2 (100,000 rounds). 16-hour sessions in a secure cookie; only a hash of the token is stored. Clock-in uses PINs on a marked device. |
+| **Access** | Three roles: Super Admin, Receptionist, Reliever. The same capability list drives the API checks and the menus. |
+| **Audit** | Audited changes are written in the same batch as their log entry, with before, after and reason. |
+| **Scheduled jobs** | 1:00am Manila: recurring Expense and Royalty drafts. 6:00am: Auto Clock-out. |
+| **Live updates** | By polling: the Front Desk every 15 seconds, attendance every 30, Needs Attention every 60. |
+| **Tests** | Vitest: 333 domain and 320 API. API tests run in the Workers runtime against a real local D1 with every migration applied. |
+| **Delivery** | GitHub Actions: CI on pull requests and `main`, separate DB, API and UI deploys, and Deploy all. Production is the only deployed environment. |
+| **Size** | About 14,000 lines of API, 21,000 of UI, 3,750 of domain rules and 10,300 of tests. 13 decision records and a glossary. |
+
 ## Run locally
 
 Requires Node 22+.
@@ -87,4 +105,4 @@ It saves the account and database ids (not the token) to `.deploy.env`, which is
 
 ### Approval emails (optional)
 
-New user requests always appear under **Settings → Users → Pending requests**. To also email them to the Super Admin, add a domain to Cloudflare, enable Email Routing, verify desiree.ababon@gmail.com as a destination, then in `API/wrangler.toml` set `EMAIL_FROM` and uncomment the `[[send_email]]` block. See [ADR 0002](docs/adr/0002-approval-email-admin-only.md).
+New user requests always appear under **Settings → Users → Pending requests**. To also email them to the Super Admin, add a domain to Cloudflare, enable Email Routing, verify `<superadmin_email>` as a destination, then in `API/wrangler.toml` set `EMAIL_FROM` and uncomment the `[[send_email]]` block. See [ADR 0002](docs/adr/0002-approval-email-admin-only.md).

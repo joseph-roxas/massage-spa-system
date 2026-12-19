@@ -1544,10 +1544,12 @@ Left out: GCash Tips recorded late, Relief pay on the Income Statement, Promo re
 1. Done 2026-12-19: health reports `0052_vault_code`.
 2. With a vault: set `VAULT_KEY`, then enter the code under Settings → Business and check it on Cash.
 
-## 48. The Vault Code as a button on Cash, and the cash count moved to Go-live (`cr-32`)
+## 48. The Vault Code as a button on Cash, the cash count moved to Go-live, and unsold cards sold on paper (`cr-32`)
 
-**Status (2026-12-19).** Built on `main` `3002717`, not merged. No migration. 334 domain tests pass; typecheck, lint and build are clean; the API didn't change. Checked in a browser on scratch local data.
+**Status (2026-12-19).** Built on `main` `3002717`, not merged. No migration. 334 domain and 325 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data.
 
 The Vault section on Cash took too much space. It is now a **Vault Code** button with an eye icon at the top of the page, which opens a small window asking for one's own login password. The rules of §47 are unchanged: 30 seconds, every look recorded, no button until a code is saved, never for the Reliever Login. Closing the window forgets the code.
 
 **Count sales cash in the shop** moved from Cash to Settings → Hidden pages → Go-live. It sets where the running Sales Cash starts, and was needed once, on 2026-11-09. Day Close's count corrects the figure from then on, and a second count here replaces it, which can hide missing cash. Counts already saved, the figures and `POST /cash/opening` are unchanged.
+
+**Vouchers → Go-live count** can now mark cards listed as unsold at the shop as sold on paper, used or not, for cards sold before the system that were counted as stock. `POST /vouchers/import` answers 409 `unsold_cards` with the serials until the owner confirms (`unsoldWereSold`). No sale, payment or Royalty is recorded; the cards then behave like any paper Voucher. Cards sold through the system, cancelled, or not yet received are still refused.

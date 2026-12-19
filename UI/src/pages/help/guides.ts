@@ -362,7 +362,7 @@ export const GUIDES: HelpGuide[] = [
     ],
     notes: [
       'Was the cash a tip the Guest paid by GCash? While the day is open, remove the handover and record a GCash tip instead.',
-      'Count the cash that is really in the drawer at Day Close, even when the handover makes it look over.',
+      'Count the cash that is really in the drawer at Day Close, even when the handover makes it look over. Don’t take the handover amount off your count.',
     ],
   },
   {
@@ -379,8 +379,27 @@ export const GUIDES: HelpGuide[] = [
     notes: [
       'On a closed day, the expected cash goes up by that amount and the variance follows. The cash counted stays the same.',
       'If the cash was given to a therapist for a tip sent to your GCash and the day is closed, keep the handover: press Received and write that in the note.',
-      'Still short after removing it? The count may have been typed wrong: see Correct the cash count.',
+      'Sales cash in the shop didn’t go up, or the day now shows short? See Sales cash didn’t go up after removing a handover.',
       'The removal is listed under that day’s Corrections in Correct sales.',
+    ],
+  },
+  {
+    id: 'handover-removed-cash-same',
+    topic: 'Fixing mistakes',
+    title: 'Sales cash didn’t go up after removing a handover',
+    roles: OWNER,
+    steps: [
+      'Ask how much sales cash is in the drawer now, without the petty cash. Compare it with Sales cash in the shop on Cash.',
+      'If they match, stop here. The count already included the money.',
+      'If the drawer has more, by the handover amount, open Correct sales and pick the day of the handover. Its Day Close card should say short by about that amount.',
+      'Press Correct count. Type the cash that was really in the drawer at closing, and a reason such as “Handover pressed by mistake, cash stayed in the drawer”.',
+      'Press Save count. The short goes away. If that is the latest closed day, Sales cash in the shop goes up right away.',
+    ],
+    notes: [
+      'Why: once a day is closed, sales cash starts from what was counted at Day Close. Removing the handover doesn’t change that count. While the day is still open, sales cash goes up as soon as you remove it.',
+      'Was another day closed after it? Check that day’s count too. Sales cash follows the latest closed day.',
+      'If the difference is some other amount, find out why before changing anything. Never type a count just to make the numbers match.',
+      'Don’t use Count sales cash in the shop for this. It leaves that day showing short.',
     ],
   },
   {

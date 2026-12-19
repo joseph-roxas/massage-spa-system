@@ -62,7 +62,8 @@ export const GUIDES: HelpGuide[] = [
     roles: DESK,
     steps: [
       'When the service is done, press Done on the room, then Check out.',
-      'Pick the discount if any. Senior Citizen and PWD need the ID number.',
+      'Check the discount. A promo that fits is picked for you; one that doesn’t is grey, with the reason, such as the wrong service, time or day of the week.',
+      'Senior Citizen and PWD need the ID number.',
       'Enter how the Guest paid: Cash, GCash, or part of each.',
       'For GCash, always type the GCash reference number from the Guest’s phone.',
       'The payment must equal the bill. If the Guest’s GCash includes a tip, enter only the bill here and record the tip after: see “A tip paid by GCash”.',
@@ -162,6 +163,7 @@ export const GUIDES: HelpGuide[] = [
     title: 'Paying therapists their payroll',
     roles: RECEPTIONIST,
     steps: [
+      'Not sure the drawer has enough? Open Cash: Pay week shows how much is still needed and whether the sales cash covers it.',
       'Open Payroll and find the therapist’s approved payroll for last week.',
       'Paying all of it: press Paid in full. Paying some now and the rest later: press Hand over part and type the amount.',
       'Leave Paid from shop cash ticked only when the money came out of the drawer.',
@@ -178,7 +180,7 @@ export const GUIDES: HelpGuide[] = [
     steps: [
       'Sunday to Wednesday: hand over the sales cash whenever it builds up.',
       'Thursday and Friday: don’t hand over unless the owner asks. That cash is kept for payroll, laundry and the petty cash.',
-      'Saturday: hand over once last week’s payroll is paid, laundry is paid and the petty cash is back to ₱800.',
+      'Saturday: hand over once last week’s payroll is paid, laundry is paid and the petty cash is back to ₱800. Pay week on Cash shows what is left to pay.',
       'To hand over, press Hand over cash to the owner on the Front Desk and type the amount you give.',
       'Giving less than the shop should hold? Say why in the note.',
       'The handover shows Waiting for confirmation until the owner presses Received.',
@@ -603,7 +605,8 @@ export const GUIDES: HelpGuide[] = [
     steps: [
       'Open Settings → Promos. Next to a promo that has ended, press Run again.',
       'Set the first and last day, and tick the days of the week, for example Tuesday to Thursday. Press Start this run.',
-      'Open Reports → Promo results. Each run has its own line and its own answer: Worth it, Not worth it, or Too early to tell.',
+      'The Price List and checkout follow the new dates and days by themselves.',
+      'Once it has run, open Reports → Promo results. Each run has its own line and its own answer: Worth it, Not worth it, or Too early to tell.',
       'Read the explanation above the table: guests and sales a day with the promo, against the same weekdays in the 4 and 8 weeks before.',
       'When to run one again names your slowest days and months.',
     ],
@@ -611,6 +614,7 @@ export const GUIDES: HelpGuide[] = [
       'Worth it means the extra guests brought in more, after commission, than the discounts cost. Laundry, supplies and royalty are not counted.',
       'It needs at least 14 open days, and a change bigger than the shop’s usual ups and downs. A short run usually says Too early to tell.',
       'Once a promo has sales, its service, discount, hours, weekdays and first day are fixed. You can move its last day until the run is over.',
+      'For a different discount, hours or service, press Add promo instead. To stop a run early, press Edit and set an earlier last day.',
       'Leave four weeks without a promo before a run, so there are regular days to compare with.',
       'Days before go-live have no service times or promo discounts, so only whole days are compared there.',
     ],
@@ -619,11 +623,11 @@ export const GUIDES: HelpGuide[] = [
     id: 'cash-payroll-left',
     topic: 'Pay and cash advances',
     title: 'How much is still needed to finish payroll',
-    roles: DESK,
+    roles: RECEPTIONIST,
     steps: [
       'Open Cash and look at Pay week, under Therapists.',
       'Net pay due is the whole week’s pay after deductions. Fully paid got all of it.',
-      'Partly paid shows what they got so far and the full amount. Unpaid have received nothing yet.',
+      'Partly paid shows what they got so far and their full pay; Payroll calls this Part released. Unpaid have received nothing yet.',
       'Needed to complete payroll is what is left to hand over: the rest for those partly paid, and everything for those unpaid.',
     ],
     notes: [
@@ -747,7 +751,7 @@ export const GUIDES: HelpGuide[] = [
       'Payments: one payment, its time, guest and GCash reference.',
       'Sales per therapist and Therapist Commission: who did how many services, and what each one earned.',
       'Guests per day and Services by time of day: your busy and slow days and hours.',
-      'Discounts & FOCs: what was given away, and why.',
+      'Discounts & FOCs: every discount and free service given, and why.',
       'Promo results: whether each promo brought more guests and paid for itself.',
       'Payroll and Bonuses: what each person was paid.',
       'Minimum wage what-if: what a guaranteed daily minimum would cost.',

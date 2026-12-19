@@ -1,5 +1,6 @@
 import type { Centavos } from './money';
 import type { HhMm, IsoDate } from './calendar';
+import { weekdayOf } from './payroll';
 
 /** Anything that takes effect on a date and stays until replaced, e.g. a price or a commission rate. */
 export type Effective = { effectiveFrom: IsoDate };
@@ -48,8 +49,26 @@ export type Promo = {
   /** Inclusive on both ends. */
   validFrom: IsoDate;
   validTo: IsoDate;
+  /** Days of the week it runs, 0 = Sunday … 6 = Saturday; every day when left out. */
+  weekdays?: readonly number[];
   active: boolean;
 };
+
+export const EVERY_DAY: readonly number[] = [0, 1, 2, 3, 4, 5, 6];
+export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+/** "every day", "Tuesday to Thursday", "Monday, Wednesday and Friday": the week starts on Monday. */
+export function weekdaysText(days: readonly number[] | undefined): string {
+  const order = [...new Set(days ?? EVERY_DAY)].map((d) => (d + 6) % 7).sort((a, b) => a - b);
+  if (order.length === 7) return 'every day';
+  const names = order.map((d) => WEEKDAY_NAMES[(d + 1) % 7]!);
+  if (names.length > 2 && order.at(-1)! - order[0]! === order.length - 1) return `${names[0]} to ${names.at(-1)}`;
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
+}
+
+/** Whether a Promo runs on this date: within its dates, on one of its weekdays. */
+export const promoRunsOn = (promo: Pick<Promo, 'validFrom' | 'validTo' | 'weekdays'>, date: IsoDate): boolean =>
+  date >= promo.validFrom && date <= promo.validTo && (promo.weekdays ?? EVERY_DAY).includes(weekdayOf(date));
 
 /** "14:00" → "2:00pm". */
 export function clock(t: HhMm): string {
@@ -69,6 +88,7 @@ export function promoProblem(
   if (promo.serviceId !== service.serviceId) return `Only for ${promo.serviceName ?? 'another service'}`;
   if (service.startDate < promo.validFrom) return `Starts ${promo.validFrom}`;
   if (service.startDate > promo.validTo) return `Ended ${promo.validTo}`;
+  if (!promoRunsOn(promo, service.startDate)) return `Only on ${weekdaysText(promo.weekdays)}`;
   // The end time itself counts: Happy Hours to 6:00pm covers a Service starting at 6:00pm.
   if (service.startTime < promo.startTime || service.startTime > promo.endTime) {
     return `Only for services starting ${clock(promo.startTime)}–${clock(promo.endTime)}`;

@@ -1,4 +1,5 @@
 import { Alert, Badge, Card, td, th } from '../components/ui';
+import { weekdaysText } from '@spa/domain';
 import { usePromos, useServices, type Service } from '../lib/catalogue';
 import { clock, duration, longDate, peso, percent } from '../lib/format';
 
@@ -62,7 +63,7 @@ export function PriceListPage() {
             {runningPromos.map((p) => (
               <li key={p.id}>
                 <span className="font-semibold">{p.name}</span>: {percent(p.percentBp)} off {name(p.serviceId)} when the
-                service starts from {clock(p.startTime)} to {clock(p.endTime)}, daily until {longDate(p.validTo)}
+                service starts from {clock(p.startTime)} to {clock(p.endTime)}, {weekdaysText(p.weekdays)} until {longDate(p.validTo)}
                 {p.validFrom > today && ` (starts ${longDate(p.validFrom)})`}
               </li>
             ))}

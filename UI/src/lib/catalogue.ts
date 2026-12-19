@@ -32,9 +32,13 @@ export type Promo = {
   endTime: string;
   validFrom: string;
   validTo: string;
+  /** 0 = Sunday … 6 = Saturday. */
+  weekdays: number[];
   active: boolean;
-  /** It has Sales, so its Service, percentage and hours can't change. */
+  /** It has Sales, so its Service, percentage, hours, weekdays and first day can't change. */
   used: boolean;
+  /** The last day a Sale used it; its last day can't be set before this. */
+  lastUsed: string | null;
 };
 
 export type Room = { id: number; name: string; isFlex: boolean; active: boolean };

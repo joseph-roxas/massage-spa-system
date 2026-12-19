@@ -152,7 +152,9 @@ describe('Reliever Login', () => {
     expect(added.status).toBe(201);
     const audit = await env.DB.prepare(`SELECT acting_staff_id FROM audit_log WHERE actor_user_id = ? AND action = 'dtr.add' ORDER BY id DESC LIMIT 1`).bind(login.id).first<{ acting_staff_id: string | null }>();
     expect(audit?.acting_staff_id).toBe(r);
-    const cash = await json<{ reminder: string; relief: boolean }>(await pc.get('/cash/summary'));
+    const cash = await json<{ reminder: string; relief: boolean; seesPay: boolean; payProgress: unknown }>(await pc.get('/cash/summary'));
+    // Therapists' net pay is not theirs to see, even when there is a Payroll.
+    expect(cash).toMatchObject({ seesPay: false, payProgress: null });
     expect(cash.relief).toBe(true);
 
     // Once the Reliever clocks out, the login stops working.

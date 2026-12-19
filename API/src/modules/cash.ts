@@ -2,8 +2,8 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
-import { businessDayOf, lastCompletedPayWeek, topUpNeeded } from '@spa/domain';
-import { businessDays, cashTransfers, payrolls, staff, users } from '@spa/db';
+import { businessDayOf, can, lastCompletedPayWeek, payrollProgress, topUpNeeded } from '@spa/domain';
+import { businessDays, cashTransfers, payrollReleases, payrolls, staff, users } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { applyCorrection, correctionBody } from '../lib/corrections';
@@ -46,6 +46,24 @@ export const cashRoutes = new Hono<AuthedEnv>()
       db.select({ status: payrolls.status }).from(payrolls).where(and(eq(payrolls.weekStart, receptionistWeek.start), eq(payrolls.kind, 'receptionist'))),
     ]);
     const { now } = state;
+    // Net pay is for whoever handles the Therapists' Payroll; a Reliever sees only whether it is all paid.
+    const seesPay = can(c.var.user.role, 'payroll.therapist.generate');
+    const parts =
+      seesPay && state.weekPayrolls.length
+        ? await db
+            .select({ payrollId: payrollReleases.payrollId, amount: sql<number>`sum(${payrollReleases.amount})` })
+            .from(payrollReleases)
+            .where(inArray(payrollReleases.payrollId, state.weekPayrolls.map((p) => p.id)))
+            .groupBy(payrollReleases.payrollId)
+        : [];
+    const handed = new Map(parts.map((p) => [p.payrollId, Number(p.amount)]));
+    const payProgress = seesPay
+      ? payrollProgress(
+          // One released before part payments existed has no parts and was paid in full.
+          state.weekPayrolls.map((p) => ({ status: p.status, net: p.net, paid: handed.get(p.id) ?? (p.status === 'released' ? Math.max(0, p.net) : 0) })),
+          now.amount,
+        )
+      : null;
     const pettyUsed = await pettyCashUsed(db, petty);
     // What has built up since the last handover; before any, since the latest opening count.
     const since = lastHandover?.createdAt ?? (await db.select({ at: cashTransfers.createdAt }).from(cashTransfers).where(eq(cashTransfers.kind, 'opening')).orderBy(desc(cashTransfers.createdAt)).get())?.at;
@@ -65,6 +83,8 @@ export const cashRoutes = new Hono<AuthedEnv>()
       relief,
       payWeek: state.lastWeek,
       payrollReleased: state.payrollReleased,
+      seesPay,
+      payProgress,
       receptionistPayWeek: receptionistWeek,
       receptionistPaid: receptionistPay.length > 0 && receptionistPay.every((p) => p.status === 'released'),
       laundryPaid: state.laundryPaid,

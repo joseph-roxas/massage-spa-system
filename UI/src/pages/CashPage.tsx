@@ -147,6 +147,42 @@ function PettyUsed({ used }: { used: CashSummary['pettyUsed'] }) {
   );
 }
 
+/** Under Therapists: the week's net pay, who got it, and what is still needed to finish. */
+function PayProgress({ progress }: { progress: CashSummary['payProgress'] }) {
+  if (!progress) return <p className="mt-1 pl-4 text-xs text-stone-500">Payroll not generated yet.</p>;
+  const { net, full, part, unpaid, drafts, needed, short } = progress;
+  const lines: [string, number, number, string?][] = [
+    ['Net pay due', net.count, net.amount],
+    ['Fully paid', full.count, full.amount],
+    ['Partly paid', part.count, part.amount, part.count ? `of ${peso(part.of)}` : undefined],
+    ['Unpaid', unpaid.count, unpaid.amount, unpaid.count ? 'nothing received yet' : undefined],
+  ];
+  return (
+    <div className="mb-3 mt-1 border-l-2 border-stone-100 pl-4 text-sm">
+      <table className="w-full">
+        <tbody>
+          {lines.map(([label, count, amount, hint]) => (
+            <tr key={label} className="align-top">
+              <th scope="row" className="py-0.5 pr-2 text-left font-normal text-stone-600">{label}</th>
+              <td className="py-0.5 pr-2 text-right tabular-nums text-stone-600">{count}</td>
+              <td className="py-0.5 text-right tabular-nums">
+                {peso(amount)}
+                {hint && <span className="block text-xs text-stone-500">{hint}</span>}
+              </td>
+            </tr>
+          ))}
+          <tr className="border-t border-stone-100 align-top font-semibold">
+            <th scope="row" colSpan={2} className="pt-1 pr-2 text-left">Needed to complete payroll</th>
+            <td className="pt-1 text-right tabular-nums">{peso(needed)}</td>
+          </tr>
+        </tbody>
+      </table>
+      {needed > 0 && <p className={`text-xs ${short ? 'text-amber-800' : 'text-teal-800'}`}>{short ? `Sales cash in the shop is ${peso(short)} short.` : 'Enough sales cash in the shop.'}</p>}
+      {drafts > 0 && <p className="text-xs text-stone-500">{drafts === net.count ? 'Not approved yet' : `${drafts} not approved yet`}, so amounts can still change.</p>}
+    </div>
+  );
+}
+
 /** Restarts the running count of Sales Cash from what is actually in the shop, e.g. at go-live. */
 function OpeningForm({ onDone }: { onDone: () => void }) {
   const save = useCashAction();
@@ -247,6 +283,7 @@ export function CashPage() {
             <p className="text-sm">
               Therapists, week of {longDate(s.payWeek.start)} {s.payrollReleased ? <Badge tone="teal">paid</Badge> : <Badge tone="amber">not all paid</Badge>}
             </p>
+            {s.seesPay && <PayProgress progress={s.payProgress} />}
             <p className="mt-1 text-sm">
               Receptionist, week of {longDate(s.receptionistPayWeek.start)} {s.receptionistPaid ? <Badge tone="teal">paid</Badge> : <Badge tone="amber">not paid</Badge>}
             </p>

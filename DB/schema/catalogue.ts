@@ -69,6 +69,8 @@ export const promos = sqliteTable(
     /** Inclusive dates. */
     validFrom: text('valid_from').notNull(),
     validTo: text('valid_to').notNull(),
+    /** Days of the week it runs, 0 = Sunday … 6 = Saturday. */
+    weekdays: text('weekdays', { mode: 'json' }).$type<number[]>().notNull().default([0, 1, 2, 3, 4, 5, 6]),
     active: integer('active', { mode: 'boolean' }).notNull().default(true),
     createdAt: text('created_at').notNull(),
   },

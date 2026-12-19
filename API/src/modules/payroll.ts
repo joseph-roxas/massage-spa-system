@@ -71,6 +71,7 @@ import { statementFor } from './finance';
 import type { AuthedEnv } from '../env';
 import { pastPayslipsOf } from './backfill';
 import { auditInsert } from '../lib/audit';
+import { applyCorrection, correctionBody } from '../lib/corrections';
 import { openDayFor, requireOpenDay } from '../lib/business-days';
 import { fail, invalidInput } from '../lib/http';
 import { contributionRates, weeklyDeductions } from '../lib/contributions';
@@ -1069,31 +1070,22 @@ export const payrollRoutes = new Hono<AuthedEnv>()
   .post(
     '/payroll-releases/:id/not-from-shop',
     requireCapability('day.reopen'),
-    zValidator('json', z.object({ reason: z.string().trim().min(3, 'Give a short reason.').max(300) }), invalidInput),
+    zValidator('json', correctionBody({}), invalidInput),
     async (c) => {
       const db = c.var.db;
       const release = await db.select().from(payrollReleases).where(eq(payrollReleases.id, c.req.param('id'))).get();
       if (!release) return fail(c, 404, 'not_found', 'Release not found.');
       if (!release.cashTransferId) return fail(c, 409, 'not_from_shop', 'This release is already recorded as not from the shop’s cash.');
       const transfer = await db.select().from(cashTransfers).where(eq(cashTransfers.id, release.cashTransferId)).get();
-      const day = transfer ? await db.select().from(businessDays).where(eq(businessDays.date, transfer.businessDay)).get() : undefined;
-      const closed = day?.closedAt && day.expectedCash !== null && day.countedCash !== null ? day : null;
-      const dayAfter = closed ? { expectedCash: closed.expectedCash! + release.amount, variance: closed.countedCash! - (closed.expectedCash! + release.amount) } : null;
-      await db.batch([
-        db.update(payrollReleases).set({ cashTransferId: null }).where(eq(payrollReleases.id, release.id)),
-        ...(transfer ? [db.delete(cashTransfers).where(eq(cashTransfers.id, transfer.id))] : []),
-        ...(closed && dayAfter ? [db.update(businessDays).set(dayAfter).where(eq(businessDays.date, closed.date))] : []),
-        auditInsert(db, {
-          actorUserId: c.var.user.id,
-          action: 'payroll.release_not_from_shop',
-          entity: 'payroll',
-          entityId: release.payrollId,
-          before: { release, transfer, day: closed ? { expectedCash: closed.expectedCash, variance: closed.variance } : null },
-          after: { cashTransferId: null, day: dayAfter },
-          reason: c.req.valid('json').reason,
-        }),
-      ]);
-      return c.json({ ok: true });
+      return applyCorrection(c, c.req.valid('json'), {
+        businessDay: transfer?.businessDay ?? release.businessDay,
+        move: { cash: transfer ? release.amount : 0, gcash: 0 },
+        statements: [
+          db.update(payrollReleases).set({ cashTransferId: null }).where(eq(payrollReleases.id, release.id)),
+          ...(transfer ? [db.delete(cashTransfers).where(eq(cashTransfers.id, transfer.id))] : []),
+        ],
+        audit: { action: 'payroll.release_not_from_shop', entity: 'payroll', entityId: release.payrollId, before: { release, transfer }, after: { cashTransferId: null } },
+      });
     },
   )
 
@@ -1241,32 +1233,22 @@ export const payrollRoutes = new Hono<AuthedEnv>()
   .post(
     '/cash-advances/:id/not-from-shop',
     requireCapability('day.reopen'),
-    zValidator('json', z.object({ reason: z.string().trim().min(3, 'Give a short reason.').max(300) }), invalidInput),
+    zValidator('json', correctionBody({}), invalidInput),
     async (c) => {
       const db = c.var.db;
       const row = await db.select().from(cashAdvances).where(eq(cashAdvances.id, c.req.param('id'))).get();
       if (!row) return fail(c, 404, 'not_found', 'Cash Advance not found.');
       if (!row.cashOutId) return fail(c, 409, 'not_from_shop', 'This Cash Advance is already recorded as not from the shop’s cash.');
       const out = await db.select().from(cashOuts).where(eq(cashOuts.id, row.cashOutId)).get();
-      const day = out ? await db.select().from(businessDays).where(eq(businessDays.date, out.businessDay)).get() : undefined;
-      const closed = day?.closedAt && day.expectedCash !== null && day.countedCash !== null ? day : null;
-      const amount = out?.amount ?? 0;
-      const dayAfter = closed ? { expectedCash: closed.expectedCash! + amount, variance: closed.countedCash! - (closed.expectedCash! + amount) } : null;
-      await db.batch([
-        db.update(cashAdvances).set({ cashOutId: null }).where(eq(cashAdvances.id, row.id)),
-        ...(out ? [db.delete(cashOuts).where(eq(cashOuts.id, out.id))] : []),
-        ...(closed && dayAfter ? [db.update(businessDays).set(dayAfter).where(eq(businessDays.date, closed.date))] : []),
-        auditInsert(db, {
-          actorUserId: c.var.user.id,
-          action: 'cash_advance.not_from_shop',
-          entity: 'cash_advance',
-          entityId: row.id,
-          before: { advance: row, cashOut: out, day: closed ? { expectedCash: closed.expectedCash, variance: closed.variance } : null },
-          after: { cashOutId: null, day: dayAfter },
-          reason: c.req.valid('json').reason,
-        }),
-      ]);
-      return c.json({ ok: true });
+      return applyCorrection(c, c.req.valid('json'), {
+        businessDay: out?.businessDay ?? row.businessDay,
+        move: { cash: out?.amount ?? 0, gcash: 0 },
+        statements: [
+          db.update(cashAdvances).set({ cashOutId: null }).where(eq(cashAdvances.id, row.id)),
+          ...(out ? [db.delete(cashOuts).where(eq(cashOuts.id, out.id))] : []),
+        ],
+        audit: { action: 'cash_advance.not_from_shop', entity: 'cash_advance', entityId: row.id, before: { advance: row, cashOut: out }, after: { cashOutId: null } },
+      });
     },
   )
 

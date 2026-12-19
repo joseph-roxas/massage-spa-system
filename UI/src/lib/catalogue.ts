@@ -33,6 +33,8 @@ export type Promo = {
   validFrom: string;
   validTo: string;
   active: boolean;
+  /** It has Sales, so its Service, percentage and hours can't change. */
+  used: boolean;
 };
 
 export type Room = { id: number; name: string; isFlex: boolean; active: boolean };

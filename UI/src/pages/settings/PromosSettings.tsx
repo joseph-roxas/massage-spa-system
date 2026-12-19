@@ -4,7 +4,7 @@ import { usePromos, useSave, useServices, type Promo } from '../../lib/catalogue
 import { clock, longDate, percent, todayManila } from '../../lib/format';
 import { TimeInput } from '../../components/TimeInput';
 
-type Draft = Omit<Promo, 'id' | 'percentBp'> & { percent: string };
+type Draft = Omit<Promo, 'id' | 'percentBp' | 'used'> & { percent: string };
 
 function PromoForm({ promo, onDone }: { promo?: Promo; onDone: () => void }) {
   const services = useServices();
@@ -19,7 +19,7 @@ function PromoForm({ promo, onDone }: { promo?: Promo; onDone: () => void }) {
     active: promo?.active ?? true,
   });
   const save = useSave(
-    (body: Omit<Promo, 'id'>) => (promo ? { path: `/catalogue/promos/${promo.id}`, method: 'PUT', body } : { path: '/catalogue/promos', body }),
+    (body: Omit<Promo, 'id' | 'used'>) => (promo ? { path: `/catalogue/promos/${promo.id}`, method: 'PUT', body } : { path: '/catalogue/promos', body }),
     'catalogue',
   );
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -33,13 +33,14 @@ function PromoForm({ promo, onDone }: { promo?: Promo; onDone: () => void }) {
   return (
     <FormPanel onSubmit={submit}>
       {save.error && <Alert>{save.error.message}</Alert>}
+      {promo?.used && <p className="text-sm text-stone-600">This promo already has sales, so its service, discount and hours are fixed. For different terms, add a new promo.</p>}
       <div className="grid grid-cols-4 gap-3">
         <Field label="Promo name">
           <Input required value={d.name} onChange={(e) => set('name', e.target.value)} />
         </Field>
         <div className="col-span-2">
           <Field label="Service">
-            <Select required value={d.serviceId} onChange={(e) => set('serviceId', e.target.value)}>
+            <Select required disabled={promo?.used} value={d.serviceId} onChange={(e) => set('serviceId', e.target.value)}>
               <option value="">Choose…</option>
               {services.data?.services.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -50,13 +51,13 @@ function PromoForm({ promo, onDone }: { promo?: Promo; onDone: () => void }) {
           </Field>
         </div>
         <Field label="Discount (%)">
-          <Input type="number" min={0.01} max={100} step={0.01} required value={d.percent} onChange={(e) => set('percent', e.target.value)} />
+          <Input type="number" min={0.01} max={100} step={0.01} required disabled={promo?.used} value={d.percent} onChange={(e) => set('percent', e.target.value)} />
         </Field>
         <Field label="Service starts from" hint="Inclusive">
-          <TimeInput required value={d.startTime} onChange={(v) => set('startTime', v)} />
+          <TimeInput required disabled={promo?.used} value={d.startTime} onChange={(v) => set('startTime', v)} />
         </Field>
         <Field label="…up to" hint="Inclusive: a 6:00 PM end means a 6:00 PM start still counts">
-          <TimeInput required value={d.endTime} onChange={(v) => set('endTime', v)} />
+          <TimeInput required disabled={promo?.used} value={d.endTime} onChange={(v) => set('endTime', v)} />
         </Field>
         <Field label="First day">
           <Input type="date" required value={d.validFrom} onChange={(e) => set('validFrom', e.target.value)} />

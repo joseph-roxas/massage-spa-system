@@ -35,7 +35,7 @@ export function Field({ label, hint, invalid, children }: { label: string; hint?
 
 /** Every box to type in or pick from: a clear border so it stands out from the page. */
 export const CONTROL_LOOK =
-  'rounded-md border border-stone-400 bg-white text-sm text-stone-900 shadow-sm outline-none placeholder:text-stone-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20';
+  'rounded-md border border-stone-400 bg-white text-sm text-stone-900 shadow-sm outline-none placeholder:text-stone-400 disabled:bg-stone-100 disabled:text-stone-500 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20';
 const has = (extra: string, prefix: string) => extra.split(/\s+/).some((c) => c.startsWith(prefix));
 
 /** The box's look, then the caller's classes; a width, height or padding from the caller replaces the default. */

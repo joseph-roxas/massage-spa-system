@@ -2,6 +2,7 @@ import { Fragment, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, td, th } from '../../components/ui';
+import { CorrectionForm, CountFollowUp, type CountCheck } from '../../components/CorrectionForm';
 import { Modal } from '../../components/Modal';
 import { api } from '../../lib/api';
 import { useCan } from '../../lib/auth';
@@ -169,6 +170,8 @@ type LedgerRow = { id: string; entry: keyof typeof ENTRY_LABEL; amount: number; 
 function History({ person }: { person: Balance }) {
   const act = usePayrollAction();
   const canMove = useCan('day.reopen');
+  const [moving, setMoving] = useState<string | null>(null);
+  const [check, setCheck] = useState<CountCheck | null>(null);
   const { data } = useQuery({
     queryKey: ['cash-advances', 'history', person.staffId],
     queryFn: () => api<{ ledger: LedgerRow[]; advances: CashAdvance[] }>(`/cash-advances?staffId=${person.staffId}`),
@@ -179,11 +182,12 @@ function History({ person }: { person: Balance }) {
   return (
     <div className="px-3 pb-3">
       {act.error && <Alert>{act.error.message}</Alert>}
+      {check && <CountFollowUp key={`${check.day}:${check.variance}`} check={check} onDone={() => setCheck(null)} />}
       <ul className="divide-y divide-stone-100 rounded-md border border-stone-200 bg-white text-sm">
         {data.ledger.map((l) => {
           const advance = data.advances.find((a) => a.id === l.cashAdvanceId);
           return (
-            <li key={l.id} className="flex items-center gap-3 px-3 py-2">
+            <li key={l.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
               <span className="w-32 text-stone-500">{longDate(advance?.businessDay ?? l.createdAt.slice(0, 10))}</span>
               <span className="flex-1">
                 {ENTRY_LABEL[l.entry]}
@@ -197,12 +201,7 @@ function History({ person }: { person: Balance }) {
                 <button
                   type="button"
                   className="text-xs text-stone-500 underline"
-                  onClick={() => {
-                    const reason = prompt(
-                      `Record this ${peso(advance.amount)} Cash Advance as not paid out of the shop’s cash? Sales Cash goes back up by ${peso(advance.amount)}; what ${person.displayName} owes stays. Give a short reason:`,
-                    );
-                    if (reason && reason.trim().length >= 3) act.mutate({ path: `/cash-advances/${advance.id}/not-from-shop`, body: { reason } });
-                  }}
+                  onClick={() => (setMoving(advance.id), setCheck(null))}
                 >
                   Not from the shop’s cash
                 </button>
@@ -215,6 +214,19 @@ function History({ person }: { person: Balance }) {
                 >
                   Remove
                 </button>
+              )}
+              {advance && moving === advance.id && (
+                <div className="w-full">
+                  <CorrectionForm
+                    title={`${peso(advance.amount)} Cash Advance, not paid out of the shop’s cash`}
+                    note={`What ${person.displayName} owes stays.`}
+                    day={advance.businessDay}
+                    path={`/cash-advances/${advance.id}/not-from-shop`}
+                    body={{}}
+                    onCancel={() => setMoving(null)}
+                    onSaved={(left) => (setMoving(null), setCheck(left))}
+                  />
+                </div>
               )}
             </li>
           );

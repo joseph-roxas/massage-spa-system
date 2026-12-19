@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { staff } from './staff';
 import { users } from './users';
 
@@ -62,10 +62,31 @@ export const cashOuts = sqliteTable(
     staffId: text('staff_id').references(() => staff.id),
     /** Laundry Breakdown: JSON [{ day, amount }], the days this payment covers; `amount` is their total. Null for other Cash-outs and older Laundry. */
     breakdownJson: text('breakdown_json'),
+    /** On-call pay still owed for an earlier Business Day (an On-call Difference): the day it pays for. `businessDay` is the day the cash left. */
+    forDay: text('for_day'),
     createdAt: text('created_at').notNull(),
     createdBy: text('created_by').references(() => users.id),
   },
   (t) => [index('cash_outs_day_idx').on(t.businessDay)],
+);
+
+/**
+ * On-call Differences: what correcting a closed day's Sales changed in an On-call Therapist's Commission after
+ * Day Close had paid it, less what was paid since. Above zero is still owed, from the Front Desk; below zero was
+ * overpaid, shown but never collected.
+ */
+export const onCallDifferences = sqliteTable(
+  'on_call_differences',
+  {
+    staffId: text('staff_id')
+      .notNull()
+      .references(() => staff.id),
+    businessDay: text('business_day').notNull(),
+    /** Centavos. */
+    amount: integer('amount').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.staffId, t.businessDay] })],
 );
 
 /**

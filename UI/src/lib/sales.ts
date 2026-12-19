@@ -60,6 +60,8 @@ export const FORM_CASH_OUTS = {
 } as const;
 
 export type CashOut = {
+  /** On-call pay for an earlier day, given after a correction; null for what Day Close paid. */
+  forDay: string | null;
   id: string;
   businessDay: string;
   category: keyof typeof CASH_OUT_CATEGORIES;

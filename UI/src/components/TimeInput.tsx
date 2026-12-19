@@ -31,6 +31,7 @@ export function TimeInput({
   onChange,
   required,
   autoFocus,
+  disabled,
   className = '',
   label = 'Time',
   defaultPeriod = 'PM',
@@ -39,6 +40,7 @@ export function TimeInput({
   onChange: (value: string) => void;
   required?: boolean;
   autoFocus?: boolean;
+  disabled?: boolean;
   className?: string;
   label?: string;
   /** Before anything is picked; the shop's hours are mostly afternoon and evening. */
@@ -63,7 +65,7 @@ export function TimeInput({
 
   return (
     <span role="group" aria-label={label} className={`flex w-full gap-1 ${className}`}>
-      <select aria-label="Hour" className={PART} required={required} autoFocus={autoFocus} value={draft.h} onChange={(e) => set({ h: e.target.value })}>
+      <select aria-label="Hour" className={PART} disabled={disabled} required={required} autoFocus={autoFocus} value={draft.h} onChange={(e) => set({ h: e.target.value })}>
         <option value="">--</option>
         {HOURS.map((h) => (
           <option key={h} value={h}>
@@ -71,7 +73,7 @@ export function TimeInput({
           </option>
         ))}
       </select>
-      <select aria-label="Minute" className={PART} required={required} value={draft.m} onChange={(e) => set({ m: e.target.value })}>
+      <select aria-label="Minute" className={PART} disabled={disabled} required={required} value={draft.m} onChange={(e) => set({ m: e.target.value })}>
         <option value="">--</option>
         {MINUTES.map((m) => (
           <option key={m} value={m}>
@@ -79,7 +81,7 @@ export function TimeInput({
           </option>
         ))}
       </select>
-      <select aria-label="AM or PM" className={PART} value={draft.p} onChange={(e) => set({ p: e.target.value as Period })}>
+      <select aria-label="AM or PM" className={PART} disabled={disabled} value={draft.p} onChange={(e) => set({ p: e.target.value as Period })}>
         <option value="AM">AM</option>
         <option value="PM">PM</option>
       </select>

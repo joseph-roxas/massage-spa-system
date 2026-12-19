@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { BrandMark } from '../../components/Brand';
 import { Alert, Badge, Button, Checkbox, Field, Input, td, th } from '../../components/ui';
+import { CorrectionForm, CountFollowUp, type CountCheck } from '../../components/CorrectionForm';
 import { useCan } from '../../lib/auth';
 import { longDate, parsePesos, peso, pesosText } from '../../lib/format';
 import {
@@ -369,6 +370,8 @@ export function PayslipPage() {
   const canApprove = useCan(kind === 'therapist' ? 'payroll.therapist.approve' : 'payroll.receptionist.manage');
   const canCorrect = useCan('day.reopen');
   const [fromShopCash, setFromShopCash] = useState(true);
+  const [moving, setMoving] = useState<string | null>(null);
+  const [check, setCheck] = useState<CountCheck | null>(null);
 
   if (error) return <Alert>{error.message}</Alert>;
   if (!data) return null;
@@ -424,6 +427,7 @@ export function PayslipPage() {
         </div>
       </div>
       {act.error && <Alert>{act.error.message}</Alert>}
+      {check && <CountFollowUp key={`${check.day}:${check.variance}`} check={check} onDone={() => setCheck(null)} />}
       {p.status !== 'draft' && p.releases.length > 0 && (
         <section className="rounded-lg border border-stone-200 bg-white p-4 text-sm print:hidden">
           <p className="font-semibold">
@@ -439,14 +443,20 @@ export function PayslipPage() {
                   <button
                     type="button"
                     className="ml-3 text-teal-800 underline"
-                    disabled={act.isPending}
-                    onClick={() => {
-                      const reason = prompt(`${peso(r.amount)} was paid another way, not from the shop’s sales cash. Sales Cash gets it back. Why?`);
-                      if (reason && reason.trim().length >= 3) act.mutate({ path: `/payroll-releases/${r.id}/not-from-shop`, body: { reason } });
-                    }}
+                    onClick={() => (setMoving(r.id), setCheck(null))}
                   >
                     Not from the shop’s cash
                   </button>
+                )}
+                {moving === r.id && (
+                  <CorrectionForm
+                    title={`${peso(r.amount)} was paid another way, not from the shop’s cash`}
+                    day={r.businessDay}
+                    path={`/payroll-releases/${r.id}/not-from-shop`}
+                    body={{}}
+                    onCancel={() => setMoving(null)}
+                    onSaved={(left) => (setMoving(null), setCheck(left))}
+                  />
                 )}
               </li>
             ))}

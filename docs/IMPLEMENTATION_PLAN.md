@@ -142,7 +142,8 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 - `payments` — sale_id, method (`cash|gcash`), amount, gcash_ref (required for gcash). `voucher_payments` is the same for a voucher_sale_id.
 - `vouchers` — serial (unique), service_id, voucher_sale_id (null if imported), is_free (6th of bundle), status (`unused|redeemed|voided`), redeemed_sale_id, imported (bool, go-live).
 - `voucher_sales` — buyer_name/phone (optional), service_id, qty_paid, qty_free, unit_price (snapshot), total, business_day, status (`paid|voided`).
-- `cash_outs` — business_day, amount, purpose, category, recorded_by. (On-call therapist same-day pay is a Cash-out of category `on_call_commission`; a GCash Tip is category `gcash_tip`, source `sales`, with its reference in the purpose.)
+- `cash_outs` — business_day, amount, purpose, category, recorded_by, for_day (the earlier day an On-call Difference was paid for, else null). (On-call therapist same-day pay is a Cash-out of category `on_call_commission`; a GCash Tip is category `gcash_tip`, source `sales`, with its reference in the purpose.)
+- `on_call_differences` — staff_id, business_day, amount, updated_at. What corrections left owed to an On-call Therapist for a closed day (above 0) or overpaid (below 0).
 
 **Payroll**
 - Pay Weeks are not stored; a Payroll names its week by `week_start` (the Sunday).
@@ -955,7 +956,7 @@ Grilled with the owner on 2026-11-11 (two rounds). Built on `cr-6` on top of 16.
 
 **17.6 Payments report** (`payments`): one line per payment, Services and Vouchers, with date and time, Guest (Walk-in guest if none), what it paid for, Cash or GCash, amount, and the GCash reference. A split bill is two lines. Nov 2-8 lines show when the Service ended. Filters: From/To, Guest (contains), Payment. Totals for Cash, GCash and both. Super Admin and Receptionist any dates; Reliever today only.
 
-**17.7 Correct service** on Correct sales (`POST /sales/correct-service`, Super Admin): same start, the new Service's length and price; Senior/PWD and Complimentary kept, a Promo checked again; Commission follows the new Service. The difference moves the cash payment and a closed day's expected cash, like Correct start time. Refused for a Voucher sale, a sale with Top-ups, or once that week's Payroll is approved. Audit `sale.correct_service`.
+**17.7 Correct service** on Correct sales (`POST /sales/correct-service`, Super Admin): same start, the new Service's length and price; Senior/PWD and Complimentary kept, a Promo kept as sold while the Sale still qualifies (§46); Commission follows the new Service. The difference moves the cash payment and a closed day's expected cash, like Correct start time. Refused for a Voucher sale, a sale with Top-ups, or once that week's Payroll is approved. Audit `sale.correct_service`.
 
 **17.8 Hand over banner by weekday** (`handoverReminder`). Thursday and Friday hold. Saturday turns red once last week's Therapist Payroll is released, Laundry is paid that week and petty cash is back at ₱800. Sunday to Wednesday are red whenever there is Sales Cash, with no Payroll check, so a handover can happen several times a week. A Reliever is unchanged. The Petty Cash Top-up moves from Sunday/Monday to Saturday.
 
@@ -1456,3 +1457,26 @@ Asked 2026-12-18: a what-if report that compares Commission with a daily minimum
 
 1. No Deploy DB is needed: there is no migration.
 2. Open Reports → Minimum wage what-if with This year chosen. Days from Go-live on are compared one by one there.
+
+## 46. One way to correct a past Sale and its closed day (`cr-30`)
+
+**Status (2026-12-19).** Built from `main` `428c29f`, before `cr-29` (§45). Not pushed. Migration `0050_on_call_differences`. 320 domain and 315 API tests pass; typecheck, lint and build are clean. Checked in a browser on made-up local data.
+
+Asked 2026-12-19, after an architecture review: nine corrections each moved a closed day's cash in their own copy of the same code, and the copies disagreed.
+
+1. **One closed-day step** (`applyCorrection`, `API/src/lib/corrections.ts`) for start time, Service, Added time, remove Service, add Service, payment method, Payroll or a Cash Advance not from the shop's cash, and a handover removed. Expected cash and GCash move, the count never does, and the variance follows (`movedDay`, `packages/domain/src/day-close.ts`). Correct room moves no money and is not part of it. The Correct sales routes moved from `sales.ts` to `API/src/modules/corrections.ts`, same paths.
+2. **Preview before saving.** Every correction takes `preview: true` and answers with the Sale, the day and any On-call Difference before and after, worked out by the same code that saves, and a `token`. Saving sends it back as `previewed`; if the Sale or the day changed meanwhile the answer is 409 `preview_stale` and the page shows the new figures. The pages do no sums of their own (`UI/src/components/CorrectionForm.tsx`).
+3. **Correct count is offered, never filled in**, when a correction leaves the day short or over. It has its own amount and reason.
+4. **A Sale keeps the Promo and percentage it was sold with**, even if the Promo was since re-dated or switched off, while the real Service and start time still qualify. A Sale with no Discount can still pick up a Promo it missed.
+5. **On-call Difference** (glossary). When a correction changes the Commission of an On-call Therapist the Day Close already paid, that day's Cash-out stays as recorded. More owed: the Front Desk shows it (`GET /on-call-pay`), and Paid (`POST /on-call-pay {staffId, day, amount}`) records a Cash-out today from Sales Cash with `for_day`. Overpaid: shown to the Super Admin, never collected. Closing a reopened day again settles it. Only corrections made after this is live count.
+6. **Draft Payrolls update themselves** when a correction changes their week. An approved Payroll still blocks a change of Commission.
+7. **A Promo with Sales keeps its terms:** Service, percentage and hours are fixed (409 `promo_used`); name, dates and Active can change. `GET /promos` adds `used`.
+8. Correct payment takes several lines in one request (`lines: [...]`); the old one-line form still works.
+9. Tests: `API/test/corrections.test.ts`, and `movedDay` and `differenceAfterClose` in the domain. Help has two new guides.
+
+Left out: GCash Tips recorded late, Relief pay on the Income Statement, Promo results (§45).
+
+**After merge and deploy:**
+
+1. Run Deploy all (it has a migration) and check that health reports `0050_on_call_differences`.
+2. Rebase `cr-29` onto `main`.

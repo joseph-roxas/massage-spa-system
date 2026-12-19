@@ -5,7 +5,7 @@ import { Modal } from '../components/Modal';
 import { useCan, useCurrentUser } from '../lib/auth';
 import { manilaTime } from '../lib/attendance';
 import { duration, longDate, peso } from '../lib/format';
-import { guestLabel, isNamedReservation, useBoard, useDeskAction, useReliefOwed, type Board, type Booking } from '../lib/front-desk';
+import { guestLabel, isNamedReservation, useBoard, useDeskAction, useOnCallOwed, useReliefOwed, type Board, type Booking } from '../lib/front-desk';
 import { useDayAction } from '../lib/sales';
 import { AddOnCallDialog } from './front-desk/AddOnCallDialog';
 import { CancelAddedDialog } from './front-desk/CancelAddedDialog';
@@ -333,6 +333,33 @@ function ReliefPayPrompt() {
   );
 }
 
+/** An On-call Therapist a correction left owed: paid once they are here, as pay for that earlier day. */
+function OnCallPayPrompt() {
+  const { data } = useOnCallOwed();
+  const pay = useDayAction();
+  const owed = data?.owed ?? [];
+  if (!owed.length) return null;
+  return (
+    <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+      {pay.error && <Alert>{pay.error.message}</Alert>}
+      {owed.map((o) => (
+        <div key={`${o.staffId}:${o.day}`} className="flex flex-wrap items-center gap-3">
+          <span className="flex-1">
+            Pay <span className="font-semibold">{o.displayName}</span> {peso(o.amount)} more for {longDate(o.day)}, from Sales Cash. The owner corrected a sale that day. Press Paid once you give the cash.
+          </span>
+          <Button
+            className="h-8 px-3"
+            disabled={pay.isPending}
+            onClick={() => confirm(`Did you give ${o.displayName} ${peso(o.amount)} in cash?`) && pay.mutate({ path: '/on-call-pay', body: { staffId: o.staffId, day: o.day, amount: o.amount } })}
+          >
+            Paid {peso(o.amount)}
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Today's numbers, big enough to read from across the desk. */
 function TodayStrip({ today, onTurnedAway }: { today: Board['today']; onTurnedAway: () => void }) {
   return (
@@ -440,6 +467,7 @@ function FrontDeskBoard() {
         </div>
       )}
       {canPayRelief && <ReliefPayPrompt />}
+      {canPayRelief && <OnCallPayPrompt />}
       {board.birthdays.length > 0 && (
         <div className="rounded-lg border-2 border-pink-300 bg-gradient-to-r from-pink-50 to-amber-50 px-4 py-3 text-lg font-semibold text-pink-900">
           🎂 Today is {board.birthdays.join(' and ')}’s birthday. Greet {board.birthdays.length === 1 ? 'them' : 'them all'} and celebrate! 🎉

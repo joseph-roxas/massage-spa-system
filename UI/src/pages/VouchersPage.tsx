@@ -4,6 +4,7 @@ import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, SearchIn
 import { useCan } from '../lib/auth';
 import { useServices } from '../lib/catalogue';
 import { longDate, peso, todayManila } from '../lib/format';
+import { ApiError } from '../lib/api';
 import { useDayAction } from '../lib/sales';
 import { useEndorsements, useVouchers, useVoucherSales, VOUCHER_STATUS_LABELS } from '../lib/vouchers';
 import { SellVouchersDialog } from './front-desk/SellVouchersDialog';
@@ -151,6 +152,11 @@ function CountForm({ onDone }: { onDone: () => void }) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    send(false);
+  }
+
+  /** `unsoldWereSold`: the owner confirmed that cards listed as unsold were sold on paper. */
+  function send(unsoldWereSold: boolean) {
     setDone(null);
     save.mutate(
       {
@@ -161,12 +167,16 @@ function CountForm({ onDone }: { onDone: () => void }) {
           state,
           ...(state !== 'in_shop' ? { isFree, buyerName: buyerName || undefined, soldOn: soldOn || undefined } : {}),
           ...(state === 'used_before_golive' ? { usedOn: usedOn || undefined, note: note || undefined } : {}),
+          unsoldWereSold,
         },
       },
       {
         onSuccess: (res) => {
           setDone((res as { imported?: number }).imported ?? 0);
           setNumbers('');
+        },
+        onError: (err) => {
+          if (err instanceof ApiError && err.code === 'unsold_cards' && confirm(`${err.message}\n\nMark them as sold${isFree ? ', as free (5+1) vouchers' : ''}${buyerName ? `, to ${buyerName}` : ''}? They leave the unsold cards and no sale is recorded. This can’t be undone here.`)) send(true);
         },
       },
     );
@@ -177,7 +187,7 @@ function CountForm({ onDone }: { onDone: () => void }) {
       {save.error && <Alert>{save.error.message}</Alert>}
       {done !== null && !save.error && <Alert tone="success">{done} card(s) saved.</Alert>}
       <p className="text-sm text-stone-600">
-        Go-live count, one service at a time. Enter card numbers and ranges, e.g. <span className="font-mono">93-142, 150</span>. Paper vouchers sold before the system are not counted as sales again. To mark a range you already counted as used, enter it again as &ldquo;Sold on paper, already used&rdquo;.
+        Go-live count, one service at a time. Enter card numbers and ranges, e.g. <span className="font-mono">93-142, 150</span>. Paper vouchers sold before the system are not counted as sales again. Cards listed as unsold that were really sold on paper can be marked here too, after you confirm. To mark a range you already counted as used, enter it again as &ldquo;Sold on paper, already used&rdquo;.
       </p>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Service">

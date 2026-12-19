@@ -61,6 +61,36 @@ describe('Business name and logo', () => {
   });
 });
 
+describe('Cards counted as unsold that were sold on paper', () => {
+  it('are marked as sold once confirmed, with no sale recorded, and redeem as paper Vouchers', async () => {
+    const admin = await loggedIn('super_admin');
+    const { services } = await json<{ services: { id: string; voucherEligible: boolean; voucherPrefix: string | null }[] }>(await admin.get('/catalogue/services'));
+    const service = services.find((s) => s.voucherEligible && s.voucherPrefix)!;
+    const card = async (n: number) => json<Record<string, unknown>>(await admin.get(`/vouchers/${service.voucherPrefix}-${n}`));
+    const send = (body: object) => admin.post('/vouchers/import', { serviceId: service.id, ...body });
+    const sales = async () => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM voucher_sales`).first<{ n: number }>())!.n;
+    const before = await sales();
+    expect((await send({ numbers: '8101-8104', state: 'in_shop' })).status).toBe(201);
+
+    const asked = await send({ numbers: '8101-8102', state: 'unused', buyerName: 'Test Buyer' });
+    expect(asked.status).toBe(409);
+    expect((await json<{ error: string }>(asked)).error).toBe('unsold_cards');
+    expect(await card(8101)).toMatchObject({ status: 'in_shop', imported: false });
+
+    expect((await send({ numbers: '8101-8102', state: 'unused', buyerName: 'Test Buyer', unsoldWereSold: true })).status).toBe(201);
+    expect((await send({ numbers: '8103', state: 'used_before_golive', isFree: true, note: 'old', unsoldWereSold: true })).status).toBe(201);
+    expect(await card(8102)).toMatchObject({ status: 'unused', imported: true, isFree: false, importedBuyer: 'Test Buyer', importedSoldOn: null, voucherSaleId: null });
+    expect(await card(8103)).toMatchObject({ status: 'used_before_golive', imported: true, isFree: true, usedBeforeNote: 'old' });
+    expect(await card(8104)).toMatchObject({ status: 'in_shop', imported: false });
+    expect(await sales()).toBe(before);
+
+    // Already sold on paper, or counting as unsold again: still refused, confirmed or not.
+    expect((await json<{ error: string }>(await send({ numbers: '8102-8104', state: 'unused', unsoldWereSold: true }))).error).toBe('duplicate_serial');
+    expect((await send({ numbers: '8104', state: 'in_shop', unsoldWereSold: true })).status).toBe(409);
+    expect(await card(8104)).toMatchObject({ status: 'in_shop' });
+  });
+});
+
 describe('Vouchers Used Before Go-live', () => {
   type Row = { id: string; serial: string; status: string };
   const list = async (c: Client, q: string) => (await json<{ vouchers: Row[] }>(await c.get(`/vouchers?q=${q}`))).vouchers;

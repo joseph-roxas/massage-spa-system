@@ -66,6 +66,8 @@ const importBody = z.object({
   /** Used Before Go-live only, if known. */
   usedOn: isoDate.optional(),
   note: z.string().trim().max(300).optional(),
+  /** The Super Admin confirmed that cards still listed as unsold at the shop were sold on paper. */
+  unsoldWereSold: z.boolean().default(false),
 });
 
 const markUsedBody = z.object({ usedOn: isoDate.optional(), note: z.string().trim().max(300).optional() });
@@ -342,6 +344,7 @@ export const voucherRoutes = new Hono<AuthedEnv>()
   /**
    * Go-live count, by card number: cards at the shop not sold yet, or paper
    * Vouchers sold before the system and still unused (not counted as sales again).
+   * Cards counted as unsold that turn out to have been sold on paper are marked too, once confirmed.
    */
   .post('/vouchers/import', requireCapability('vouchers.import'), zValidator('json', importBody, invalidInput), async (c) => {
     const input = c.req.valid('json');
@@ -361,14 +364,29 @@ export const voucherRoutes = new Hono<AuthedEnv>()
           .where(and(eq(vouchers.serviceId, service.id), eq(vouchers.imported, true), eq(vouchers.status, 'unused'), inRange(numbers)))
       : [];
     const flip = flippable.filter((v) => numbers.includes(v.n!));
-    const counted = new Set(flip.map((v) => v.n!));
+    const unsold = sold
+      ? (
+          await db
+            .select({ id: vouchers.id, n: vouchers.cardNo })
+            .from(vouchers)
+            .where(and(eq(vouchers.serviceId, service.id), eq(vouchers.status, 'in_shop'), inRange(numbers)))
+        ).filter((v) => numbers.includes(v.n!))
+      : [];
+    const counted = new Set([...flip, ...unsold].map((v) => v.n!));
     const taken = (await cardsTaken(db, service.id, numbers)).filter((n) => !counted.has(n));
     if (taken.length) return fail(c, 409, 'duplicate_serial', `Already in the system: ${listCards(service.voucherPrefix, taken)}`);
+    if (unsold.length && !input.unsoldWereSold) {
+      const cards = listCards(service.voucherPrefix, unsold.map((v) => v.n!).sort((a, b) => a - b));
+      return fail(c, 409, 'unsold_cards', `Listed as unsold at the shop: ${cards}. Confirm that they were sold on paper before the system.`);
+    }
     const now = nowIso();
+    const paperFields = { isFree: sold && input.isFree, imported: sold, importedBuyer: sold ? input.buyerName || null : null, importedSoldOn: sold ? (input.soldOn ?? null) : null };
     const usedFields = used ? { usedBeforeOn: input.usedOn ?? null, usedBeforeNote: input.note || null } : {};
     await db.batch([
       auditInsert(db, { actorUserId: c.var.user.id, action: 'voucher.import', entity: 'service', entityId: service.id, after: input }),
       ...flip.map((v) => db.update(vouchers).set({ status: 'used_before_golive', ...usedFields }).where(eq(vouchers.id, v.id))),
+      // Still unsold is checked again, so a card sold meanwhile keeps its sale.
+      ...unsold.map((v) => db.update(vouchers).set({ status: input.state, ...paperFields, ...usedFields }).where(and(eq(vouchers.id, v.id), eq(vouchers.status, 'in_shop')))),
       ...numbers.filter((n) => !counted.has(n)).map((n) =>
         db.insert(vouchers).values({
           id: crypto.randomUUID(),
@@ -376,10 +394,7 @@ export const voucherRoutes = new Hono<AuthedEnv>()
           cardNo: n,
           serviceId: service.id,
           status: input.state,
-          isFree: sold && input.isFree,
-          imported: sold,
-          importedBuyer: sold ? input.buyerName || null : null,
-          importedSoldOn: sold ? (input.soldOn ?? null) : null,
+          ...paperFields,
           ...usedFields,
           createdAt: now,
           createdBy: c.var.user.id,

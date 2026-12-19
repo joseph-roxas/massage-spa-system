@@ -84,6 +84,24 @@ export const GUIDES: HelpGuide[] = [
     ],
   },
   {
+    id: 'vouchers-paper',
+    topic: 'Fixing mistakes',
+    title: 'A voucher was sold before the system but shows as unsold',
+    roles: OWNER,
+    steps: [
+      'Open Vouchers and press Go-live count. Pick the service.',
+      'Under These cards are, choose Sold on paper, not used yet, or Sold on paper, already used.',
+      'Type the card numbers, for example 110-115, and the buyer. Leave Sold on empty if you don’t know the date.',
+      'If some were free (5+1), save those on their own with Free (5+1) vouchers ticked.',
+      'Press Save cards. If the cards are listed as unsold, check the serials in the message and confirm.',
+    ],
+    notes: [
+      'No sale or money is recorded. Use it only for vouchers paid for before the system, not to skip Sell vouchers.',
+      'Not used yet means the guest can still use them at checkout.',
+      'There is no button to put them back as unsold, so check the numbers first.',
+    ],
+  },
+  {
     id: 'vouchers',
     topic: 'Daily routine',
     title: 'Selling and using vouchers',

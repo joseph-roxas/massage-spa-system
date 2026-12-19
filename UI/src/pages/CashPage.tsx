@@ -1,7 +1,7 @@
 import { Fragment, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Field, FormPanel, Input, Select, td, th } from '../components/ui';
 import { CorrectionForm, CountFollowUp, type CountCheck } from '../components/CorrectionForm';
-import { VaultCard } from '../components/VaultCard';
+import { VaultButton } from '../components/VaultButton';
 import { useCan } from '../lib/auth';
 import { TRANSFER_LABELS, useCashAction, useCashSummary, useCashTransfers, type CashSummary, type CashTransfer } from '../lib/cash';
 import { longDate, parsePesos, peso, pesosText, todayManila } from '../lib/format';
@@ -184,39 +184,6 @@ function PayProgress({ progress }: { progress: CashSummary['payProgress'] }) {
   );
 }
 
-/** Restarts the running count of Sales Cash from what is actually in the shop, e.g. at go-live. */
-function OpeningForm({ onDone }: { onDone: () => void }) {
-  const save = useCashAction();
-  const [amount, setAmount] = useState('');
-  const [note, setNote] = useState('');
-  const centavos = parsePesos(amount);
-  return (
-    <FormPanel
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.mutate({ path: '/cash/opening', body: { amount: centavos, note: note || undefined } }, { onSuccess: onDone });
-      }}
-    >
-      {save.error && <Alert>{save.error.message}</Alert>}
-      <p className="text-sm text-stone-600">
-        Count the sales cash in the shop now, without the ₱800 petty cash. Day Close and the reminders run on from this count.
-      </p>
-      <div className="grid grid-cols-[10rem_1fr] gap-3">
-        <Field label="Sales cash counted (₱)">
-          <Input required inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-        </Field>
-        <Field label="Note (optional)">
-          <Input value={note} onChange={(e) => setNote(e.target.value)} />
-        </Field>
-      </div>
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={onDone}>Cancel</Button>
-        <Button type="submit" disabled={centavos === null || save.isPending}>Save count</Button>
-      </div>
-    </FormPanel>
-  );
-}
-
 export function CashPage() {
   const isOwner = useCan('cash.receive');
   const canCorrect = useCan('day.reopen');
@@ -229,7 +196,6 @@ export function CashPage() {
   const [to, setTo] = useState(todayManila());
   const history = useCashTransfers(from, to);
   const [receiving, setReceiving] = useState<string | null>(null);
-  const [opening, setOpening] = useState(false);
   const s = summary.data;
   const rows = history.data?.transfers ?? [];
 
@@ -237,11 +203,8 @@ export function CashPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold">Cash</h1>
-        {isOwner && !opening && (
-          <Button variant="secondary" onClick={() => setOpening(true)}>Count sales cash in the shop</Button>
-        )}
+        <VaultButton />
       </div>
-      {opening && <OpeningForm onDone={() => setOpening(false)} />}
 
       {s && s.waiting.length > 0 && (
         <section className="rounded-lg border-2 border-amber-400 bg-amber-50">
@@ -296,8 +259,6 @@ export function CashPage() {
       )}
 
       {check && <CountFollowUp key={`${check.day}:${check.variance}`} check={check} onDone={() => setCheck(null)} />}
-
-      <VaultCard />
 
       <Card title="History">
         <div className="mb-4 grid grid-cols-2 gap-3 sm:w-96">

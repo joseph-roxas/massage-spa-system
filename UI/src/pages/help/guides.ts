@@ -837,7 +837,7 @@ export const GUIDES: HelpGuide[] = [
     title: 'Find a number to call',
     roles: DESK,
     steps: [
-      'Open Phonebook in the menu and pick a tab: Guests, Vendors & services, Government or Staff.',
+      'Open Phonebook in the menu and pick a tab: Staff, Guests, Vendors & services or Government. It opens on Staff.',
       'Type part of the name or number in the search box.',
       'On a phone, tap the number to call it.',
     ],

@@ -344,7 +344,7 @@ Desktop-first, large touch-friendly buttons; one sidebar nav filtered by role.
 10. **Inventory**: on-hand list with low-stock badges, Stock-out, Purchase Order request/receive, item history (vendor, price, dates, last stock-out).
 11. **Admin**: Pending Users, Users, Services & Prices, Promos, Holidays, Commission rates, Pay rules, Rooms, Staff (PINs, deductions), Expenses, Recurring expenses, Royalty, Complimentary Service.
 12. **Reports**: date-range picker, tables + simple charts, Excel/CSV export; Bonuses picks a year, and Minimum wage what-if and Promo results explain their figures in words.
-13. **Phonebook**: tabs for Guests, Vendors & services, Government and Staff, with a search box.
+13. **Phonebook**: tabs for Staff (opens first), Guests, Vendors & services and Government, with a search box.
 14. **Help**: step-by-step guides for the signed-in role, by topic.
 
 ## 8. CI/CD (GitHub Actions)

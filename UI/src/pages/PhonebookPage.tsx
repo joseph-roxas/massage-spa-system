@@ -6,12 +6,12 @@ import { longDate } from '../lib/format';
 import { useGuestPage, type GuestListed } from '../lib/guests';
 import { useAgencies, usePhonebookAction, useStaffContacts, useVendorContacts, type Agency, type VendorContact } from '../lib/phonebook';
 
-type Tab = 'guests' | 'vendors' | 'government' | 'staff';
+type Tab = 'staff' | 'guests' | 'vendors' | 'government';
 const TABS: [Tab, string][] = [
+  ['staff', 'Staff'],
   ['guests', 'Guests'],
   ['vendors', 'Vendors & services'],
   ['government', 'Government'],
-  ['staff', 'Staff'],
 ];
 
 /** Each number on its own line, and a tap calls it on a phone. */
@@ -448,7 +448,7 @@ function StaffTab({ q }: { q: string }) {
 /** Everyone the shop may need to call, in one place. */
 export function PhonebookPage() {
   const [params, setParams] = useSearchParams();
-  const tab = TABS.find(([key]) => key === params.get('tab'))?.[0] ?? 'guests';
+  const tab = TABS.find(([key]) => key === params.get('tab'))?.[0] ?? 'staff';
   const [search, setSearch] = useState('');
   const q = search.trim();
   return (
@@ -466,10 +466,10 @@ export function PhonebookPage() {
           </div>
         </div>
       </div>
+      {tab === 'staff' && <StaffTab q={q} />}
       {tab === 'guests' && <GuestsTab q={q} />}
       {tab === 'vendors' && <VendorsTab q={q} />}
       {tab === 'government' && <GovernmentTab q={q} />}
-      {tab === 'staff' && <StaffTab q={q} />}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { catalogueRoutes } from './modules/catalogue';
 import { staffRoutes } from './modules/staff';
 import { attendanceRoutes } from './modules/attendance';
 import { bookingRoutes } from './modules/bookings';
+import { homeRoutes } from './modules/home';
 import { serviceChangeRoutes } from './modules/service-changes';
 import { catchUpRoutes } from './modules/catch-up';
 import { onCallRoutes } from './modules/on-call';
@@ -68,6 +69,7 @@ export function createApp(deps: AppDeps = {}) {
     .route('/settings', staffRoutes)
     .route('/', attendanceRoutes)
     .route('/', bookingRoutes)
+    .route('/', homeRoutes)
     .route('/', serviceChangeRoutes)
     .route('/', catchUpRoutes)
     .route('/', onCallRoutes)

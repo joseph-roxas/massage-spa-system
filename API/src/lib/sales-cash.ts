@@ -75,11 +75,12 @@ export async function netSalesCashBefore(db: DrizzleD1Database, day: string, bef
 /**
  * How the Sales Cash in the shop built up since the moment `after` (ISO,
  * usually the last Cash Handover): cash received per Business Day, newest
- * first, what was paid out of it, Day Close counts over or short, and what
+ * first, what was paid out of it, Home Service fare not yet back (less any
+ * Commute paid in cash), Day Close counts over or short, and what
  * was already there before (`carried`), so the parts add up to `inShop`.
  */
 export async function salesCashSince(db: DrizzleD1Database, after: string, inShop: number) {
-  const [paid, vouchers, outs, moved, closes] = await Promise.all([
+  const [paid, vouchers, outs, moved, fares, closes] = await Promise.all([
     db
       .select({ day: payments.businessDay, s: sql<number>`sum(${payments.amount})` })
       .from(payments)
@@ -100,7 +101,12 @@ export async function salesCashSince(db: DrizzleD1Database, after: string, inSho
     db
       .select({ s: sql<number>`sum(${cashTransfers.amount})` })
       .from(cashTransfers)
-      .where(and(ne(cashTransfers.kind, 'opening'), gt(cashTransfers.createdAt, after)))
+      .where(and(ne(cashTransfers.kind, 'opening'), ne(cashTransfers.kind, 'home_fare'), gt(cashTransfers.createdAt, after)))
+      .get(),
+    db
+      .select({ s: sql<number>`sum(${cashTransfers.amount})` })
+      .from(cashTransfers)
+      .where(and(eq(cashTransfers.kind, 'home_fare'), gt(cashTransfers.createdAt, after)))
       .get(),
     db
       .select({ s: sql<number>`sum(${businessDays.countedCash} - ${businessDays.expectedCash})` })
@@ -113,8 +119,9 @@ export async function salesCashSince(db: DrizzleD1Database, after: string, inSho
   const days = [...byDay].map(([day, cash]) => ({ day, cash })).sort((a, b) => b.day.localeCompare(a.day));
   const cash = days.reduce((t, d) => t + d.cash, 0);
   const paidOut = n(outs?.s) + n(moved?.s);
+  const homeFare = n(fares?.s);
   const countDifference = n(closes?.s);
-  return { days, paidOut, countDifference, carried: inShop - cash + paidOut - countDifference };
+  return { days, paidOut, homeFare, countDifference, carried: inShop - cash + paidOut + homeFare - countDifference };
 }
 
 /** Sales Cash that should be in the shop at the start of Business Day `day` (ADR 0003). */

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { and, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { ADDED_SERVICE_FREE_CANCEL_MIN, businessDayOf, certificateStatus, leaveDaysText, previousQuarter, quarterOf } from '@spa/domain';
-import { bookings, cashTransfers, certificates, expenses, payrolls, staff, takeoutRequests, turnovers } from '@spa/db';
+import { bookings, cashTransfers, certificates, expenses, guests, payrolls, staff, takeoutRequests, turnovers } from '@spa/db';
 import { dtrToReviewCount } from './attendance';
 import { handoverState } from '../lib/sales-cash';
 import type { AuthedEnv } from '../env';
@@ -223,6 +223,17 @@ export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAu
       title: `${plural(cancelled.length, 'added service')} cancelled by the desk`,
       detail: long ? `${long} had run over ${ADDED_SERVICE_FREE_CANCEL_MIN} minutes; check with the Therapist` : 'Not charged; check the reasons',
       link: '/',
+    });
+  }
+  // An Unpaid Cancellation of a Home Service stays until the Super Admin clears the customer's flag.
+  const unpaid = await db.select({ name: guests.name }).from(guests).where(isNotNull(guests.unpaidFlagAt));
+  if (unpaid.length) {
+    items.push({
+      key: 'unpaid-cancellations',
+      tone: 'urgent',
+      title: `${plural(unpaid.length, 'unpaid cancellation')} of a home service`,
+      detail: unpaid.map((g) => g.name).join(', '),
+      link: '/home-service',
     });
   }
   if (pending) items.push({ key: 'expense-drafts', tone: 'normal', title: `${plural(pending, 'expense')} to confirm`, detail: 'Royalty, employer contributions and recurring bills', link: '/expenses' });

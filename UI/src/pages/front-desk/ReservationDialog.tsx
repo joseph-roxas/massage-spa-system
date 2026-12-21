@@ -54,7 +54,7 @@ export function ReservationDialog({ booking, mode, onClose }: { booking: Booking
             </Field>
             <Field label="Requested therapist">
               <Select value={therapistId} onChange={(e) => setTherapistId(e.target.value)}>
-                <option value="">Next in Rotation</option>
+                <option value="">No one asked for: whoever is next when the guest arrives</option>
                 {therapists.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.displayName}

@@ -304,7 +304,7 @@ describe('Government Deduction Refund', () => {
   const yebs = async () => (await json<{ yearEnd: { people: Yeb[] } }>(await admin.get(`/bonuses/breakdown?year=${bonusYear()}`))).yearEnd.people;
   const computeBonus = () => admin.post('/bonuses/year-end', { year: bonusYear(), bp: 1000 });
   /** Mark paid waits for a period reaching December; tests run any day of the year. */
-  const asIfDecember = () => env.DB.prepare(`UPDATE bonuses SET period_end = ? WHERE paid_at IS NULL`).bind(`${bonusYear()}-12-13`).run();
+  const asIfDecember = () => env.DB.prepare(`UPDATE bonuses SET period_end = max(period_end, ?) WHERE paid_at IS NULL`).bind(`${bonusYear()}-12-13`).run();
 
   it('pays a Therapist’s refund with the Year-end Bonus, beside all the Deferred Deductions it takes, and nothing on a Payroll', async () => {
     const t = await therapist(admin, { firstName: 'Ana Lisa', lastName: 'Zabala' });

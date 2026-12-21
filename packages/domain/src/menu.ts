@@ -15,6 +15,7 @@ const MENU: { heading: string | null; items: MenuItem[] }[] = [
     items: [
       { to: '/', label: 'Dashboard', capability: 'reports.all' },
       { to: '/front-desk', label: 'Front Desk' },
+      { to: '/home-service', label: 'Home Service', capability: 'bookings.manage' },
       { to: '/guests', label: 'Guests', capability: 'bookings.manage' },
       { to: '/vouchers', label: 'Vouchers', capability: 'sales.manage' },
       { to: '/cash', label: 'Cash', capability: 'cashouts.record' },

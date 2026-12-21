@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { businessDayOf, choosesReportDates, monthRange, payWeekOf, previousMonth, warnKey, type Column, type Figure, type Insight, type Report, type ReportName, type Row } from '@spa/domain';
+import { businessDayOf, choosesReportDates, monthRange, payWeekOf, previousMonth, tagKey, warnKey, type Column, type Figure, type Insight, type Report, type ReportName, type Row } from '@spa/domain';
 import { Alert, Button, Card, Checkbox, Field, Input, Select, td, th } from '../../components/ui';
 import { useStaff } from '../../lib/catalogue';
 import { useClockStaff } from '../../lib/attendance';
@@ -69,6 +69,9 @@ export function ReportTable({ report, action }: { report: Report; action?: (row:
                     className={`${cellClass} ${num(c) ? 'whitespace-nowrap text-right tabular-nums' : ''} ${warning ? 'cursor-help font-semibold text-red-700' : c.bold ? 'font-bold text-stone-900' : ''}`}
                   >
                     {cell(c, r[c.key])}
+                    {r[tagKey(c.key)] && (
+                      <span className="ml-1.5 inline-block whitespace-nowrap rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-medium text-teal-800 ring-1 ring-teal-200">{r[tagKey(c.key)]}</span>
+                    )}
                   </td>
                 );
               })}
@@ -275,9 +278,10 @@ export function ReportView({ name, keep }: { name: ReportName; keep: Record<stri
                 </Field>
                 <Field label="Payment">
                   <Select value={method} onChange={(e) => set({ method: e.target.value })}>
-                    <option value="">Cash and GCash</option>
+                    <option value="">Any payment</option>
                     <option value="cash">Cash</option>
                     <option value="gcash">GCash</option>
+                    <option value="voucher">Voucher used</option>
                   </Select>
                 </Field>
               </>

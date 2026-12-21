@@ -19,11 +19,17 @@ export function GuestPicker({
   onChange,
   nameLabel = 'Guest name',
   required,
+  phoneRequired,
+  onPicked,
 }: {
   value: GuestChoice;
   onChange: (g: GuestChoice) => void;
   nameLabel?: string;
   required?: boolean;
+  /** A Home Service needs a number to call. */
+  phoneRequired?: boolean;
+  /** A saved Guest Record was picked, with all it holds (such as the address). */
+  onPicked?: (g: GuestListed) => void;
 }) {
   const [picked, setPicked] = useState<GuestListed | null>(null);
   const [focused, setFocused] = useState(false);
@@ -36,8 +42,9 @@ export function GuestPicker({
       <div className="flex items-center justify-between gap-3 rounded-md border border-teal-200 bg-teal-50/60 px-3 py-2 text-sm">
         <div>
           <p className="font-medium">
-            {picked.name} {picked.isRegular && <Badge tone="teal">Regular</Badge>}
+            {picked.name} {picked.isRegular && <Badge tone="teal">Regular</Badge>} {picked.unpaidFlagAt && <Badge tone="red">Unpaid cancellation</Badge>}
           </p>
+          {picked.unpaidFlagAt && <p className="text-xs text-red-700">Did not pay for a home service: {picked.unpaidFlagNote}</p>}
           <p className="text-xs text-stone-600">
             {[picked.phone, visitsLabel(picked), picked.statutoryIdMasked && `ID ${picked.statutoryIdMasked}`].filter(Boolean).join(' · ')}
           </p>
@@ -69,8 +76,9 @@ export function GuestPicker({
             onChange={(e) => onChange({ ...value, guestName: e.target.value })}
           />
         </Field>
-        <Field label="Phone (optional)">
+        <Field label={phoneRequired ? 'Phone' : 'Phone (optional)'}>
           <Input
+            required={phoneRequired}
             inputMode="tel"
             value={value.guestPhone}
             autoComplete="off"
@@ -90,6 +98,7 @@ export function GuestPicker({
                   onClick={() => {
                     setPicked(g);
                     onChange({ guestId: g.id, guestName: g.name, guestPhone: g.phone ?? '', saveGuest: false });
+                    onPicked?.(g);
                   }}
                 >
                   <span>
@@ -97,7 +106,7 @@ export function GuestPicker({
                     {g.phone && <span className="text-stone-500"> · {g.phone}</span>}
                   </span>
                   <span className="text-xs text-stone-500">
-                    {g.isRegular && <Badge tone="teal">Regular</Badge>} {visitsLabel(g)}
+                    {g.unpaidFlagAt && <Badge tone="red">Unpaid cancellation</Badge>} {g.isRegular && <Badge tone="teal">Regular</Badge>} {visitsLabel(g)}
                   </span>
                 </button>
               </li>

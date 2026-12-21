@@ -14,6 +14,9 @@ export const guests = sqliteTable(
     /** The saved Senior Citizen or PWD ID, filled in at checkout. */
     statutoryType: text('statutory_type', { enum: STATUTORY_TYPES }),
     statutoryIdNo: text('statutory_id_no'),
+    /** An Unpaid Cancellation of a Home Service: warned about at every booking until the Super Admin clears it. */
+    unpaidFlagAt: text('unpaid_flag_at'),
+    unpaidFlagNote: text('unpaid_flag_note'),
     /** Set when the Super Admin merged this duplicate into another record. */
     mergedInto: text('merged_into'),
     createdAt: text('created_at').notNull(),

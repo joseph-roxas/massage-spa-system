@@ -81,6 +81,15 @@ function SinceHandover({ since, afterHandover }: { since: NonNullable<CashSummar
     ...(since.paidOut
       ? [['Paid out from sales cash', -since.paidOut, 'Laundry, payroll, cash advances, GCash tips and petty cash refills paid from this cash.'] as [string, number, string]]
       : []),
+    ...(since.homeFare
+      ? [
+          [
+            since.homeFare > 0 ? 'Home service fare not yet back' : 'Home service Commute paid in cash',
+            -since.homeFare,
+            'Fare money given to therapists for home services, less what they brought back and any Commute the customer paid in cash.',
+          ] as [string, number, string],
+        ]
+      : []),
     ...(since.countDifference
       ? [
           [

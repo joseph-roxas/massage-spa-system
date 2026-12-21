@@ -4,7 +4,7 @@ import { api } from './api';
 
 export const REPORT_LABELS: Record<ReportName, { title: string; blurb: string }> = {
   'daily-sales': { title: 'Daily sales', blurb: 'Sales, cash in and out, and cash to hand over per day' },
-  payments: { title: 'Payments', blurb: 'Each payment: time, guest, amount, cash or GCash' },
+  payments: { title: 'Payments', blurb: 'Each payment: time, guest, amount, cash, GCash or voucher' },
   'therapist-sales': { title: 'Sales per therapist', blurb: 'Services, requests, FOCs and commission' },
   'therapist-detail': { title: 'Therapist Commission', blurb: 'Each service, its price and commission' },
   'therapist-changes': { title: 'Therapist Changes', blurb: 'Who took over a service, and why' },

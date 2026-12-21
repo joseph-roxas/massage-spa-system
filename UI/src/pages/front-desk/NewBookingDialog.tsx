@@ -68,6 +68,8 @@ export function NewBookingDialog({
     return topUpTotal(form.extraSteps, each, hourService ? (priceOf(hourService) ?? null) : null);
   };
   const extra = extraPrice(form.topUpPart || null);
+  // Who takes a guest nobody asked for, by name, so the desk sees it at a glance.
+  const nextName = board.data?.rotation.find((r) => r.staffId === board.data?.next)?.displayName ?? null;
   const lengths = service && rule ? Array.from({ length: MAX_EXTRA_STEPS + 1 }, (_, i) => i) : [];
 
   const late = kind === 'walk_in' && form.late;
@@ -231,9 +233,9 @@ export function NewBookingDialog({
         )}
         <div className="grid grid-cols-2 gap-3">
           {!late && (
-            <Field label="Requested therapist" hint="Leave as Rotation unless the guest asks for someone">
+            <Field label="Requested therapist" hint="Leave as it is unless the guest asks for someone by name">
               <Select value={form.requestedTherapistId} onChange={(e) => set('requestedTherapistId', e.target.value)}>
-                <option value="">Next in Rotation</option>
+                <option value="">{kind === 'scheduled' ? 'No one asked for: whoever is next when the guest arrives' : nextName ? `${nextName} (next, not asked for)` : 'No one asked for: whoever is free first'}</option>
                 {therapists.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.displayName}

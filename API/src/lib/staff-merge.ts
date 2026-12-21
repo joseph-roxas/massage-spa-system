@@ -37,6 +37,8 @@ export const STAFF_REFS = [
   ['stock_outs', 'taken_by_staff_id'],
   ['certificates', 'staff_id'],
   ['employment_terms', 'staff_id'],
+  ['home_trip_lines', 'therapist_id'],
+  ['home_trip_staff', 'staff_id'],
   // No foreign key: who was clocked in when a Front-desk Device acted.
   ['audit_log', 'acting_staff_id'],
 ] as const;
@@ -51,6 +53,7 @@ const CLASHES = [
   ['leave on the same date', "SELECT day FROM leave_requests WHERE staff_id = ?1 AND status IN ('pending', 'approved') INTERSECT SELECT day FROM leave_requests WHERE staff_id = ?2 AND status IN ('pending', 'approved')"],
   ['a Past Payslip for the same week', 'SELECT week_start FROM past_payslips WHERE staff_id = ?1 INTERSECT SELECT week_start FROM past_payslips WHERE staff_id = ?2'],
   ['Commission from the owner’s records for the same week', 'SELECT week_start FROM past_therapist_weeks WHERE staff_id = ?1 INTERSECT SELECT week_start FROM past_therapist_weeks WHERE staff_id = ?2'],
+  ['the same Home Service trip', 'SELECT trip_id FROM home_trip_staff WHERE staff_id = ?1 INTERSECT SELECT trip_id FROM home_trip_staff WHERE staff_id = ?2'],
   ['a service in progress', "SELECT 1 FROM bookings WHERE therapist_id = ?1 AND status = 'in_service' INTERSECT SELECT 1 FROM bookings WHERE therapist_id = ?2 AND status = 'in_service'"],
 ] as const;
 

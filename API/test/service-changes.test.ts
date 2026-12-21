@@ -311,7 +311,7 @@ describe('Therapist Change', () => {
     expect(all.totals.commission).toBe(sum);
   });
 
-  it('costs the new Therapist a place unless the Guest named them', async () => {
+  it('costs the new Therapist a place, whether or not the Guest named them', async () => {
     const admin = await loggedIn('super_admin');
     const desk = await loggedIn('receptionist');
     const a = await therapist(admin);
@@ -325,7 +325,7 @@ describe('Therapist Change', () => {
     const named = await inService(desk, a);
     await desk.post(`/bookings/${named}/change-therapist`, { therapistId: c, reason: 'Guest asked for C', guestNamed: true });
     await desk.post(`/bookings/${named}/done`);
-    expect((await board(desk)).rotation.map((r) => r.staffId)).toEqual([a, c, b]);
+    expect((await board(desk)).rotation.map((r) => r.staffId)).toEqual([a, b, c]);
   });
 
   it('refuses a busy, off-duty or reserved Therapist, and a finished Service', async () => {

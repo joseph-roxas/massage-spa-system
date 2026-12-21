@@ -6,7 +6,7 @@ import type { HhMm, IsoDate } from './calendar';
 export const STATUTORY_DISCOUNT_BP = 2000;
 
 export type StatutoryKind = 'senior' | 'pwd';
-export type DiscountType = 'none' | StatutoryKind | 'promo' | 'voucher' | 'complimentary';
+export type DiscountType = 'none' | StatutoryKind | 'promo' | 'voucher' | 'complimentary' | 'unpaid';
 export type FocKind = 'none' | 'prepaid' | 'real';
 
 export type QuoteInput = {

@@ -7,7 +7,7 @@ const labels = (role: Parameters<typeof menuFor>[0]) => menuFor(role).map((g) =>
 describe('menuFor', () => {
   it('groups the Super Admin’s menu, Dashboard first and Help last', () => {
     expect(labels('super_admin')).toEqual([
-      ['Today', ['Dashboard', 'Front Desk', 'Guests', 'Vouchers', 'Cash']],
+      ['Today', ['Dashboard', 'Front Desk', 'Home Service', 'Guests', 'Vouchers', 'Cash']],
       ['Staff', ['Time Records', 'Payroll', 'Leave']],
       ['Shop', ['Inventory', 'Expenses', 'Phonebook', 'Price List']],
       ['Reports', ['Reports', 'Finance']],
@@ -18,7 +18,7 @@ describe('menuFor', () => {
 
   it('starts the Receptionist’s menu with Front Desk, with My Pay and no owner tools', () => {
     expect(labels('receptionist')).toEqual([
-      ['Today', ['Front Desk', 'Guests', 'Vouchers', 'Cash']],
+      ['Today', ['Front Desk', 'Home Service', 'Guests', 'Vouchers', 'Cash']],
       ['Staff', ['Time Records', 'Payroll', 'My Pay', 'My Leave']],
       ['Shop', ['Inventory', 'Phonebook']],
       ['Reports', ['Reports']],
@@ -28,7 +28,7 @@ describe('menuFor', () => {
 
   it('gives the Reliever no Payroll, My Pay or My Leave', () => {
     expect(labels('reliever')).toEqual([
-      ['Today', ['Front Desk', 'Guests', 'Vouchers', 'Cash']],
+      ['Today', ['Front Desk', 'Home Service', 'Guests', 'Vouchers', 'Cash']],
       ['Staff', ['Time Records']],
       ['Shop', ['Inventory', 'Phonebook']],
       ['Reports', ['Reports']],

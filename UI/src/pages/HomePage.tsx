@@ -11,6 +11,8 @@ import { AddOnCallDialog } from './front-desk/AddOnCallDialog';
 import { CancelAddedDialog } from './front-desk/CancelAddedDialog';
 import { AddServiceDialog } from './front-desk/AddServiceDialog';
 import { CheckoutDialog } from './front-desk/CheckoutDialog';
+import { HomeBookingDialog } from './front-desk/HomeServiceDialogs';
+import { HomeTripsCard } from './front-desk/HomeTripsCard';
 import { CashReminder, HandoverDialog, TopUpDialog } from './front-desk/CashDialogs';
 import { CashOutDialog, DayCloseDialog, EarlyCloseDialog } from './front-desk/DayDialogs';
 import { SellVouchersDialog } from './front-desk/SellVouchersDialog';
@@ -144,7 +146,9 @@ function RotationPanel({ board }: { board: Board }) {
                 {r.displayName} {r.therapistClass === 'lmt' && <Badge tone="teal">LMT</Badge>} {r.isOnCall && <Badge tone="amber">On-call</Badge>}
               </span>
               {r.staffId === board.next && <span className="text-xs font-semibold text-teal-800">Next</span>}
-              {r.status === 'in_service' ? (
+              {r.outOnHome ? (
+                <Badge tone="amber">Home service</Badge>
+              ) : r.status === 'in_service' ? (
                 <Badge tone="amber">Busy</Badge>
               ) : r.reservedFor ? (
                 <Badge tone="red">Reserved {manilaTime(r.reservedFor)}</Badge>
@@ -155,7 +159,7 @@ function RotationPanel({ board }: { board: Board }) {
           ))}
         </ol>
       )}
-      <p className="mt-3 text-xs text-stone-500">Done sends a therapist to the back, unless the guest asked for them. An LMT goes first from clock-in until their first un-requested service is done.</p>
+      <p className="mt-3 text-xs text-stone-500">Done sends a therapist to the back, even if the guest asked for them. An LMT goes first from clock-in until their first service is done.</p>
       {addingOnCall && <AddOnCallDialog onClose={() => setAddingOnCall(false)} />}
     </Card>
   );
@@ -406,6 +410,7 @@ function FrontDeskBoard() {
   const [changing, setChanging] = useState<{ id: string; mode: ReservationChange } | null>(null);
   const [dayDialog, setDayDialog] = useState<DayDialog>(null);
   const [turningAway, setTurningAway] = useState(false);
+  const [bookingHome, setBookingHome] = useState(false);
   const canCash = useCan('cashouts.record');
   const { data: me } = useCurrentUser();
   // The Receptionist (or the owner) pays an Outside Reliever on her return; the Reliever does not pay themself.
@@ -454,6 +459,7 @@ function FrontDeskBoard() {
           <p className="text-sm text-stone-500">{longDate(board.day)}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => setBookingHome(true)}>Home service</Button>
           <Button variant="secondary" onClick={() => setCreating('scheduled')}>Schedule booking</Button>
           <Button onClick={() => setCreating('walk_in')}>New walk-in</Button>
         </div>
@@ -496,6 +502,8 @@ function FrontDeskBoard() {
             )}
           </Card>
 
+          <HomeTripsCard trips={board.homeTrips} day={board.day} />
+
           <Card title={`Finished today (${finished.length})${unpaid ? ` · ${unpaid} to check out` : ''}`}>
             {finished.length === 0 ? (
               <p className="text-sm text-stone-500">No services finished yet.</p>
@@ -508,6 +516,11 @@ function FrontDeskBoard() {
                     </span>
                     <span className="flex-1">
                       {guestLabel(b)} · {b.serviceName}
+                      {b.homeTripId && (
+                        <span className="ml-2">
+                          <Badge tone="teal">Home service</Badge>
+                        </span>
+                      )}
                       {b.enteredLate && (
                         <span className="ml-2">
                           <Badge tone="amber">Entered late {manilaTime(b.createdAt)}</Badge>
@@ -598,6 +611,7 @@ function FrontDeskBoard() {
       {dayDialog === 'cash-outs' && <CashOutDialog day={board.day} onClose={() => setDayDialog(null)} />}
       {dayDialog === 'early-close' && <EarlyCloseDialog onClose={() => setDayDialog(null)} />}
       {dayDialog === 'handover' && <HandoverDialog onClose={() => setDayDialog(null)} />}
+      {bookingHome && <HomeBookingDialog onClose={() => setBookingHome(false)} />}
       {dayDialog === 'top-up' && <TopUpDialog onClose={() => setDayDialog(null)} />}
       {dayDialog === 'vouchers' && <SellVouchersDialog onClose={() => setDayDialog(null)} />}
       {dayDialog && typeof dayDialog === 'object' && <DayCloseDialog date={dayDialog.close} onClose={() => setDayDialog(null)} />}

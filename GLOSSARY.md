@@ -146,8 +146,20 @@ A Booking made on arrival, assigned to a Therapist immediately.
 A Service a Guest asks for partway through their stay, booked as a follow-on Booking in the same Room that starts when the current one ends; by default the same Therapist performs it. The whole stay is checked out and paid together and costs the Therapist one Rotation place. An Added Service paid by mistake is taken out by the Super Admin under Correct sales (Remove service), with any Top-up on it, even on a closed day: it then counts in no sales, Commission or Royalty, and a Rotation place it cost is not given back. Before it is paid, the Receptionist may cancel an Added Service with a reason, even once it is under way; the Guest pays nothing for it, the Therapist earns nothing for it, and the Super Admin sees each one in Needs Attention, in red if it had run more than 15 minutes, until marked Checked. A Guest who changes their mind more than 15 minutes in still pays the whole Service; a cancel after that is only for an Added Service entered by mistake. One the desk forgot to record is added by the Super Admin under Correct sales (Add a service after this), after the last Service of a paid stay, even on a closed day: it is paid and commissioned like one checked out, and changes no Rotation place or Visit.
 _Avoid_: Extension (that is a Top-up), upgrade
 
+**Home Service**:
+Services given at a customer's house or building instead of at the shop, booked by call or message for a set time: one or more Guests at the same address, each with their own Service and Therapist. It costs twice the Regular Price, Top-ups too, and the customer also pays the Commute. Therapists are busy from when they leave until they return; the Service itself is not timed. What was done can change on the spot (another Service, added, longer or shorter), and checkout, once the Therapists return with the payment, records what was really done. Each Therapist earns their usual Commission on the doubled price less a doubled Owner's Set-aside, and the trip costs each one Rotation place. Senior and PWD Discounts apply; Promos and Vouchers do not. Royalty counts the Regular Price, not the doubled one.
+_Avoid_: Home visit, outcall, house call
+
+**Commute**:
+What a Home Service customer pays for the Therapists' travel. The desk gives the Therapists Fare Money from Sales Cash when they leave, and they hand it back when they return. Neither counts in Sales, Expenses, Commission or Royalty.
+_Avoid_: Transportation fee, delivery fee
+
+**Unpaid Cancellation**:
+A Home Service the customer refused to pay for, usually after backing out at the door. It is recorded with what happened; the Therapists still earn their Commission on what was booked, and the customer is tagged so the desk sees a warning when they book again, until the Super Admin clears it.
+_Avoid_: Fraud, bad customer
+
 **Requested Therapist**:
-The specific Therapist a Guest asks for; takes priority over the Rotation and does not cost that Therapist their Rotation place.
+The specific Therapist a Guest asks for; takes priority over the Rotation, and still costs that Therapist their Rotation place: they go to the back once done.
 _Avoid_: Preferred therapist
 
 **Reserved**:
@@ -158,7 +170,7 @@ _Avoid_: On hold, blocked
 The 15 minutes after its scheduled time that a Scheduled Booking waits for its Guest before closing by itself as a No-show.
 
 **Rotation**:
-The order in which clocked-in Therapists take un-requested Guests, starting by arrival time; a Therapist who finishes a Service goes to the back. An LMT goes ahead of everyone from clock-in until they finish their first un-requested Service.
+The order in which clocked-in Therapists take un-requested Guests, starting by arrival time; a Therapist who finishes a Service goes to the back, whether the Guest asked for them or not. An LMT goes ahead of everyone from clock-in until they finish their first Service, requested or not, and then goes to the back like anyone else.
 _Avoid_: Queue, turn list
 
 **DTR (Daily Time Record)**:

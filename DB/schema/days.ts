@@ -93,8 +93,9 @@ export const onCallDifferences = sqliteTable(
  * Sales Cash moved without being spent: Payroll paid from the shop, a Petty
  * Cash Top-up, or a Cash Handover to the owner. `opening` is the Super
  * Admin's count of Sales Cash in the shop when counting starts. Not Expenses.
+ * `home_fare`: Fare Money for a Home Service, given out (positive) or brought back with the Commute paid in cash (negative).
  */
-export const CASH_TRANSFER_KINDS = ['opening', 'payroll', 'petty_topup', 'handover'] as const;
+export const CASH_TRANSFER_KINDS = ['opening', 'payroll', 'petty_topup', 'handover', 'home_fare'] as const;
 
 export const cashTransfers = sqliteTable(
   'cash_transfers',
@@ -107,6 +108,8 @@ export const cashTransfers = sqliteTable(
     businessDay: text('business_day').notNull(),
     /** Payroll paid from the shop. */
     payrollId: text('payroll_id'),
+    /** The Home Service a `home_fare` belongs to. */
+    homeTripId: text('home_trip_id'),
     note: text('note'),
     createdAt: text('created_at').notNull(),
     createdBy: text('created_by').references(() => users.id),

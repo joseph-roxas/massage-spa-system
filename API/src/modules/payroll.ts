@@ -22,6 +22,7 @@ import {
   payLines,
   payWeekOf,
   receptionistDay,
+  reliefFromAnotherRole,
   unpaidDay,
   receptionistPayroll,
   refundSplit,
@@ -75,7 +76,7 @@ import { applyCorrection, correctionBody } from '../lib/corrections';
 import { openDayFor, requireOpenDay } from '../lib/business-days';
 import { fail, invalidInput } from '../lib/http';
 import { contributionRates, weeklyDeductions } from '../lib/contributions';
-import { asOf, kindOn, termsFor, termsOf, weekAs } from '../lib/employment';
+import { asOf, kindOn, termsFor, termsOf, weekAs, type TermRow } from '../lib/employment';
 import { leaveOnWeek } from '../lib/leave';
 import { REFUND_PLAN_KEY, refundKinds, refundStatus } from '../lib/refund';
 import { goLiveDate, takeHomeFloor } from '../lib/pay-rules';
@@ -118,6 +119,34 @@ async function reliefWeek(db: Db, person: Staff, week: PayWeek) {
     .from(dtr)
     .where(and(eq(dtr.staffId, person.id), eq(dtr.isRelief, true), gte(dtr.businessDay, week.start), lte(dtr.businessDay, week.end)));
   return reliefDays(db, entries);
+}
+
+/**
+ * Relief Shifts worked as a Therapist on days of a Receptionist's Pay Week (only the week of a role change has
+ * such days) that the Therapist Payroll covering them left out and can no longer take in: released, or partly
+ * handed over, so never generated again (ADR 0011). They are paid on this week instead. While that Therapist week
+ * can still be generated, or if its Payroll paid the day, the day stays the Therapist's, so it is paid once.
+ */
+async function reliefLeftOut(db: Db, record: Staff, terms: readonly TermRow[], week: PayWeek, mine: readonly string[]) {
+  const theirs = daysOf(week).filter((d) => !mine.includes(d) && kindOn(record, terms, d) === 'therapist');
+  if (!theirs.length) return [];
+  const entries = await db
+    .select()
+    .from(dtr)
+    .where(and(eq(dtr.staffId, record.id), eq(dtr.isRelief, true), inArray(dtr.businessDay, theirs)));
+  if (!entries.length) return [];
+  const starts = [...new Set(entries.map((e) => payWeekOf(e.businessDay, 'therapist').start))];
+  const rows = await db
+    .select()
+    .from(payrolls)
+    .where(and(eq(payrolls.staffId, record.id), eq(payrolls.kind, 'therapist'), inArray(payrolls.weekStart, starts)));
+  const handedOver = await releasesOf(db, rows.filter((r) => r.status === 'approved').map((r) => r.id));
+  const fixed = rows.filter((r) => r.status === 'released' || (handedOver.get(r.id)?.length ?? 0) > 0);
+  const leftOut = (day: string) => {
+    const row = fixed.find((r) => r.weekStart === payWeekOf(day, 'therapist').start);
+    return !!row && !(JSON.parse(row.breakdownJson) as TherapistDay[]).some((d) => d.date === day && d.reliefPay);
+  };
+  return reliefDays(db, entries.filter((e) => leftOut(e.businessDay)));
 }
 
 /** Σ of the ledger: opening + advances − repayments. */
@@ -289,7 +318,7 @@ async function refreshDraft(db: Db, row: PayrollRow) {
  * day worked or already paid. Days chosen not to be paid pay nothing; approved paid leave pays the daily rate,
  * and a leave day from an earlier week, approved before the leave was, comes first as a day of its own.
  */
-async function receptionistDays(db: Db, person: Staff, week: PayWeek, rules: ReceptionistRules, mine: readonly string[]) {
+async function receptionistDays(db: Db, person: Staff, week: PayWeek, rules: ReceptionistRules, mine: readonly string[], relief: readonly ReceptionistDay[] = []) {
   const [allEntries, hols, days, unpaid, leave] = await Promise.all([
     db
       .select()
@@ -318,6 +347,8 @@ async function receptionistDays(db: Db, person: Staff, week: PayWeek, rules: Rec
     // Approved leave is paid even past the last working day picked for Final pay.
     if (onLeave.has(date)) return leaveDay(date);
     const reason = notPaid.get(date);
+    const fromOtherRole = reason === OTHER_ROLE ? relief.find((r) => r.date === date) : undefined;
+    if (fromOtherRole) return reliefFromAnotherRole(receptionistDay({ date, holiday: hols.find((h) => h.date === date)?.type ?? null, entries: [], earlyCloseAt: null, dailyRate: person.dailyRate ?? 0, rules }), fromOtherRole);
     if (reason !== undefined) return unpaidDay(receptionistDay({ date, holiday: hols.find((h) => h.date === date)?.type ?? null, entries: [], earlyCloseAt: null, dailyRate: person.dailyRate ?? 0, rules }), reason);
     return receptionistDay({
       date,
@@ -336,12 +367,19 @@ async function receptionistDays(db: Db, person: Staff, week: PayWeek, rules: Rec
  * Repayment; a new one takes the standing amount. `skip` when someone who has left worked no paid day.
  */
 async function receptionistRow(db: Db, record: Staff, week: PayWeek, draft: PayrollRow | undefined, userId: string, keep = false) {
-  const as = weekAs(record, await termsOf(db, record), 'receptionist', week);
+  const terms = await termsOf(db, record);
+  const as = weekAs(record, terms, 'receptionist', week);
   const person = as.person;
-  const [rules, balances, rates, adjustments] = await Promise.all([receptionistRules(db), caBalances(db, [person.id]), contributionRates(db), adjustmentsFor(db, week.start, [person.id])]);
-  const result = await receptionistDays(db, person, week, rules, as.days);
+  const [rules, balances, rates, adjustments, relief] = await Promise.all([
+    receptionistRules(db),
+    caBalances(db, [person.id]),
+    contributionRates(db),
+    adjustmentsFor(db, week.start, [person.id]),
+    reliefLeftOut(db, record, terms, week, as.days),
+  ]);
+  const result = await receptionistDays(db, person, week, rules, as.days, relief);
   if (!result.days) return { status: 'problem' as const, ...result.problem };
-  if (!keep && !person.active && !result.days.some((d) => d.worked || d.leavePay)) {
+  if (!keep && !person.active && !result.days.some((d) => d.worked || d.leavePay || d.reliefPay)) {
     // Someone who has left still gets a Payroll for unused leave put on this week.
     const payout = await db.select({ id: leavePayouts.id }).from(leavePayouts).where(and(eq(leavePayouts.staffId, person.id), eq(leavePayouts.weekStart, week.start))).get();
     if (!payout) return { status: 'skip' as const };

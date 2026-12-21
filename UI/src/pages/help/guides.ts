@@ -1004,6 +1004,10 @@ export const GUIDES: HelpGuide[] = [
       'Open Settings → Staff and choose Actions… → Role & history, then Change role….',
       'Pick the new role, the date it starts and its pay. They stay one record, with their history.',
     ],
+    notes: [
+      'Days before the change are paid on the old role’s payroll; on the new role’s payslip they show as Another role on this day and can’t be paid there.',
+      'One exception: a relief shift worked as a therapist in the new role’s first pay week, which that week’s therapist payroll was paid out without. Generate the receptionist payroll again and it is paid there as Relief pay. While the therapist payroll can still go back to draft, it is paid there instead, so it is never paid twice.',
+    ],
   },
   {
     id: 'staff-certificates',

@@ -282,6 +282,12 @@ export type ReceptionistDay = {
   notPaid?: string;
   /** Set on a day of approved paid leave (Service Incentive Leave or Sick Leave): the daily rate, already in `basic` and `total`. */
   leavePay?: Centavos;
+  /**
+   * A Relief Shift worked in the person's earlier role on this day, which that role's Payroll can no longer pay
+   * (ADR 0011): already in `total`, not basic pay. `relief` is how it was worked out.
+   */
+  reliefPay?: Centavos;
+  relief?: ReceptionistDay;
 };
 
 type Entry = { clockIn: Date; clockOut: Date };
@@ -404,6 +410,15 @@ export function unpaidDay(day: ReceptionistDay, reason: string): ReceptionistDay
     undertimeDeduction: zero,
     notPaid: reason,
   };
+}
+
+/**
+ * A day of another role (ADR 0011) that pays a Relief Shift from that role: nothing as a Receptionist, not
+ * counted as present, only the Relief pay, which is not basic pay.
+ */
+export function reliefFromAnotherRole(day: ReceptionistDay, relief: ReceptionistDay): ReceptionistDay {
+  const { notPaid: _, ...nothing } = unpaidDay(day, '');
+  return { ...nothing, total: relief.total, reliefPay: relief.total, relief };
 }
 
 /** A day of approved paid leave: the daily rate, as basic pay, for a day not worked. */
@@ -534,6 +549,7 @@ export function payLines(
       add(earnings, 'overtime', d.overtimePay);
       add(earnings, 'holidayUnworked', d.holidayPay);
       add(earnings, 'paidLeave', d.leavePay);
+      add(earnings, 'reliefPay', d.reliefPay);
       if (d.fullBasic === undefined) {
         // Payrolls from before these lines existed: the day's pay is all shown as basic.
         add(earnings, 'basic', d.dayPay);

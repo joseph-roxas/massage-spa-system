@@ -12,6 +12,9 @@ export type GuestListed = {
   statutoryType: StatutoryType | null;
   /** The saved SC/PWD ID, showing its last four characters only. */
   statutoryIdMasked: string | null;
+  /** An Unpaid Cancellation of a Home Service, until the Super Admin clears it. */
+  unpaidFlagAt: string | null;
+  unpaidFlagNote: string | null;
   visits: number;
   lastVisit: string | null;
   recentVisits: number;

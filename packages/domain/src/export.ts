@@ -1,10 +1,17 @@
-import type { Column, Row } from './reports';
+import { tagKey, type Column, type Row } from './reports';
 
 /** Plain value for a cell: money as pesos with centavos, everything else as is. */
 function cellValue(col: Column, v: Row[string]): string | number | null {
   if (v === null || v === undefined) return null;
   if (col.type === 'money') return Number(v) / 100;
   return v;
+}
+
+/** The cell's value, with its tag in brackets after it, e.g. "Swedish Massage (Home service)". */
+function taggedValue(col: Column, row: Row): string | number | null {
+  const v = cellValue(col, row[col.key] ?? null);
+  const tag = row[tagKey(col.key)];
+  return tag ? `${v ?? ''} (${tag})`.trim() : v;
 }
 
 /** Byte-order mark, so Excel reads the CSV as UTF-8. */
@@ -18,7 +25,7 @@ export function toCsv(columns: readonly Column[], rows: readonly Row[], notes: r
   };
   const lines = [
     columns.map((c) => esc(c.label)).join(','),
-    ...rows.map((r) => columns.map((c) => esc(cellValue(c, r[c.key] ?? null))).join(',')),
+    ...rows.map((r) => columns.map((c) => esc(taggedValue(c, r))).join(',')),
     ...(notes.length ? ['', ...notes.map(esc)] : []),
   ];
   return `${BOM}${lines.join('\r\n')}\r\n`;
@@ -109,7 +116,7 @@ export function toXlsx(sheetName: string, columns: readonly Column[], rows: read
   };
   const header = `<row r="1">${columns.map((c, i) => cell(`${colName(i)}1`, c.label, 1)).join('')}</row>`;
   const body = rows
-    .map((r, ri) => `<row r="${ri + 2}">${columns.map((c, i) => cell(`${colName(i)}${ri + 2}`, cellValue(c, r[c.key] ?? null), c.type === 'money' ? (c.bold ? 3 : 2) : c.bold ? 1 : 0)).join('')}</row>`)
+    .map((r, ri) => `<row r="${ri + 2}">${columns.map((c, i) => cell(`${colName(i)}${ri + 2}`, taggedValue(c, r), c.type === 'money' ? (c.bold ? 3 : 2) : c.bold ? 1 : 0)).join('')}</row>`)
     .join('');
   const noteRows = notes.map((t, i) => `<row r="${rows.length + 3 + i}">${cell(`A${rows.length + 3 + i}`, t, 0)}</row>`).join('');
   const widths = columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.type === 'text' ? 28 : 14}" customWidth="1"/>`).join('');

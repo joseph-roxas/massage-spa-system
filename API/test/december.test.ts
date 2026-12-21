@@ -13,9 +13,9 @@ type Suggestion = { period: { start: string; end: string }; commission: number; 
 const finished = () => lastCompletedPayWeek(businessDayOf(new Date()), 'therapist');
 const year = () => Number(finished().start.slice(0, 4));
 
-/** Mark paid waits for a period reaching December; tests run any day of the year. */
+/** Mark paid waits for a period reaching December; tests run any day of the year. Only moves the end later, so a period already in December keeps its own end. */
 async function asIfDecember(staffId: string) {
-  await env.DB.prepare(`UPDATE bonuses SET period_end = ? WHERE staff_id = ? AND kind = 'year_end_bonus' AND paid_at IS NULL`).bind(`${year()}-12-13`, staffId).run();
+  await env.DB.prepare(`UPDATE bonuses SET period_end = max(period_end, ?) WHERE staff_id = ? AND kind = 'year_end_bonus' AND paid_at IS NULL`).bind(`${year()}-12-13`, staffId).run();
 }
 
 let n = 0;
@@ -378,14 +378,15 @@ describe('Paid December pay, read again later', () => {
     expect((await admin.get(`/deferred-deductions/years/${year()}`)).status).toBe(404);
 
     await asIfDecember(t);
-    await admin.post(`/bonuses/${(await bonusOf(admin, t)).id}/paid`);
+    const paid = await bonusOf(admin, t);
+    await admin.post(`/bonuses/${paid.id}/paid`);
     const after = await json<Now>(await admin.get('/deferred-deductions'));
     expect(after.pastYears).toContain(year());
     expect(after.openYear).toBeGreaterThan(year());
 
     type Past = { period: { start: string; end: string }; people: { staffId: string; owedAtBonus: number; byBonus: number; leftAfter: number; weeksTaken: { weekStart: string }[] }[] };
     const past = await json<Past>(await admin.get(`/deferred-deductions/years/${year()}`));
-    expect(past.period.end).toBe(`${year()}-12-13`);
+    expect(past.period.end).toBe(paid.periodEnd);
     expect(past.people.find((p) => p.staffId === t)).toMatchObject({ owedAtBonus: 40_900, byBonus: 15_000, leftAfter: 25_900, weeksTaken: [{ weekStart: w1 }] });
     const desk = await loggedIn('receptionist');
     expect((await desk.get(`/deferred-deductions/years/${year()}`)).status).toBe(403);

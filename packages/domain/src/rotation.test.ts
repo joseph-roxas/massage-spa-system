@@ -12,7 +12,7 @@ const order = (rotation: { staffId: string }[]) => rotation.map((r) => r.staffId
 
 describe('LMT priority', () => {
   const lmt = (staffId: string, clockIn: string): RotationTherapist => ({ ...onDuty(staffId, clockIn), isLmt: true });
-  const busy = (staffId: string, startedAt: string): ServiceTurn => ({ staffId, requested: false, startedAt: at(startedAt), doneAt: null });
+  const busy = (staffId: string, startedAt: string): ServiceTurn => ({ staffId, startedAt: at(startedAt), doneAt: null });
   const next = (team: RotationTherapist[], turns: ServiceTurn[]) => nextInRotation(computeRotation(team, turns))?.staffId;
 
   it('follows the first example: the rotation changes as each LMT clocks in', () => {
@@ -38,17 +38,17 @@ describe('LMT priority', () => {
     expect(next([onDuty('R1', '13:45'), lmt('L1', '18:30')], [])).toBe('L1');
   });
 
-  it('ends with the first finished un-requested Service, and a later clock-in joins at the back', () => {
+  it('ends with the first finished Service, and a later clock-in joins at the back', () => {
     const l1 = lmt('L1', '14:00');
-    const served: ServiceTurn = { staffId: 'L1', requested: false, startedAt: at('14:05'), doneAt: at('15:05') };
+    const served: ServiceTurn = { staffId: 'L1', startedAt: at('14:05'), doneAt: at('15:05') };
     expect(order(computeRotation([l1, onDuty('R1', '14:30')], [served]))).toEqual(['R1', 'L1']);
     const back: RotationTherapist = { staffId: 'L1', isLmt: true, shifts: [{ clockIn: at('14:00'), clockOut: at('15:30') }, { clockIn: at('16:00'), clockOut: null }] };
     expect(order(computeRotation([back, onDuty('R1', '15:45')], [served]))).toEqual(['R1', 'L1']);
   });
 
-  it('survives a requested Service', () => {
-    const requested: ServiceTurn = { staffId: 'L1', requested: true, startedAt: at('14:05'), doneAt: at('15:05') };
-    expect(next([lmt('L1', '14:00'), onDuty('R1', '13:00')], [requested])).toBe('L1');
+  it('ends with a requested Service too: the LMT goes to the back of the list as it stands', () => {
+    const requested: ServiceTurn = { staffId: 'L1', startedAt: at('14:05'), doneAt: at('15:05') };
+    expect(order(computeRotation([lmt('L1', '14:00'), onDuty('R1', '13:00'), onDuty('R2', '14:30')], [requested]))).toEqual(['R1', 'R2', 'L1']);
   });
 });
 
@@ -63,35 +63,32 @@ describe('Rotation', () => {
   });
 
   it('skips busy therapists without moving them', () => {
-    const turns: ServiceTurn[] = [{ staffId: 'T2', requested: false, startedAt: at('14:10'), doneAt: null }];
+    const turns: ServiceTurn[] = [{ staffId: 'T2', startedAt: at('14:10'), doneAt: null }];
     const rotation = computeRotation(team, turns);
     expect(order(rotation)).toEqual(['T2', 'T1', 'T3']);
     expect(rotation[0]?.status).toBe('in_service');
     expect(nextInRotation(rotation)?.staffId).toBe('T1');
   });
 
-  it('sends a therapist to the back when they finish an un-requested Service', () => {
+  it('sends a therapist to the back when they finish a Service', () => {
     const turns: ServiceTurn[] = [
-      { staffId: 'T2', requested: false, startedAt: at('14:10'), doneAt: at('15:10') },
-      { staffId: 'T1', requested: false, startedAt: at('14:20'), doneAt: null },
+      { staffId: 'T2', startedAt: at('14:10'), doneAt: at('15:10') },
+      { staffId: 'T1', startedAt: at('14:20'), doneAt: null },
     ];
     const rotation = computeRotation(team, turns);
     expect(order(rotation)).toEqual(['T1', 'T3', 'T2']);
     expect(nextInRotation(rotation)?.staffId).toBe('T3');
   });
 
-  it('keeps a Requested Therapist in place after serving out of turn', () => {
-    const turns: ServiceTurn[] = [{ staffId: 'T3', requested: true, startedAt: at('14:10'), doneAt: at('15:10') }];
-    expect(order(computeRotation(team, turns))).toEqual(['T2', 'T1', 'T3']);
-
-    const t1Requested: ServiceTurn[] = [{ staffId: 'T1', requested: true, startedAt: at('14:10'), doneAt: at('15:10') }];
-    expect(order(computeRotation(team, t1Requested))).toEqual(['T2', 'T1', 'T3']);
+  it('sends a Requested Therapist to the back too, once they finish', () => {
+    const t1Requested: ServiceTurn[] = [{ staffId: 'T1', startedAt: at('14:10'), doneAt: at('15:10') }];
+    expect(order(computeRotation(team, t1Requested))).toEqual(['T2', 'T3', 'T1']);
   });
 
   it('orders several finishers by when they finished', () => {
     const turns: ServiceTurn[] = [
-      { staffId: 'T2', requested: false, startedAt: at('14:10'), doneAt: at('15:40') },
-      { staffId: 'T1', requested: false, startedAt: at('14:20'), doneAt: at('15:20') },
+      { staffId: 'T2', startedAt: at('14:10'), doneAt: at('15:40') },
+      { staffId: 'T1', startedAt: at('14:20'), doneAt: at('15:20') },
     ];
     expect(order(computeRotation(team, turns))).toEqual(['T3', 'T1', 'T2']);
   });
@@ -111,7 +108,7 @@ describe('Rotation', () => {
   });
 
   it('has no one next when everyone is busy', () => {
-    const turns: ServiceTurn[] = ['T1', 'T2', 'T3'].map((staffId) => ({ staffId, requested: false, startedAt: at('15:00'), doneAt: null }));
+    const turns: ServiceTurn[] = ['T1', 'T2', 'T3'].map((staffId) => ({ staffId, startedAt: at('15:00'), doneAt: null }));
     expect(nextInRotation(computeRotation(team, turns))).toBeUndefined();
   });
 });

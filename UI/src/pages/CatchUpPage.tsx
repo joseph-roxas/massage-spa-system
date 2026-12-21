@@ -43,7 +43,7 @@ type Day = {
   totals: { guests: number; sales: number; commission: number; expenses: number };
 };
 
-const DISCOUNT_LABEL: Record<string, string> = { none: '—', senior: 'Senior', pwd: 'PWD', promo: 'Promo', voucher: 'Voucher', complimentary: 'Complimentary' };
+const DISCOUNT_LABEL: Record<string, string> = { none: '—', senior: 'Senior', pwd: 'PWD', promo: 'Promo', voucher: 'Voucher', complimentary: 'Complimentary', unpaid: 'Unpaid cancellation' };
 
 function useEntry(date: string) {
   const qc = useQueryClient();

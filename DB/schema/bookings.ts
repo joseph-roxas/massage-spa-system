@@ -52,6 +52,8 @@ export const bookings = sqliteTable(
     lateCheckedAt: text('late_checked_at'),
     /** When the Super Admin checked a cancelled Added Service; until then it is on Needs Attention. */
     cancelCheckedAt: text('cancel_checked_at'),
+    /** A Home Service Guest, written at the trip's checkout (no foreign key: home_trips is defined after this table). */
+    homeTripId: text('home_trip_id'),
     createdAt: text('created_at').notNull(),
     createdBy: text('created_by').references(() => users.id),
   },

@@ -7,6 +7,8 @@ import {
   businessDayOf,
   salesCashAtCloses,
   warnKey,
+  tagKey,
+  HOME_SERVICE_TAG,
   choosesReportDates,
   FOC_LABELS,
   parseLaundryBreakdown,
@@ -31,6 +33,7 @@ import {
   dtr,
   expenseCategories,
   expenses,
+  homeTrips,
   items,
   payments,
   payrollReleases,
@@ -57,7 +60,7 @@ import { promoResultsReport } from './promoResultsReport';
 import { netSalesCashBefore, salesCashAtStartOf } from '../lib/sales-cash';
 
 type Db = DrizzleD1Database;
-type Range = { from: string; to: string; therapist?: string; guest?: string; method?: 'cash' | 'gcash'; staff?: string; by?: 'month'; wage?: number };
+type Range = { from: string; to: string; therapist?: string; guest?: string; method?: 'cash' | 'gcash' | 'voucher'; staff?: string; by?: 'month'; wage?: number };
 
 const CASH_OUT_LABELS: Record<string, string> = { relief_pay: 'Relief pay', petty_cash: 'Petty cash', laundry: 'Laundry', supplies: 'Supplies', food: 'Food / rice', transport: 'Transport', other: 'Other' };
 
@@ -176,7 +179,7 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
     { ...col('totalSales', 'Total sales', 'money', 'The day’s sales: Services paid plus Vouchers sold.'), bold: true },
     col('gcash', 'GCash in', 'money', 'The amount received by GCash for services and vouchers.'),
     col('cash', 'Cash in', 'money', 'The amount received in cash for services and vouchers.'),
-    col('paidOut', 'Paid out of cash', 'money', 'Cash taken from the day’s sales for laundry, cash advances, on-call and relief pay, payroll, tips guests paid by GCash, and refilling the petty cash. Spending from the petty cash itself is not included.'),
+    col('paidOut', 'Paid out of cash', 'money', 'Cash taken from the day’s sales for laundry, cash advances, on-call and relief pay, payroll, tips guests paid by GCash, and refilling the petty cash. Home service fare given out counts here, less the fare brought back and any Commute paid in cash. Spending from the petty cash itself is not included.'),
     col(
       'toHandOver',
       'Cash to hand over',
@@ -193,7 +196,8 @@ export async function dailySales(db: Db, r: Range): Promise<Report> {
   for (const x of vs) into(days, x.day, base(x.day), { vouchers: x.total });
   for (const x of outs) into(days, x.day, base(x.day), { paidOut: x.amount });
   for (const x of moved) {
-    if (x.kind === 'payroll' || x.kind === 'petty_topup') into(days, x.day, base(x.day), { paidOut: x.amount });
+    // Home Service fare out, less what came back with it: the Commute paid in cash comes in this way, not as a sale.
+    if (x.kind === 'payroll' || x.kind === 'petty_topup' || x.kind === 'home_fare') into(days, x.day, base(x.day), { paidOut: x.amount });
     else if (x.kind === 'handover') into(days, x.day, base(x.day), { handedOver: x.amount });
     else if (!days.has(x.day)) days.set(x.day, base(x.day));
   }
@@ -339,6 +343,11 @@ export async function therapistSales(db: Db, r: Range): Promise<Report> {
   return { title: 'Sales per therapist', columns, rows, totals: totalsOf(columns, rows), note: 'Requested = served a Guest who asked for them. Commission is on the Regular Price less any Owner’s Set-aside, FOCs included.' };
 }
 
+/** The tag that marks a Home Service in column `key`, to spread into a row. */
+const homeTag = (home: unknown, key: string): Row => (home ? { [tagKey(key)]: HOME_SERVICE_TAG } : {});
+/** SQL: 1 for a Home Service sale. */
+const isHome = sql<number>`case when ${sales.homeTripId} is not null then 1 else 0 end`;
+
 const whenLabel = (iso: string) => new Date(iso).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 /**
@@ -348,8 +357,10 @@ const whenLabel = (iso: string) => new Date(iso).toLocaleString('en-PH', { timeZ
  */
 async function paymentsReport(db: Db, r: Range): Promise<Report> {
   const guestLike = r.guest ? `%${r.guest.trim().toLowerCase()}%` : null;
-  const [forServices, forVouchers] = await Promise.all([
-    db
+  // A Voucher used is no money received: it was counted the day the Voucher was sold.
+  const money = r.method === 'voucher' ? null : r.method;
+  const [forServices, forVouchers, redeemed] = await Promise.all([
+    money === null ? [] : db
       .select({
         id: payments.id,
         at: payments.createdAt,
@@ -360,6 +371,7 @@ async function paymentsReport(db: Db, r: Range): Promise<Report> {
         method: payments.method,
         amount: payments.amount,
         ref: payments.gcashRef,
+        home: sales.homeTripId,
       })
       .from(payments)
       .innerJoin(sales, eq(sales.id, payments.saleId))
@@ -370,11 +382,11 @@ async function paymentsReport(db: Db, r: Range): Promise<Report> {
           eq(sales.status, 'paid'),
           gte(payments.businessDay, r.from),
           lte(payments.businessDay, r.to),
-          r.method ? eq(payments.method, r.method) : undefined,
+          money ? eq(payments.method, money) : undefined,
           guestLike ? sql`lower(coalesce(${bookings.guestName}, '')) like ${guestLike}` : undefined,
         ),
       ),
-    db
+    money === null ? [] : db
       .select({ id: voucherPayments.id, at: voucherPayments.createdAt, guest: voucherSales.buyerName, paidFor: services.name, qty: voucherSales.qtyPaid, method: voucherPayments.method, amount: voucherPayments.amount, ref: voucherPayments.gcashRef })
       .from(voucherPayments)
       .innerJoin(voucherSales, eq(voucherSales.id, voucherPayments.voucherSaleId))
@@ -384,8 +396,22 @@ async function paymentsReport(db: Db, r: Range): Promise<Report> {
           eq(voucherSales.status, 'paid'),
           gte(voucherPayments.businessDay, r.from),
           lte(voucherPayments.businessDay, r.to),
-          r.method ? eq(voucherPayments.method, r.method) : undefined,
+          money ? eq(voucherPayments.method, money) : undefined,
           guestLike ? sql`lower(coalesce(${voucherSales.buyerName}, '')) like ${guestLike}` : undefined,
+        ),
+      ),
+    money ? [] : db
+      .select({ id: sales.id, at: sales.createdAt, doneAt: bookings.doneAt, catchUp: sales.catchUp, guest: bookings.guestName, paidFor: services.name, ref: sales.discountRef })
+      .from(sales)
+      .innerJoin(bookings, eq(bookings.id, sales.bookingId))
+      .innerJoin(services, eq(services.id, sales.serviceId))
+      .where(
+        and(
+          eq(sales.status, 'paid'),
+          eq(sales.discountType, 'voucher'),
+          gte(sales.businessDay, r.from),
+          lte(sales.businessDay, r.to),
+          guestLike ? sql`lower(coalesce(${bookings.guestName}, '')) like ${guestLike}` : undefined,
         ),
       ),
   ]);
@@ -397,28 +423,30 @@ async function paymentsReport(db: Db, r: Range): Promise<Report> {
     col('amount', 'Amount paid', 'money'),
     col('cash', 'Cash', 'money'),
     col('gcash', 'GCash', 'money'),
-    col('ref', 'Reference number'),
+    col('ref', 'Reference number', 'text', 'The GCash reference, or the serial number of the Voucher used.'),
   ];
   const lines = [
     ...forServices.map((x) => ({ ...x, at: x.catchUp && x.doneAt ? x.doneAt : x.at, paidFor: x.paidFor })),
     ...forVouchers.map((x) => ({ ...x, paidFor: `Voucher: ${x.paidFor}${x.qty > 1 ? ` × ${x.qty}` : ''}` })),
+    ...redeemed.map((x) => ({ ...x, at: x.catchUp && x.doneAt ? x.doneAt : x.at, method: 'voucher' as const, amount: null })),
   ].sort((a, b) => a.at.localeCompare(b.at));
   const rows: Row[] = lines.map((x) => ({
     when: whenLabel(x.at),
     guest: x.guest || 'Walk-in guest',
     paidFor: x.paidFor,
-    method: x.method === 'gcash' ? 'GCash' : 'Cash',
+    ...homeTag('home' in x && x.home, 'paidFor'),
+    method: { cash: 'Cash', gcash: 'GCash', voucher: 'Voucher' }[x.method],
     amount: x.amount,
     cash: x.method === 'cash' ? x.amount : null,
     gcash: x.method === 'gcash' ? x.amount : null,
-    ref: x.method === 'gcash' ? x.ref || 'Not recorded' : null,
+    ref: x.method === 'cash' ? null : x.ref || 'Not recorded',
   }));
   return {
     title: 'Payments',
     columns,
     rows,
     totals: totalsOf(columns, rows),
-    note: 'Each payment received, for Services and Vouchers. A bill paid partly in cash and partly by GCash shows as two lines. Sales entered afterwards for Nov 2–8 show when the Service ended.',
+    note: 'Each payment received, for Services and Vouchers. A bill paid partly in cash and partly by GCash shows as two lines. A Voucher used shows its serial number and no amount, because its money was counted when the Voucher was sold. Sales entered afterwards for Nov 2–8 show when the Service ended.',
   };
 }
 
@@ -440,6 +468,7 @@ async function therapistDetail(db: Db, r: Range): Promise<Report> {
         topUps: sales.topUpsTotal,
         setAside: sales.setAside,
         commission: sales.commissionAmount,
+        home: sales.homeTripId,
       })
       .from(sales)
       .innerJoin(bookings, eq(bookings.id, sales.bookingId))
@@ -470,7 +499,7 @@ async function therapistDetail(db: Db, r: Range): Promise<Report> {
   const rows: Row[] = lines.map((x) => {
     const change = changes.filter((c) => c.bookingId === x.bookingId).at(-1);
     const notes = [x.enteredLate ? `Entered late, at ${whenLabel(x.enteredAt)}` : null, x.topUps > 0 ? `Includes added time ₱${x.topUps / 100}` : null, change ? `Took over from ${people.find((p) => p.id === change.from)?.name ?? 'another therapist'}: ${change.reason}` : null].filter(Boolean);
-    return { name: x.name, when: x.startedAt ? whenLabel(x.startedAt) : null, guest: x.guest || 'Walk-in guest', service: x.service, room: x.room ?? null, regular: x.regular, setAside: x.setAside, commission: x.commission, note: notes.join(' · ') || null };
+    return { name: x.name, when: x.startedAt ? whenLabel(x.startedAt) : null, guest: x.guest || 'Walk-in guest', service: x.service, ...homeTag(x.home, 'service'), room: x.room ?? null, regular: x.regular, setAside: x.setAside, commission: x.commission, note: notes.join(' · ') || null };
   });
   return {
     title: 'Therapist Commission',
@@ -545,13 +574,21 @@ const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
 
 async function serviceTimesReport(db: Db, r: Range): Promise<Report> {
   const starts = await db
-    .select({ service: services.name, duration: services.durationMin, code: services.code, startedAt: bookings.startedAt })
+    .select({ service: services.name, duration: services.durationMin, code: services.code, startedAt: bookings.startedAt, homeAt: homeTrips.scheduledAt })
     .from(bookings)
     .innerJoin(services, eq(services.id, bookings.serviceId))
+    .leftJoin(homeTrips, eq(homeTrips.id, bookings.homeTripId))
     .where(and(isNotNull(bookings.startedAt), ne(bookings.status, 'cancelled'), gte(bookings.businessDay, r.from), lte(bookings.businessDay, r.to)));
-  const t = serviceTimes(starts.map((s) => ({ service: `${s.service} (${s.code})`, startedAt: s.startedAt! })));
+  // A Home Service counts at the time booked at the house, not when the Therapists left, on a line of its own.
+  const HOME = ' \u0000home';
+  const t = serviceTimes(starts.map((s) => ({ service: `${s.service} (${s.code})${s.homeAt ? HOME : ''}`, startedAt: s.homeAt ?? s.startedAt! })));
   const columns = [col('service', 'Service'), ...t.hours.map((h) => col(`h${h}`, hourLabel(h), 'int')), col('total', 'Total', 'int')];
-  const rows = t.rows.map((x) => ({ service: x.service, ...Object.fromEntries(t.hours.map((h) => [`h${h}`, x.counts[h] ?? 0])), total: x.total }));
+  const rows = t.rows.map((x) => ({
+    service: x.service.replace(HOME, ''),
+    ...homeTag(x.service.endsWith(HOME), 'service'),
+    ...Object.fromEntries(t.hours.map((h) => [`h${h}`, x.counts[h] ?? 0])),
+    total: x.total,
+  }));
   return { title: 'Services by start time', columns, rows, totals: totalsOf(columns, rows), note: 'How many of each Service started in each hour. Darker cells are busier.' };
 }
 
@@ -565,10 +602,11 @@ export async function foc(db: Db, r: Range): Promise<Report> {
       discount: sql<number>`sum(${sales.discountAmount})`,
       paid: sql<number>`sum(${sales.serviceAmount})`,
       commission: sql<number>`sum(${sales.commissionAmount})`,
+      home: isHome,
     })
     .from(sales)
     .where(and(eq(sales.status, 'paid'), ne(sales.discountType, 'none'), gte(sales.businessDay, r.from), lte(sales.businessDay, r.to)))
-    .groupBy(sales.discountType, sales.focKind);
+    .groupBy(sales.discountType, sales.focKind, isHome);
   const columns = [
     col('group', 'Discount / FOC'),
     col('count', 'Services', 'int'),
@@ -581,9 +619,10 @@ export async function foc(db: Db, r: Range): Promise<Report> {
   for (const x of rows0) {
     const g = focGroup(x.type, x.foc);
     if (!g) continue;
-    into(groups, g, { group: FOC_LABELS[g] }, { count: x.count, regular: x.regular, discount: x.discount, paid: x.paid, commission: x.commission });
+    // Home Services on their own line under each kind, tagged.
+    into(groups, x.home ? `${g}:home` : g, { group: FOC_LABELS[g], ...homeTag(x.home, 'group') }, { count: x.count, regular: x.regular, discount: x.discount, paid: x.paid, commission: x.commission });
   }
-  const order = Object.keys(FOC_LABELS) as FocGroup[];
+  const order = (Object.keys(FOC_LABELS) as FocGroup[]).flatMap((g) => [g, `${g}:home`]);
   const rows = order.filter((g) => groups.has(g)).map((g) => groups.get(g)!);
   return {
     title: 'Discounts and FOCs',
@@ -827,7 +866,7 @@ const query = z
     to: isoDate,
     therapist: z.string().min(1).optional(),
     guest: z.string().trim().max(80).optional(),
-    method: z.enum(['cash', 'gcash']).optional(),
+    method: z.enum(['cash', 'gcash', 'voucher']).optional(),
     staff: z.string().min(1).optional(),
     by: z.enum(['month']).optional(),
     /** Minimum wage what-if: another daily minimum to try, in centavos. */

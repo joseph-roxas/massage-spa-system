@@ -411,6 +411,7 @@ export const salesRoutes = new Hono<AuthedEnv>()
     const db = c.var.db;
     const row = await db.select().from(sales).where(eq(sales.id, c.req.param('id'))).get();
     if (!row || row.status !== 'paid') return fail(c, 404, 'not_found', 'Sale not found.');
+    if (row.homeTripId) return fail(c, 409, 'home_service', 'This is a home service. Undo the whole trip’s checkout instead.');
     const blocked = await requireOpenDay(c, row.businessDay);
     if (blocked) return blocked;
     const { reason } = c.req.valid('json');

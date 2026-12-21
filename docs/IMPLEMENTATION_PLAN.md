@@ -93,14 +93,14 @@ massage-spa-system/
 | Stock-out | ✅ | ✅ (recorded immediately) | — |
 | Purchase Orders | ✅ approve | ✅ request, receive (Stock-in) | — |
 | Expenses, Royalty | ✅ | — | — |
-| Reports | ✅ all | Daily sales, Payments, Guests per day, Therapist Commission, Therapist Changes | — |
+| Reports | ✅ all | Daily sales, Payments, Guests per day, Services by time of day, Therapist Commission, Therapist Changes | — |
 | Staff records, leaving, certificates, printouts | ✅ | — | — |
 | Phonebook: Guests, Vendors & services, Government | ✅ (also delete, hide) | ✅ view, add, edit | — |
 | Phonebook: active staff's address, number and Emergency Contact | ✅ | ✅ view, edit (never the name) | — |
 | The Receptionist's leave | ✅ approve, decline, cancel, pay unused | ✅ file, withdraw own | — |
 | Remove a Cash Handover not yet received | ✅ (with a reason once its day is closed) | ✅ while its day is open | — |
 
-The Reliever Login (ADR 0005) has the Receptionist's column less Payroll, My Pay, leave, adding On-call Therapists and correcting staff contacts; it reads the whole Phonebook, and runs only Daily sales, Payments and Guests per day, for today.
+The Reliever Login (ADR 0005) has the Receptionist's column less Payroll, My Pay, leave, adding On-call Therapists and correcting staff contacts; it reads the whole Phonebook, and runs only Daily sales, Payments and Guests per day, for today, and Services by time of day for any dates (§47). It never sees the Vault Code.
 
 Every mutation writes an **audit log** row (who, when, what, before/after, reason).
 
@@ -175,10 +175,10 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 ## 5. Core business rules (all in `packages/domain`, all unit-tested)
 
 ### 5.1 Rotation
-- Rotation = clocked-in therapists for the Business Day, ordered by `clock_in`. An LMT goes first until their first finished un-requested Service (§17, 15.2).
+- Rotation = clocked-in therapists for the Business Day, ordered by `clock_in`. An LMT goes first until their first finished Service, requested or not (§17, 15.2; §50).
 - Next un-requested Guest → first therapist in Rotation who is free (not `in_service`) and whose Service would end by 30 minutes before any reservation naming them.
 - On **Done**, that therapist moves to the back.
-- A Requested Therapist serves the Guest out of turn **without** losing their Rotation place.
+- A Requested Therapist serves the Guest out of turn and, since §50, goes to the back once done like anyone else.
 - Receptionist may override the suggestion; override requires a reason and is audited.
 
 ### 5.2 Room assignment
@@ -418,7 +418,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-19.** Everything up to §47 (`cr-31`) is merged and deployed; production health reports `0052_vault_code`, and the next migration is `0053`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-19.** Everything up to §48 (`cr-32`) is merged and deployed; production health reports `0052_vault_code`, and the next migration is `0053`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -452,7 +452,8 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-30` | §46 | `6652ad1` | `0050` | yes (2026-12-19) |
 | `cr-29` | §45 | `3687382` | `0051` | yes (2026-12-19) |
 | `cr-31` | §47 | `3002717` | `0052` | yes (2026-12-19) |
-| `cr-32` | §48 | not merged | none | no |
+| `cr-32` | §48 | `bcbbf22` | none | yes (2026-12-19) |
+| `cr-33` | §49, §50, §51 | not merged | `0053` | no |
 
 **Still to do, by date:**
 
@@ -794,7 +795,7 @@ Grilled with the owner on 2026-11-08 (three rounds), then adjusted while the own
 
 **15.2 Rotation, reservations, No-show** (no migration)
 
-1. Any LMT goes ahead of everyone from clock-in, at any hour, until they finish their first un-requested Service; several LMTs go in clock-in order. After that turn a later clock-in joins at the back. The shop's 3pm LMT start has no system effect.
+1. Any LMT goes ahead of everyone from clock-in, at any hour, until they finish their first Service (un-requested only, until §50 counted requested ones too); several LMTs go in clock-in order. After that turn a later clock-in joins at the back. The shop's 3pm LMT start has no system effect.
 2. Only a Scheduled Booking naming a Therapist holds anyone. From 30 minutes before, the board tags them Reserved and they stop being Next.
 3. **The rule**: a Service with a held Therapist must be due to end by 30 minutes before the reservation. A 1-hour walk-in an hour before is denied; a 30-minute one is allowed. It applies to Rotation (skipped, place kept), named walk-ins, Top-ups, Service Changes, Added Services and Therapist Changes. Hard denial, no override. Clock seconds are ignored.
 4. Moving, cancelling or changing the Therapist on a named reservation needs a reason and "The guest asked for this"; the Super Admin needs only the reason. New Move button on the Front Desk.
@@ -958,7 +959,7 @@ Grilled with the owner on 2026-11-11 (two rounds). Built on `cr-6` on top of 16.
 
 **17.5 Sales per therapist chart.** On first open it kept the previous report's rows (Daily sales) while loading; those rows have no name, so React reused one bar and left it behind with a day's sales on it. The report query now keeps only the same report's figures while loading, and bars are keyed by position.
 
-**17.6 Payments report** (`payments`): one line per payment, Services and Vouchers, with date and time, Guest (Walk-in guest if none), what it paid for, Cash or GCash, amount, and the GCash reference. A split bill is two lines. Nov 2-8 lines show when the Service ended. Filters: From/To, Guest (contains), Payment. Totals for Cash, GCash and both. Super Admin and Receptionist any dates; Reliever today only.
+**17.6 Payments report** (`payments`; Vouchers used added in §49): one line per payment, Services and Vouchers, with date and time, Guest (Walk-in guest if none), what it paid for, Cash or GCash, amount, and the GCash reference. A split bill is two lines. Nov 2-8 lines show when the Service ended. Filters: From/To, Guest (contains), Payment. Totals for Cash, GCash and both. Super Admin and Receptionist any dates; Reliever today only.
 
 **17.7 Correct service** on Correct sales (`POST /sales/correct-service`, Super Admin): same start, the new Service's length and price; Senior/PWD and Complimentary kept, a Promo kept as sold while the Sale still qualifies (§46); Commission follows the new Service. The difference moves the cash payment and a closed day's expected cash, like Correct start time. Refused for a Voucher sale, a sale with Top-ups, or once that week's Payroll is approved. Audit `sale.correct_service`.
 
@@ -1546,10 +1547,47 @@ Left out: GCash Tips recorded late, Relief pay on the Income Statement, Promo re
 
 ## 48. The Vault Code as a button on Cash, the cash count moved to Go-live, and unsold cards sold on paper (`cr-32`)
 
-**Status (2026-12-19).** Built on `main` `3002717`, not merged. No migration. 334 domain and 325 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data.
+**Status (2026-12-19).** Built on `main` `3002717`. Merged (`main` `bcbbf22`) and deployed. No migration. 334 domain and 325 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data.
 
 The Vault section on Cash took too much space. It is now a **Vault Code** button with an eye icon at the top of the page, which opens a small window asking for one's own login password. The rules of §47 are unchanged: 30 seconds, every look recorded, no button until a code is saved, never for the Reliever Login. Closing the window forgets the code.
 
 **Count sales cash in the shop** moved from Cash to Settings → Hidden pages → Go-live. It sets where the running Sales Cash starts, and was needed once, on 2026-11-09. Day Close's count corrects the figure from then on, and a second count here replaces it, which can hide missing cash. Counts already saved, the figures and `POST /cash/opening` are unchanged.
 
 **Vouchers → Go-live count** can now mark cards listed as unsold at the shop as sold on paper, used or not, for cards sold before the system that were counted as stock. `POST /vouchers/import` answers 409 `unsold_cards` with the serials until the owner confirms (`unsoldWereSold`). No sale, payment or Royalty is recorded; the cards then behave like any paper Voucher. Cards sold through the system, cancelled, or not yet received are still refused.
+
+## 49. Vouchers used in the Payments report (`cr-33`)
+
+**Status (2026-12-19).** Built on `main` `bcbbf22`, not merged. No migration. 334 domain and 326 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data.
+
+Reports → Payments left out Services paid for with a Voucher. Each Voucher used is now a line: Payment says Voucher, and the Reference number is its serial. The amounts stay empty and out of the totals, because the money was counted on the day the Voucher was sold. The Payment filter has Voucher used. Anything else paid at the same checkout, by cash or GCash, keeps its own line.
+
+## 50. Requested Services cost a Rotation place, and the booking form names who is next (`cr-33`)
+
+**Status (2026-12-21).** Built on `main` `bcbbf22`, not merged. No migration. Checked in a browser on scratch local data.
+
+The owner changed two Rotation rules (2026-12-21). A Requested Therapist now goes to the back once done, like any other Service: `ServiceTurn` has no `requested` flag any more. An LMT's priority ends with their first finished Service, requested or not, and they go to the back of the list as it stands. Therapist Changes, Added Services, cancellations and No-shows are unchanged.
+
+New walk-in's Requested therapist box no longer says Next in Rotation. Its first choice names whoever is next now (`next` from `/front-desk`), as "Name (next, not asked for)"; with no one free it says so. A booking for later, and moving one, say "whoever is next when the guest arrives", since the next therapist then can't be known yet.
+
+## 51. Home Service (`cr-33`)
+
+**Status (2026-12-21).** Built on `main` `bcbbf22`, not merged. Migration `0053_home_service`. 342 domain and 330 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data: booking, leaving, back, a changed checkout with a Senior and extra time, Did not pay, the tag on the next booking, and the Home Service page.
+
+Services at a customer's house or building, booked on the Front Desk (**Home service**) by call or message for a set time. Rules settled with the owner on 2026-12-21:
+
+- One trip goes to one address, with one or more Guests, each with their own Service, length and Therapist. The trip records the customer (saved as a Guest Record with their address), contact number, address and notes.
+- The price is twice the Regular Price; extra time is twice the normal Top-up. Senior and PWD Discounts apply to the doubled price; Promos and Vouchers can't be used.
+- Commission is the usual rate (Holiday rates too) on the doubled price less a doubled Owner's Set-aside.
+- Royalty counts the Regular Price: half of what was paid for the Service, less one Set-aside (`ROYALTY_AMOUNT` in `expenses.ts`).
+- Booked Therapists are held from 30 minutes before the time until the Service ends plus 30 minutes, like a named reservation; other bookings and trips can't overlap it.
+- **They left** records the Fare Money given from Sales Cash (a `home_fare` Cash Transfer); the Therapists are busy until marked back and each loses a Rotation place.
+- Checkout, once all are back, records what was really done (lines can change, be added or removed), the Commute charged (default: the fare given) and fare brought back unspent. The payment covers the Services and the Commute. A second `home_fare` transfer of −(fare back + Commute paid in cash) brings Sales Cash right; a Commute paid by GCash adds to the expected GCash at Day Close. The Commute is not in Sales, Expenses, Commission or Royalty.
+- A customer who backs out at the door pays the full doubled price as booked plus the Commute; it counts as Services given.
+- **Did not pay** records an Unpaid Cancellation: each line becomes a sale with the `unpaid` Discount (Real FOC), Commission still earned, and the Guest Record tagged (`guests.unpaid_flag_at`). The desk sees a red tag; Needs Attention lists it until the Super Admin clears it on the Home Service page.
+- A checkout is undone as a whole trip (**Undo checkout**, open day only); voiding one of its sales, and the closed-day corrections that re-price a Service, are refused. Correcting a payment is allowed.
+- Day Close is blocked while a trip of that day is booked, out or back.
+
+Tables `home_trips`, `home_trip_lines`, `home_trip_staff`; `home_trip_id` on bookings, sales and cash transfers. Checkout writes one done booking and one sale per line, so reports, payroll and Commission need no other change. `/home-service` lists past trips.
+
+**Reports mark Home Services** (owner, 2026-12-21). A row that is one Service or payment carries a teal **Home service** tag (`tagKey` in the domain; a download writes it in brackets after the value): Payments, Therapist Commission, Discounts and FOCs (Home Services on their own line under each kind) and Services by start time (their own lines, counted at the time booked at the house). Reports that add up by day or Therapist (Daily sales, Sales per therapist, Guests per day) get no Home service column: the owner wants them kept narrow (2026-12-21). Payroll, Bonuses, Minimum wage, Promo results, Inventory and Expenses have no Service rows; Therapist Changes never holds a Home Service.
+

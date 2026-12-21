@@ -41,6 +41,10 @@ const NO_MOVE: DayMove = { cash: 0, gcash: 0 };
 const moveBy = (method: string, amount: number): DayMove => ({ cash: method === 'cash' ? amount : 0, gcash: method === 'gcash' ? amount : 0 });
 const figures = (s: Pick<Sale, 'discountType' | 'amountDue' | 'commissionAmount'>) => ({ discountType: s.discountType, amountDue: s.amountDue, commissionAmount: s.commissionAmount });
 
+/** A Home Service is priced as a whole trip: it is undone and checked out again on the Front Desk while its day is open. */
+const homeServiceRefused = (c: Context<AuthedEnv>) =>
+  fail(c, 409, 'home_service', 'This is a home service. Undo its checkout on the Front Desk and check it out again while its day is open; on a closed day, reopen the day first.');
+
 const paidSaleOf = (db: DrizzleD1Database, bookingId: string) => db.select().from(sales).where(and(eq(sales.bookingId, bookingId), eq(sales.status, 'paid'))).get();
 
 const paymentBody = z.preprocess(
@@ -231,6 +235,7 @@ export const correctionRoutes = new Hono<AuthedEnv>()
     const db = c.var.db;
     const input = c.req.valid('json');
     const booking = await db.select().from(bookings).where(eq(bookings.id, input.bookingId)).get();
+    if (booking?.homeTripId) return homeServiceRefused(c);
     if (!booking || booking.status !== 'done' || !booking.startedAt || !booking.doneAt) return fail(c, 409, 'not_done', 'Only a finished service can have its start time corrected.');
     if (businessDayOf(new Date(input.startedAt)) !== booking.businessDay) return fail(c, 400, 'other_day', 'The start time must be on the same Business Day.');
     const shift = new Date(input.startedAt).getTime() - new Date(booking.startedAt).getTime();
@@ -262,6 +267,7 @@ export const correctionRoutes = new Hono<AuthedEnv>()
     const db = c.var.db;
     const input = c.req.valid('json');
     const booking = await db.select().from(bookings).where(eq(bookings.id, input.bookingId)).get();
+    if (booking?.homeTripId) return homeServiceRefused(c);
     if (!booking || booking.status !== 'done' || !booking.startedAt || !booking.doneAt || !booking.therapistId) return fail(c, 409, 'not_done', 'Only a finished service can have its service corrected.');
     const [sale, service] = await Promise.all([paidSaleOf(db, booking.id), db.select().from(services).where(eq(services.id, input.serviceId)).get()]);
     if (!sale) return fail(c, 409, 'not_paid', 'This service has not been checked out. Change it at checkout instead.');
@@ -309,6 +315,7 @@ export const correctionRoutes = new Hono<AuthedEnv>()
       const db = c.var.db;
       const input = c.req.valid('json');
       const booking = await db.select().from(bookings).where(eq(bookings.id, input.bookingId)).get();
+    if (booking?.homeTripId) return homeServiceRefused(c);
       if (!booking || booking.status !== 'done' || !booking.startedAt || !booking.doneAt || !booking.therapistId) return fail(c, 409, 'not_done', 'Only a finished service can have added time removed.');
       const [sale, service, steps] = await Promise.all([
         paidSaleOf(db, booking.id),
@@ -379,6 +386,7 @@ export const correctionRoutes = new Hono<AuthedEnv>()
     const db = c.var.db;
     const input = c.req.valid('json');
     const booking = await db.select().from(bookings).where(eq(bookings.id, input.bookingId)).get();
+    if (booking?.homeTripId) return homeServiceRefused(c);
     if (!booking || booking.status !== 'done') return fail(c, 409, 'not_done', 'Only a finished service can be removed.');
     if (!booking.parentBookingId) return fail(c, 409, 'not_added_service', 'Only an Added Service can be removed. The guest’s first service stays.');
     const sale = await paidSaleOf(db, booking.id);
@@ -547,6 +555,7 @@ export const correctionRoutes = new Hono<AuthedEnv>()
       const db = c.var.db;
       const input = c.req.valid('json');
       const booking = await db.select().from(bookings).where(eq(bookings.id, input.bookingId)).get();
+    if (booking?.homeTripId) return homeServiceRefused(c);
       if (!booking || booking.status !== 'done' || !booking.startedAt || !booking.doneAt) return fail(c, 409, 'not_done', 'Only a finished service can have its room corrected.');
       if (booking.roomId === input.roomId) return fail(c, 400, 'same_room', 'That is already its room.');
       const [room, service, sameRoom] = await Promise.all([

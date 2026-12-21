@@ -5,7 +5,8 @@ import { addons, services } from './catalogue';
 import { staff } from './staff';
 import { users } from './users';
 
-export const DISCOUNT_TYPES = ['none', 'senior', 'pwd', 'promo', 'voucher', 'complimentary'] as const;
+/** `unpaid`: an Unpaid Cancellation of a Home Service; the Therapist still earns Commission. */
+export const DISCOUNT_TYPES = ['none', 'senior', 'pwd', 'promo', 'voucher', 'complimentary', 'unpaid'] as const;
 export const FOC_KINDS = ['none', 'prepaid', 'real'] as const;
 export const SALE_STATUSES = ['paid', 'voided'] as const;
 export const PAYMENT_METHODS = ['cash', 'gcash'] as const;
@@ -53,6 +54,8 @@ export const sales = sqliteTable(
     voidedBy: text('voided_by').references(() => users.id),
     /** Entered afterwards from the paper records (ADR 0009). */
     catchUp: integer('catch_up', { mode: 'boolean' }).notNull().default(false),
+    /** A Home Service: prices are doubled, and Royalty counts half of them. */
+    homeTripId: text('home_trip_id'),
     createdAt: text('created_at').notNull(),
     createdBy: text('created_by').references(() => users.id),
   },

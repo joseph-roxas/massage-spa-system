@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOM, crc32, toCsv, toXlsx } from './export';
-import { focGroup, manilaHour, serviceTimes, totalsOf, type Column } from './reports';
+import { focGroup, manilaHour, serviceTimes, tagKey, totalsOf, type Column } from './reports';
 
 const COLS: Column[] = [
   { key: 'name', label: 'Therapist', type: 'text' },
@@ -48,6 +48,11 @@ describe('export', () => {
     const csv = toCsv(COLS, [{ name: 'Ana, LMT', services: 3, commission: 45050 }]);
     expect(csv).toBe(`${BOM}Therapist,Services,Commission\r\n"Ana, LMT",3,450.5\r\n`);
     expect(csv.charCodeAt(0)).toBe(0xfeff);
+  });
+
+  it('keeps a row’s tag after the value, in brackets', () => {
+    const csv = toCsv(COLS, [{ name: 'Bea', [tagKey('name')]: 'Home service', services: 1, commission: 30000 }]);
+    expect(csv).toBe(`${BOM}Therapist,Services,Commission\r\nBea (Home service),1,300\r\n`);
   });
 
   it('computes the standard CRC-32', () => {

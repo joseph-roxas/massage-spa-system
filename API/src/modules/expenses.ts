@@ -82,14 +82,21 @@ export async function draftRecurring(db: Db, m: Month, actor: string | null) {
   return missing.length;
 }
 
+/**
+ * What a sale adds to Royalty Gross Sales: what was paid for the Service, and its Owner's Set-aside (never more
+ * than that). A Home Service counts the Regular Price, not the doubled one: half of each (homeRoyaltyGross).
+ */
+const ROYALTY_AMOUNT = sql`(case when ${sales.homeTripId} is null then ${sales.serviceAmount} else ${sales.serviceAmount} / 2 end)`;
+const ROYALTY_SET_ASIDE = sql`max(0, min(case when ${sales.homeTripId} is null then ${sales.setAside} else ${sales.setAside} / 2 end, ${ROYALTY_AMOUNT}))`;
+
 export async function royaltyFigures(db: Db, m: Month) {
   const { start, end } = monthRange(m);
   const [svc] = await Promise.all([
     db
       .select({
-        total: sql<number>`coalesce(sum(${sales.serviceAmount}), 0)`,
+        total: sql<number>`coalesce(sum(${ROYALTY_AMOUNT}), 0)`,
         // The Owner's Set-aside is not the franchise's: never more than the sale paid.
-        setAside: sql<number>`coalesce(sum(max(0, min(${sales.setAside}, ${sales.serviceAmount}))), 0)`,
+        setAside: sql<number>`coalesce(sum(${ROYALTY_SET_ASIDE}), 0)`,
       })
       .from(sales)
       .where(and(eq(sales.status, 'paid'), gte(sales.businessDay, start), lte(sales.businessDay, end)))
@@ -113,8 +120,8 @@ export async function royaltyDays(db: Db, m: Month) {
     db
       .select({
         day: sales.businessDay,
-        services: sql<number>`coalesce(sum(${sales.serviceAmount}), 0)`,
-        setAside: sql<number>`coalesce(sum(max(0, min(${sales.setAside}, ${sales.serviceAmount}))), 0)`,
+        services: sql<number>`coalesce(sum(${ROYALTY_AMOUNT}), 0)`,
+        setAside: sql<number>`coalesce(sum(${ROYALTY_SET_ASIDE}), 0)`,
       })
       .from(sales)
       .where(and(eq(sales.status, 'paid'), gte(sales.businessDay, start), lte(sales.businessDay, end)))

@@ -1,9 +1,9 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { and, asc, eq, gte, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { businessDayOf, dayTotals, differenceAfterClose, earliestLaundryDay, laundryBreakdownProblem, laundryTotal, onCallOwed, parseLaundryBreakdown, SHOP_CLOSING_TIME, toManila, type Centavos } from '@spa/domain';
-import { bookings, businessDays, cashOuts, cashTransfers, onCallDifferences, payments, sales, services, staff, stockIns, voucherPayments, voucherSales } from '@spa/db';
+import { bookings, businessDays, cashOuts, cashTransfers, homeTrips, onCallDifferences, payments, sales, services, staff, stockIns, voucherPayments, voucherSales } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { openDayFor, openDays, requireOpenDay } from '../lib/business-days';
@@ -46,7 +46,7 @@ const shortDay = (d: string) => new Date(`${d}T00:00:00+08:00`).toLocaleDateStri
 /** Everything Day Close needs to know about a day: what's unfinished, what's owed, what's in the drawer. */
 async function closingState(c: Context<AuthedEnv>, day: string) {
   const db = c.var.db;
-  const [row, dayBookings, paidSales, dayPayments, voucherPays, dayCashOuts, allStaff, svc, carriedIn, moved, onCallPaid, differences] = await Promise.all([
+  const [row, dayBookings, paidSales, dayPayments, voucherPays, dayCashOuts, allStaff, svc, carriedIn, moved, onCallPaid, differences, trips] = await Promise.all([
     db.select().from(businessDays).where(eq(businessDays.date, day)).get(),
     db.select().from(bookings).where(eq(bookings.businessDay, day)),
     db.select().from(sales).where(and(eq(sales.businessDay, day), eq(sales.status, 'paid'))),
@@ -75,6 +75,7 @@ async function closingState(c: Context<AuthedEnv>, day: string) {
       .from(cashOuts)
       .where(and(eq(cashOuts.category, 'on_call_commission'), or(eq(cashOuts.forDay, day), and(isNull(cashOuts.forDay), eq(cashOuts.businessDay, day))))),
     db.select().from(onCallDifferences).where(eq(onCallDifferences.businessDay, day)),
+    db.select().from(homeTrips).where(and(eq(homeTrips.businessDay, day), inArray(homeTrips.status, ['booked', 'out', 'back', 'paid']))),
   ]);
 
   const onCallStaff = allStaff.filter((s) => s.isOnCall);
@@ -85,7 +86,8 @@ async function closingState(c: Context<AuthedEnv>, day: string) {
     // Enough of the booking for the close dialog to finish it there: the board only shows today's guests.
     .map((b) => ({
       bookingId: b.id,
-      status: b.status,
+      // `home` is a Home Service, finished on the Front Desk.
+      status: b.status as (typeof b.status) | 'home',
       guest: b.guestName || 'Walk-in guest',
       guestName: b.guestName,
       guestId: b.guestId,
@@ -101,6 +103,25 @@ async function closingState(c: Context<AuthedEnv>, day: string) {
               ? 'Still waiting: start or cancel'
               : 'Booked but not arrived: it closes by itself 15 minutes after its time, or cancel it',
     }));
+  // A Home Service not yet checked out keeps the day open: finish it on the Front Desk.
+  for (const t of trips.filter((x) => x.status !== 'paid')) {
+    blockers.push({
+      bookingId: `home:${t.id}`,
+      status: 'home',
+      guest: t.contactName,
+      guestName: t.contactName,
+      guestId: t.guestId,
+      serviceId: '',
+      service: 'Home service',
+      therapistName: null,
+      problem:
+        t.status === 'booked'
+          ? 'Home service booked for today: cancel it or move it on the Front Desk'
+          : t.status === 'out'
+            ? 'Out on home service: mark them back and check out on the Front Desk'
+            : 'Back from home service: check out on the Front Desk',
+    });
+  }
 
   const onCallIds = new Set(onCallStaff.map((s) => s.id));
   const earned = paidSales.filter((s) => onCallIds.has(s.therapistId)).map((s) => ({ staffId: s.therapistId, amount: s.commissionAmount }));
@@ -118,7 +139,8 @@ async function closingState(c: Context<AuthedEnv>, day: string) {
       carriedIn,
       transfersOut: Number(moved?.s ?? 0),
       // The Guest's GCash came in for a tip already given in cash, so the day expects that much more GCash.
-      gcashTips: dayCashOuts.filter((x) => x.category === 'gcash_tip').reduce((s, x) => s + x.amount, 0),
+      // A Home Service Commute paid by GCash came in too, though it is not a sale.
+      gcashTips: dayCashOuts.filter((x) => x.category === 'gcash_tip').reduce((s, x) => s + x.amount, 0) + trips.reduce((s, t) => s + t.commuteGcash, 0),
     },
   );
   const vouchersSold = voucherPays.reduce((s, p) => s + p.amount, 0) as Centavos;

@@ -7,6 +7,7 @@ export * from './days';
 export * from './dtr';
 export * from './expenses';
 export * from './guests';
+export * from './home';
 export * from './inventory';
 export * from './leave';
 export * from './payroll';

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
 import type { RotationRow } from './attendance';
 import type { BusinessDay, DiscountType } from './sales';
+import type { HomeTrip } from './home';
 
 export type BookingStatus = 'scheduled' | 'waiting' | 'in_service' | 'done' | 'cancelled' | 'no_show';
 
@@ -39,6 +40,8 @@ export type Booking = {
   doneAt: string | null;
   endsAt: string | null;
   createdAt: string;
+  /** A Home Service Guest, written at the trip's checkout. */
+  homeTripId: string | null;
   /** The checkout, once paid. */
   sale: { id: string; amountDue: number; discountType: DiscountType } | null;
 };
@@ -53,7 +56,10 @@ export type Board = {
   /** Earlier Business Days nobody closed; these block new activity. */
   unclosed: string[];
   next: string | null;
-  rotation: RotationRow[];
+  /** Each Therapist's place; `outOnHome` while they are away on a Home Service. */
+  rotation: (RotationRow & { outOnHome: boolean })[];
+  /** Home Services booked, out or back, and today's finished ones. */
+  homeTrips: HomeTrip[];
   rooms: BoardRoom[];
   bookings: Booking[];
   /** So far today: money received, Guests served, people turned away. */

@@ -4,6 +4,7 @@ import { addMinutes, businessDayOf, computeRotation, GRACE_PERIOD_MIN, nextInRot
 import { bookings, dtr, rooms, staff } from '@spa/db';
 import { clockOutForgotten } from './auto-clock-out';
 import { auditInsert } from './audit';
+import { homeHolds, homeTurns } from './home';
 
 export type BookingRow = typeof bookings.$inferSelect;
 
@@ -83,7 +84,7 @@ export async function frontDeskState(db: DrizzleD1Database, day: string, now: st
   await closeMissedBookings(db, now);
   await startFollowingServices(db, now);
   await clockOutForgotten(db, new Date(now));
-  const [therapists, entries, dayBookings, allRooms] = await Promise.all([
+  const [therapists, entries, dayBookings, allRooms, tripTurns, tripHolds] = await Promise.all([
     db
       .select({ id: staff.id, displayName: staff.displayName, therapistClass: staff.therapistClass, isOnCall: staff.isOnCall })
       .from(staff)
@@ -91,20 +92,31 @@ export async function frontDeskState(db: DrizzleD1Database, day: string, now: st
     db.select().from(dtr).where(eq(dtr.businessDay, day)),
     db.select().from(bookings).where(eq(bookings.businessDay, day)),
     db.select().from(rooms),
+    homeTurns(db, day),
+    homeHolds(db),
   ]);
 
-  const turns: ServiceTurn[] = dayBookings
-    // An Added Service cancelled after it started keeps its times, so the Rotation place it cost stays.
-    .filter((b) => b.therapistId && b.startedAt && (b.status === 'in_service' || b.status === 'done' || (b.status === 'cancelled' && b.doneAt)))
-    .map((b) => ({
-      staffId: b.therapistId!,
-      requested: b.requestedTherapistId === b.therapistId,
-      startedAt: b.startedAt!,
-      doneAt: b.doneAt,
-    }));
+  const turns: ServiceTurn[] = [
+    ...dayBookings
+      // An Added Service cancelled after it started keeps its times, so the Rotation place it cost stays.
+      // A Home Service Guest's place comes from the trip itself, below.
+      .filter((b) => !b.homeTripId && b.therapistId && b.startedAt && (b.status === 'in_service' || b.status === 'done' || (b.status === 'cancelled' && b.doneAt)))
+      .map((b) => ({
+        staffId: b.therapistId!,
+        startedAt: b.startedAt!,
+        doneAt: b.doneAt,
+      })),
+    // Out on a Home Service is busy until back; the trip costs each Therapist one place.
+    ...tripTurns,
+  ];
+  // Who is away on a Home Service right now.
+  const outOnHome = new Set(tripTurns.filter((t) => !t.doneAt).map((t) => t.staffId));
 
-  // Who each reservation keeps, and from when.
-  const reservations = dayBookings.filter(isNamedReservation).map((b) => ({ bookingId: b.id, therapistId: b.requestedTherapistId!, scheduledAt: b.scheduledAt!, span: holdSpan(b, now)! }));
+  // Who each reservation keeps, and from when. A booked Home Service keeps its Therapists like a named reservation.
+  const reservations = [
+    ...dayBookings.filter(isNamedReservation).map((b) => ({ bookingId: b.id, therapistId: b.requestedTherapistId!, scheduledAt: b.scheduledAt!, span: holdSpan(b, now)! })),
+    ...tripHolds.map((h) => ({ bookingId: `home:${h.tripId}`, therapistId: h.therapistId, scheduledAt: h.scheduledAt, span: h.span })),
+  ];
   const reservedFor = (staffId: string) =>
     reservations
       .filter((r) => r.therapistId === staffId && r.span.start <= now)
@@ -126,11 +138,12 @@ export async function frontDeskState(db: DrizzleD1Database, day: string, now: st
     const span = holdSpan(b, now);
     if (span) heldSpans.set(b.requestedTherapistId, [...(heldSpans.get(b.requestedTherapistId) ?? []), span]);
   }
+  for (const h of tripHolds) heldSpans.set(h.therapistId, [...(heldSpans.get(h.therapistId) ?? []), h.span]);
 
   // Who is running the front desk on a Relief Shift right now.
   const relieving = entries.filter((e) => e.isRelief && !e.clockOut).map((e) => e.staffId);
 
-  return { therapists, rotation, next: nextInRotation(rotation), dayBookings, rooms: allRooms, occupiedRoomIds, heldSpans, reservations, relieving };
+  return { therapists, rotation, next: nextInRotation(rotation), dayBookings, rooms: allRooms, occupiedRoomIds, heldSpans, reservations, relieving, outOnHome };
 }
 
 /** Each Therapist's reserved time, leaving out one Guest's own reservation. */

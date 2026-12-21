@@ -21,7 +21,7 @@ type Answer = {
 /** A closed day a correction left short or over. */
 export type CountCheck = { day: string; variance: number };
 
-export const DISCOUNT_LABELS: Record<string, string> = { none: 'None', promo: 'Promo', senior: 'Senior Citizen', pwd: 'PWD', voucher: 'Voucher', complimentary: 'Complimentary' };
+export const DISCOUNT_LABELS: Record<string, string> = { none: 'None', promo: 'Promo', senior: 'Senior Citizen', pwd: 'PWD', voucher: 'Voucher', unpaid: 'Unpaid cancellation', complimentary: 'Complimentary' };
 
 export function varianceText(v: number) {
   return v === 0 ? 'none' : v > 0 ? `over ${peso(v)}` : `short ${peso(-v)}`;

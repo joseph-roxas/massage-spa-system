@@ -3,7 +3,7 @@ import { api } from './api';
 import type { BookingStatus } from './front-desk';
 import type { VoucherBundle } from './vouchers';
 
-export type DiscountType = 'none' | 'senior' | 'pwd' | 'promo' | 'voucher' | 'complimentary';
+export type DiscountType = 'none' | 'senior' | 'pwd' | 'promo' | 'voucher' | 'complimentary' | 'unpaid';
 
 export type PriceChoice = {
   bookingId: string;
@@ -77,7 +77,8 @@ export type ClosePreview = {
   day: BusinessDay;
   blockers: {
     bookingId: string;
-    status: BookingStatus;
+    /** `home`: a Home Service not checked out, finished on the Front Desk. */
+    status: BookingStatus | 'home';
     guest: string;
     guestName: string | null;
     guestId: string | null;

@@ -703,14 +703,14 @@ describe('Sales Cash, petty cash and handovers', () => {
     expect(second.status).toBe(201);
     await desk.post('/cash-outs', { category: 'petty_cash', amount: 10000, purpose: 'Rice' });
     await desk.post('/cash/petty-topups', { amount: 10000 });
-    type Since = { salesCash: number; sinceHandover: { days: { day: string; cash: number }[]; paidOut: number; countDifference: number; carried: number } };
+    type Since = { salesCash: number; sinceHandover: { days: { day: string; cash: number }[]; paidOut: number; homeFare: number; countDifference: number; carried: number } };
     let s = await json<Since>(await desk.get('/cash/summary'));
     expect(s.salesCash).toBe(40000);
-    expect(s.sinceHandover).toEqual({ days: [{ day: today(), cash: 50000 }], paidOut: 10000, countDifference: 0, carried: 0 });
+    expect(s.sinceHandover).toEqual({ days: [{ day: today(), cash: 50000 }], paidOut: 10000, homeFare: 0, countDifference: 0, carried: 0 });
 
     expect((await desk.post('/cash/handovers', { amount: 35000, note: 'Kept 50 for change' })).status).toBe(201);
     s = await json<Since>(await desk.get('/cash/summary'));
-    expect(s.sinceHandover).toEqual({ days: [], paidOut: 0, countDifference: 0, carried: 5000 });
+    expect(s.sinceHandover).toEqual({ days: [], paidOut: 0, homeFare: 0, countDifference: 0, carried: 5000 });
 
     // Only the short handover is flagged, with what was in the shop and the reason.
     const { report } = await json<{ report: { rows: Record<string, string | number | null>[] } }>(await desk.get(`/reports/daily-sales?from=${today()}&to=${today()}`));

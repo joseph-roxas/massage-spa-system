@@ -1,11 +1,9 @@
 /** One clock-in/clock-out pair from the DTR. Times are ISO instants. */
 export type Shift = { clockIn: string; clockOut: string | null };
 
-/** A Service a therapist performed or is performing today. */
+/** A Service a therapist performed or is performing today, requested or not: each one costs a Rotation place. */
 export type ServiceTurn = {
   staffId: string;
-  /** The Guest asked for this therapist: serving them out of turn costs no Rotation place. */
-  requested: boolean;
   startedAt: string;
   doneAt: string | null;
 };
@@ -30,11 +28,11 @@ export type RotationEntry = {
  *
  * Only therapists currently clocked in are in it. Each one's place is set by
  * the later of: their latest clock-in, or the moment they finished their latest
- * un-requested Service ("Done" sends them to the back). Requested Services
- * never move anyone. Earliest place goes first; ties keep arrival order.
+ * Service ("Done" sends them to the back), requested or not. Earliest place
+ * goes first; ties keep arrival order.
  *
  * An LMT goes ahead of everyone from clock-in until they finish their first
- * un-requested Service; several LMTs go in clock-in order.
+ * Service, requested or not; several LMTs go in clock-in order.
  */
 export function computeRotation(
   therapists: readonly RotationTherapist[],
@@ -51,10 +49,10 @@ export function computeRotation(
     const mine = turns.filter((s) => s.staffId === staffId);
     let queuedSince = clockIn;
     for (const s of mine) {
-      if (!s.requested && s.doneAt && s.doneAt > queuedSince) queuedSince = s.doneAt;
+      if (s.doneAt && s.doneAt > queuedSince) queuedSince = s.doneAt;
     }
     const busy = mine.some((s) => s.doneAt === null);
-    const hasPriority = isLmt && !mine.some((s) => !s.requested && s.doneAt !== null);
+    const hasPriority = isLmt && !mine.some((s) => s.doneAt !== null);
     return { staffId, clockIn, queuedSince, hasPriority, status: (busy ? 'in_service' : 'free') as RotationStatus };
   });
 

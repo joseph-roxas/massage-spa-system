@@ -92,21 +92,21 @@ describe('a shift at the front desk', () => {
     expect(state.rooms.find((r) => r.id === 2)?.booking?.id).toBe(g4);
   });
 
-  it('keeps a Requested Therapist in place and makes others wait for them', async () => {
+  it('sends a Requested Therapist to the back once they are done', async () => {
     const admin = await loggedIn('super_admin');
     const desk = await loggedIn('receptionist');
     const a = await therapist(admin);
     const b = await therapist(admin);
 
-    // A Guest asks for b, who is second in line.
-    const g1 = await walkIn(desk, 'swedish-60', b);
-    expect((await startSuggested(desk, g1)).therapist).toEqual({ staffId: b, reason: 'requested' });
+    // A Guest asks for a, who is first in line.
+    const g1 = await walkIn(desk, 'swedish-60', a);
+    expect((await startSuggested(desk, g1)).therapist).toEqual({ staffId: a, reason: 'requested' });
     await desk.post(`/bookings/${g1}/done`);
 
-    // b served out of turn, so the order is unchanged: a, then b.
+    // A requested Service is a turn like any other: a goes behind b.
     const state = await board(desk);
-    expect(state.rotation.map((r) => r.staffId)).toEqual([a, b]);
-    expect(state.next).toBe(a);
+    expect(state.rotation.map((r) => r.staffId)).toEqual([b, a]);
+    expect(state.next).toBe(b);
   });
 
   it('holds a Requested Therapist for a waiting Guest', async () => {

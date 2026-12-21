@@ -13,6 +13,13 @@ export type Row = Record<string, string | number | null>;
  * text explains why. Not a column, so it is never exported.
  */
 export const warnKey = (key: string) => `${key}:warn`;
+/**
+ * The row key holding a short tag for column `key`, such as "Home service": shown as a badge
+ * beside the cell, and in brackets after it in a download.
+ */
+export const tagKey = (key: string) => `${key}:tag`;
+/** The tag on a report row for a Home Service. */
+export const HOME_SERVICE_TAG = 'Home service';
 /** A key figure shown above the table, e.g. the profit a what-if leaves. */
 export type Figure = { label: string; value: string | number; type: 'money' | 'text'; definition?: string; bold?: boolean };
 export type Report = { title: string; columns: Column[]; rows: Row[]; totals?: Row; note?: string; summary?: Figure[]; /** The report explained in plain words. */ insights?: Insight[] };
@@ -110,6 +117,7 @@ export const FOC_LABELS = {
   voucher_paid: 'Voucher, paid · Prepaid FOC',
   voucher_free: 'Voucher, free 5+1 · Real FOC',
   complimentary: 'Complimentary · Real FOC',
+  unpaid: 'Unpaid cancellation · Real FOC',
 } as const;
 export type FocGroup = keyof typeof FOC_LABELS;
 
@@ -120,6 +128,7 @@ export function focGroup(discountType: string, focKind: string): FocGroup | null
     case 'pwd':
     case 'promo':
     case 'complimentary':
+    case 'unpaid':
       return discountType;
     case 'voucher':
       return focKind === 'real' ? 'voucher_free' : 'voucher_paid';

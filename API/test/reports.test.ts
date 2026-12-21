@@ -32,6 +32,7 @@ const report = async (c: Client, name: string, from = today(), to = today()) => 
 beforeEach(async () => {
   await env.DB.batch([
     env.DB.prepare(`UPDATE dtr SET clock_out = ? WHERE clock_out IS NULL`).bind(new Date().toISOString()),
+    env.DB.prepare(`UPDATE vouchers SET redeemed_sale_id = NULL`),
     env.DB.prepare(`DELETE FROM payments`),
     env.DB.prepare(`DELETE FROM sale_addons`),
     env.DB.prepare(`DELETE FROM sales`),
@@ -76,6 +77,25 @@ describe('reports', () => {
 
     const g = (await json<{ report: Report }>(await report(desk, 'guests'))).report;
     expect(g.rows[0]).toMatchObject({ guests: 2, walkIns: 2, scheduled: 0, senior: 1, pwd: 0 });
+  });
+
+  it('lists a Voucher used in Payments by its serial, without counting its money again', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const t = await therapist(admin);
+    expect((await admin.post('/vouchers/import', { serviceId: 'thai-60', numbers: '7101', state: 'unused' })).status).toBe(201);
+    const { vouchers } = await json<{ vouchers: { serial: string }[] }>(await admin.get('/vouchers?q=7101'));
+    const serial = vouchers[0]!.serial;
+    expect((await desk.post('/sales', { bookingId: await served(desk, t.id), voucherSerial: serial, payments: [] })).status).toBe(201);
+    expect((await desk.post('/sales', { bookingId: await served(desk, t.id), payments: [{ method: 'cash', amount: 50000 }] })).status).toBe(201);
+
+    const payments = async (extra = '') => (await json<{ report: Report }>(await desk.get(`/reports/payments?from=${today()}&to=${today()}${extra}`))).report;
+    const all = await payments();
+    expect(all.rows).toHaveLength(2);
+    expect(all.rows.find((r) => r.method === 'Voucher')).toMatchObject({ ref: serial, amount: null, cash: null, gcash: null });
+    expect(all.totals).toMatchObject({ amount: 50000, cash: 50000, gcash: 0 });
+    expect((await payments('&method=voucher')).rows).toEqual([expect.objectContaining({ ref: serial })]);
+    expect((await payments('&method=cash')).rows).toEqual([expect.objectContaining({ method: 'Cash', ref: null })]);
   });
 
   it('counts a Senior or PWD once a day, however many Services they had', async () => {

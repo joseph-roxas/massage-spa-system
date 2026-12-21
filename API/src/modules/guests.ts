@@ -34,7 +34,7 @@ function idProblem(g: { statutoryType?: string | null; statutoryIdNo?: string | 
 }
 
 /** What lists show: the saved ID masked. */
-const listed = (g: GuestRow) => ({ id: g.id, name: g.name, phone: g.phone, address: g.address, statutoryType: g.statutoryType, statutoryIdMasked: maskId(g.statutoryIdNo) });
+const listed = (g: GuestRow) => ({ id: g.id, name: g.name, phone: g.phone, address: g.address, statutoryType: g.statutoryType, statutoryIdMasked: maskId(g.statutoryIdNo), unpaidFlagAt: g.unpaidFlagAt, unpaidFlagNote: g.unpaidFlagNote });
 
 /** Guests per page on the Guests page. */
 const PAGE_SIZE = 25;

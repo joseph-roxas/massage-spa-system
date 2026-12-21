@@ -11,6 +11,8 @@ import { activeBookingsFor, bookingSpan, closeMissedBookings, frontDeskState, ho
 import { resolveGuest, visitStatsFor } from '../lib/guests';
 import { fail, invalidInput } from '../lib/http';
 import { priceTopUp } from '../lib/top-ups';
+import { homeHolds } from '../lib/home';
+import { activeTrips } from './home';
 import { nowIso } from '../lib/time';
 import { requireAuth, requireCapability } from '../auth/middleware';
 
@@ -51,7 +53,7 @@ const newBooking = z.discriminatedUnion('kind', [
 const lateBooking = bookingFields.omit({ requestedTherapistId: true }).extend({
   ...extraTime,
   therapistId: z.string().min(1),
-  /** The Guest asked for this Therapist, so the Service costs them no Rotation place. */
+  /** The Guest asked for this Therapist. It still costs them a Rotation place, like any Service. */
   requested: z.boolean().default(false),
   roomId: z.number().int(),
   flexMode: z.enum(FLEX_MODES).nullable().default(null),
@@ -112,6 +114,8 @@ async function requestClash(c: Context<AuthedEnv>, therapistId: string, span: Sp
     const s = holdSpan(b, now);
     if (s && overlaps(s, b.status === 'in_service' ? span : hold)) return `${person.displayName} is already booked for that time.`;
   }
+  const trip = (await homeHolds(c.var.db, { therapistId })).find((h) => overlaps(h.span, hold));
+  if (trip) return `${person.displayName} is booked for a home service at ${manilaClock(trip.scheduledAt)}.`;
   return null;
 }
 
@@ -122,9 +126,11 @@ export async function reservedClash(c: Context<AuthedEnv>, therapistId: string, 
   const now = nowIso();
   const others = (await activeBookingsFor(c.var.db, therapistId)).filter((b) => b.id !== selfId && isNamedReservation(b));
   const hit = others.find((b) => overlaps(holdSpan(b, now)!, span));
-  if (!hit) return null;
+  const trip = hit ? undefined : (await homeHolds(c.var.db, { therapistId })).find((h) => overlaps(h.span, span));
+  if (!hit && !trip) return null;
   const person = await c.var.db.select({ displayName: staff.displayName }).from(staff).where(eq(staff.id, therapistId)).get();
-  return `${person?.displayName ?? 'This therapist'} has a reservation at ${manilaClock(hit.scheduledAt!)}, so this service would have to end by ${manilaClock(addMinutes(hit.scheduledAt!, -RESERVED_LEAD_MIN))}.`;
+  if (trip) return `${person?.displayName ?? 'This therapist'} is booked for a home service at ${manilaClock(trip.scheduledAt)}, so this service would have to end by ${manilaClock(trip.span.start)}.`;
+  return `${person?.displayName ?? 'This therapist'} has a reservation at ${manilaClock(hit!.scheduledAt!)}, so this service would have to end by ${manilaClock(addMinutes(hit!.scheduledAt!, -RESERVED_LEAD_MIN))}.`;
 }
 
 /** A named reservation is changed only at the Guest's request, with a reason. The Super Admin needs only the reason. */
@@ -149,7 +155,7 @@ export const bookingRoutes = new Hono<AuthedEnv>()
     const now = nowIso();
     const day = businessDayOf(new Date(now));
     const state = await frontDeskState(c.var.db, day, now);
-    const [svc, people, daySales, dayRow, unclosed, takings, voucherTakings, turnedAway, topUps, waitingItems, waitingCards] = await Promise.all([
+    const [svc, people, daySales, dayRow, unclosed, takings, voucherTakings, turnedAway, topUps, waitingItems, waitingCards, homeTrips] = await Promise.all([
       c.var.db.select({ id: services.id, code: services.code, name: services.name, kind: services.kind }).from(services),
       c.var.db.select({ id: staff.id, displayName: staff.displayName, birthdate: staff.birthdate, active: staff.active }).from(staff),
       c.var.db
@@ -189,6 +195,7 @@ export const bookingRoutes = new Hono<AuthedEnv>()
         .innerJoin(services, eq(services.id, voucherEndorsements.serviceId))
         .where(isNull(voucherEndorsements.receivedAt))
         .orderBy(asc(voucherEndorsements.endorsedOn)),
+      activeTrips(c.var.db, day),
     ]);
     const svcById = new Map(svc.map((s) => [s.id, s]));
     const guestIds = [...new Set(state.dayBookings.map((b) => b.guestId).filter((g): g is string => !!g))];
@@ -232,7 +239,8 @@ export const bookingRoutes = new Hono<AuthedEnv>()
       },
       // Running the front desk on a Relief Shift now.
       relieving: state.relieving.map((id) => nameOf(id)).filter(Boolean),
-      rotation: state.rotation.map((r) => ({ ...r, ...byId.get(r.staffId)! })),
+      rotation: state.rotation.map((r) => ({ ...r, ...byId.get(r.staffId)!, outOnHome: state.outOnHome.has(r.staffId) })),
+      homeTrips,
       rooms: state.rooms
         .sort((a, b) => a.id - b.id)
         .map((r) => ({ ...r, booking: list.find((b) => b.status === 'in_service' && b.roomId === r.id) ?? null })),

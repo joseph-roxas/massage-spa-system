@@ -29,6 +29,7 @@ import { LeavePage } from './pages/LeavePage';
 import { MyLeavePage } from './pages/MyLeavePage';
 import { GuestPage, GuestsPage } from './pages/GuestsPage';
 import { PhonebookPage } from './pages/PhonebookPage';
+import { HomeServicePage } from './pages/HomeServicePage';
 import { SettingsLayout } from './pages/settings/SettingsLayout';
 import { ServicesSettings } from './pages/settings/ServicesSettings';
 import { PromosSettings } from './pages/settings/PromosSettings';
@@ -202,6 +203,14 @@ const router = createBrowserRouter([
         element: (
           <RequireCapability capability="bookings.manage">
             <GuestPage />
+          </RequireCapability>
+        ),
+      },
+      {
+        path: '/home-service',
+        element: (
+          <RequireCapability capability="bookings.manage">
+            <HomeServicePage />
           </RequireCapability>
         ),
       },

@@ -24,6 +24,7 @@ export * from './minimum-wage';
 export * from './promo-results';
 export * from './export';
 export * from './guests';
+export * from './home';
 export * from './backfill';
 export * from './branding';
 export * from './dashboard';

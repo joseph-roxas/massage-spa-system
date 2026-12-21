@@ -4,7 +4,8 @@ import { api } from './api';
 
 export type CashTransfer = {
   id: string;
-  kind: 'opening' | 'payroll' | 'petty_topup' | 'handover';
+  /** `home_fare`: Home Service fare given out (positive) or brought back with the Commute paid in cash (negative). */
+  kind: 'opening' | 'payroll' | 'petty_topup' | 'handover' | 'home_fare';
   amount: number;
   businessDay: string;
   payrollId: string | null;
@@ -29,6 +30,7 @@ export const TRANSFER_LABELS: Record<CashTransfer['kind'], string> = {
   payroll: 'Payroll paid',
   petty_topup: 'Petty cash top-up',
   handover: 'Handed to owner',
+  home_fare: 'Home service fare',
 };
 
 export type CashSummary = {
@@ -57,7 +59,7 @@ export type CashSummary = {
   laundryPaid: boolean;
   lastHandover: CashTransfer | null;
   /** How the Sales Cash built up since the last handover; the parts add up to salesCash. */
-  sinceHandover: { days: { day: string; cash: number }[]; paidOut: number; countDifference: number; carried: number } | null;
+  sinceHandover: { days: { day: string; cash: number }[]; paidOut: number; homeFare: number; countDifference: number; carried: number } | null;
   waiting: CashTransfer[];
 };
 

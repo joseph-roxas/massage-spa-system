@@ -9,6 +9,7 @@ import {
   DAY_KIND_LABELS,
   DEDUCTION_LINES,
   EARNING_LINES,
+  OTHER_ROLE,
   STATUS_LABELS,
   STATUS_TONE,
   usePayroll,
@@ -223,39 +224,54 @@ function TherapistDays({ days }: { days: TherapistDay[] }) {
 const mins = (m: number) => (m ? `${m} min` : '—');
 
 function ReceptionistDays({ days, dayAction }: { days: ReceptionistDay[]; dayAction?: (d: ReceptionistDay) => ReactNode }) {
+  const relief = days.find((d) => d.relief)?.relief;
   return (
-    <table className="w-full">
-      <thead>
-        <tr className="border-b border-stone-200">
-          <th className={th}>Day</th>
-          <th className={th}>Kind</th>
-          <th className={`${th} text-right`}>Late / Undertime</th>
-          <th className={`${th} text-right`}>Overtime</th>
-          <th className={`${th} text-right`}>Pay</th>
-          {dayAction && <th className={`${th} print:hidden`} />}
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-stone-100">
-        {days.map((d) => (
-          <tr key={d.date} className={d.total ? '' : 'text-stone-400'}>
-            <td className={td}>{shortDay(d.date)}</td>
-            <td className={td}>
-              {d.leavePay !== undefined ? (
-                <span className="text-stone-600">Paid leave</span>
-              ) : d.notPaid !== undefined ? (
-                <span className="text-stone-600">Not paid · {d.notPaid}</span>
-              ) : (
-                [d.kind === 'ordinary' ? null : DAY_KIND_LABELS[d.kind], d.worked ? null : d.holidayPay ? 'not worked, paid' : 'off'].filter(Boolean).join(' · ')
-              )}
-            </td>
-            <td className={`${td} text-right tabular-nums`}>{d.worked ? `${mins(d.lateMin)} / ${mins(d.undertimeMin)}` : ''}</td>
-            <td className={`${td} text-right tabular-nums`}>{d.overtimeMin ? `${d.overtimeMin} min · ${peso(d.overtimePay)}` : ''}</td>
-            <td className={`${td} text-right tabular-nums`}>{d.total ? peso(d.total) : '—'}</td>
-            {dayAction && <td className={`${td} text-right print:hidden`}>{dayAction(d)}</td>}
+    <div className="space-y-1">
+      <table className="w-full">
+        <thead>
+          <tr className="border-b border-stone-200">
+            <th className={th}>Day</th>
+            <th className={th}>Kind</th>
+            <th className={`${th} text-right`}>Late / Undertime</th>
+            <th className={`${th} text-right`}>Overtime</th>
+            <th className={`${th} text-right`}>Pay</th>
+            {dayAction && <th className={`${th} print:hidden`} />}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody className="divide-y divide-stone-100">
+          {days.map((r) => {
+            // A Relief Shift from the earlier role reads as that shift.
+            const d = r.relief ? { ...r.relief, total: r.total } : r;
+            return (
+              <tr key={d.date} className={d.total ? '' : 'text-stone-400'}>
+                <td className={td}>{shortDay(d.date)}</td>
+                <td className={td}>
+                  {r.relief ? (
+                    <span className="text-stone-600">Relief Shift (front desk) · as a Therapist</span>
+                  ) : d.leavePay !== undefined ? (
+                    <span className="text-stone-600">Paid leave</span>
+                  ) : d.notPaid !== undefined ? (
+                    <span className="text-stone-600">Not paid · {d.notPaid}</span>
+                  ) : (
+                    [d.kind === 'ordinary' ? null : DAY_KIND_LABELS[d.kind], d.worked ? null : d.holidayPay ? 'not worked, paid' : 'off'].filter(Boolean).join(' · ')
+                  )}
+                </td>
+                <td className={`${td} text-right tabular-nums`}>{d.worked ? `${mins(d.lateMin)} / ${mins(d.undertimeMin)}` : ''}</td>
+                <td className={`${td} text-right tabular-nums`}>{d.overtimeMin ? `${d.overtimeMin} min · ${peso(d.overtimePay)}` : ''}</td>
+                <td className={`${td} text-right tabular-nums`}>{d.total ? peso(d.total) : '—'}</td>
+                {dayAction && <td className={`${td} text-right print:hidden`}>{dayAction(r)}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {relief && (
+        <p className="text-xs text-stone-500">
+          A Relief Shift worked as a Therapist that the Therapist Payslip for that week left out is paid here, at the Minimum Wage Rate of {peso(relief.dailyRate)} a day under the Receptionist&rsquo;s shift rules: late and
+          undertime come off, Overtime and Holiday premiums are added. It is not basic pay.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -470,7 +486,7 @@ export function PayslipPage() {
         dayAction={
           p.kind === 'receptionist' && p.status === 'draft' && canApprove
             ? (d) =>
-                d.leavePay !== undefined ? null : d.notPaid !== undefined ? (
+                d.leavePay !== undefined || d.reliefPay !== undefined || d.notPaid === OTHER_ROLE ? null : d.notPaid !== undefined ? (
                   <button type="button" className="text-xs text-teal-800 underline" disabled={act.isPending} onClick={() => act.mutate({ path: `/payrolls/${p.id}/unpaid-days/${d.date}`, method: 'DELETE' })}>
                     Pay this day
                   </button>

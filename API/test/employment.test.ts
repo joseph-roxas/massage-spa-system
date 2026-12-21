@@ -43,16 +43,17 @@ async function sold(day: string, therapistId: string, commission: number) {
   ]);
 }
 
-async function punched(staffId: string, day: string, inAt = '14:00', outAt = '23:00') {
+async function punched(staffId: string, day: string, inAt = '14:00', outAt = '23:00', relief = false) {
   const now = new Date().toISOString();
   await env.DB.batch([
     env.DB.prepare(`INSERT OR IGNORE INTO business_days (date, opened_at, closed_at) VALUES (?, ?, ?)`).bind(day, now, now),
-    env.DB.prepare(`INSERT INTO dtr (id, staff_id, business_day, clock_in, clock_out, source, created_at) VALUES (?, ?, ?, ?, ?, 'manual', ?)`).bind(
+    env.DB.prepare(`INSERT INTO dtr (id, staff_id, business_day, clock_in, clock_out, source, is_relief, created_at) VALUES (?, ?, ?, ?, ?, 'manual', ?, ?)`).bind(
       crypto.randomUUID(),
       staffId,
       day,
       manilaInstant(day, inAt).toISOString(),
       manilaInstant(day, outAt).toISOString(),
+      relief ? 1 : 0,
       now,
     ),
   ]);
@@ -174,6 +175,78 @@ describe('Change role', () => {
     const after = await env.DB.prepare(`SELECT kind, therapist_class AS c, daily_rate AS r FROM staff WHERE id = ?`).bind(t).first();
     expect(after).toEqual({ kind: 'therapist', c: 'lmt', r: null });
     expect((await admin.send('DELETE', `/settings/staff/${t}/role`)).status).toBe(409);
+  });
+
+  // The Sunday that ends the Therapist week also starts the Receptionist's (ADR 0007). A Relief Shift on it
+  // that the released Therapist Payroll left out is paid on the first Receptionist Payroll instead, and only there.
+  describe('a Relief Shift on the last Therapist day', () => {
+    type Day = { date: string; total: number; reliefPay?: number; notPaid?: string; relief?: { dailyRate: number; total: number } };
+    const daysOf = (row: { breakdownJson: string }) => JSON.parse(row.breakdownJson) as Day[];
+    const minimumWage = 58200;
+
+    async function changedOnMonday(admin: Client) {
+      const t = await newStaff(admin, { kind: 'therapist', therapistClass: 'regular' });
+      await punched(t, changeDay());
+      expect((await admin.post(`/settings/staff/${t}/role`, { kind: 'receptionist', from: changeDay(), dailyRate: 60000 })).status).toBe(201);
+      return t;
+    }
+    const generate = (admin: Client, start: string, kind: string) => admin.post(`/payroll/weeks/${start}/generate`, { kind });
+    const releaseTherapistWeek = async (admin: Client, t: string) => {
+      expect((await generate(admin, lastTherapistWeek().start, 'therapist')).status).toBe(200);
+      const [row] = await payrollsOf(t);
+      expect((await admin.post(`/payrolls/${row!.id}/approve`)).status).toBe(200);
+      expect((await admin.post(`/payrolls/${row!.id}/release`, { fromShopCash: false })).status).toBe(200);
+      return row!;
+    };
+
+    it('goes on the first Receptionist Payroll when the released Therapist Payroll left it out', async () => {
+      const admin = await loggedIn('super_admin');
+      const t = await changedOnMonday(admin);
+      const sunday = recWeek().start;
+      await sold(lastTherapistWeek().start, t, 15000);
+      const released = await releaseTherapistWeek(admin, t);
+      // The Relief Shift reaches this record only after its Therapist week was paid (e.g. moved here by a Merge).
+      await punched(t, sunday, '14:00', '23:00', true);
+
+      expect((await generate(admin, sunday, 'receptionist')).status).toBe(200);
+      const rec = (await payrollsOf(t)).find((r) => r.kind === 'receptionist')!;
+      const day = daysOf(rec).find((d) => d.date === sunday)!;
+      expect(day.notPaid).toBeUndefined();
+      expect(day).toMatchObject({ reliefPay: minimumWage, total: minimumWage, relief: { dailyRate: minimumWage, total: minimumWage } });
+      expect(rec.gross).toBe(daysOf(rec).reduce((s, d) => s + d.total, 0));
+      // 13th Month Pay counts basic pay only: Relief pay is not basic.
+      expect(rec.basic).toBe(daysOf(rec).filter((d) => d.date !== sunday).reduce((s, d) => s + d.total, 0));
+      const { payroll } = await json<{ payroll: { lines: { earnings: { reliefPay: number }; totalEarned: number } } }>(await admin.get(`/payrolls/${rec.id}`));
+      expect(payroll.lines.earnings.reliefPay).toBe(minimumWage);
+      expect(payroll.lines.totalEarned).toBe(rec.gross);
+      // The released Therapist Payroll is not touched.
+      const after = (await payrollsOf(t)).find((r) => r.id === released.id)!;
+      expect([after.status, after.gross, after.breakdownJson]).toEqual(['released', released.gross, released.breakdownJson]);
+    });
+
+    it('stays on the Therapist Payroll while that week can still be generated again', async () => {
+      const admin = await loggedIn('super_admin');
+      const t = await changedOnMonday(admin);
+      const sunday = recWeek().start;
+      await punched(t, sunday, '14:00', '23:00', true);
+
+      // Not generated, then a draft, then approved: the Therapist week still pays it.
+      for (const step of ['none', 'draft', 'approved'] as const) {
+        if (step === 'draft') expect((await generate(admin, lastTherapistWeek().start, 'therapist')).status).toBe(200);
+        if (step === 'approved') expect((await admin.post(`/payrolls/${(await payrollsOf(t))[0]!.id}/approve`)).status).toBe(200);
+        expect((await generate(admin, sunday, 'receptionist')).status).toBe(200);
+        const rec = (await payrollsOf(t)).find((r) => r.kind === 'receptionist')!;
+        expect(daysOf(rec).find((d) => d.date === sunday)).toMatchObject({ total: 0, notPaid: 'Another role on this day' });
+      }
+      const therapist = (await payrollsOf(t)).find((r) => r.kind === 'therapist')!;
+      expect(daysOf(therapist).find((d) => d.date === sunday)).toMatchObject({ reliefPay: minimumWage });
+
+      // Released with it: the Receptionist Payroll still doesn't pay it, so it is never paid twice.
+      expect((await admin.post(`/payrolls/${therapist.id}/release`, { fromShopCash: false })).status).toBe(200);
+      expect((await generate(admin, sunday, 'receptionist')).status).toBe(200);
+      const rec = (await payrollsOf(t)).find((r) => r.kind === 'receptionist')!;
+      expect(daysOf(rec).find((d) => d.date === sunday)).toMatchObject({ total: 0, notPaid: 'Another role on this day' });
+    });
   });
 
   it('is the Super Admin’s', async () => {

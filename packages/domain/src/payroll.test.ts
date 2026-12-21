@@ -12,6 +12,7 @@ import {
   receptionistDay,
   receptionistPayroll,
   reliefDay,
+  reliefFromAnotherRole,
   therapistPayroll,
   deferDeductions,
   openingWeeks,
@@ -350,6 +351,20 @@ describe('Relief pay (₱582 Minimum Wage Rate)', () => {
     const p = therapistPayroll({ week, commissions: [], daysWorked: ['2026-11-02'], gov: GOV, cashAdvances: 0, relief: [{ date: '2026-11-02', pay: detail.total, detail }] });
     expect(p.days.find((d) => d.date === '2026-11-02')).toMatchObject({ reliefPay: 21_825, relief: detail });
     expect(p.days.filter((d) => d.relief)).toHaveLength(1);
+  });
+
+  it('pays a Relief Shift from the earlier role on a Receptionist’s week as Relief pay, not basic pay or a day present', () => {
+    const detail = relief('2026-11-01', [shift('2026-11-01', '14:00', '23:30')])!;
+    const sunday = reliefFromAnotherRole(day('2026-11-01', []), detail);
+    expect(sunday).toMatchObject({ worked: false, basic: 0, fullBasic: 0, total: detail.total, reliefPay: detail.total, relief: detail });
+    expect(sunday.notPaid).toBeUndefined();
+    const days = [sunday, day('2026-11-02', [shift('2026-11-02', '14:00', '23:00')])];
+    const p = receptionistPayroll({ days, gov: GOV, caRepayment: 0 });
+    expect(p.gross).toBe(detail.total + 69_200);
+    expect(p.basic).toBe(69_200);
+    const lines = payLines({ kind: 'receptionist', ...p, days, adjustments: 0 });
+    expect(lines).toMatchObject({ daysPresent: 1, earnings: { basic: 69_200, reliefPay: detail.total, overtime: 0 } });
+    expect(lines.totalEarned - lines.totalDeductions).toBe(p.net);
   });
 });
 

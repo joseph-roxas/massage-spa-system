@@ -76,6 +76,7 @@ export const EARNING_LINES: Record<PayrollKind, [EarningKey, string][]> = {
     ['holidayPremium', 'Holiday premium (worked)'],
     ['holidayUnworked', 'Holiday pay (not worked)'],
     ['overtime', 'Overtime'],
+    ['reliefPay', 'Relief pay (front desk)'],
     ['adjustments', 'Adjustments'],
   ],
   reliever: [
@@ -129,7 +130,13 @@ export type ReceptionistDay = {
   notPaid?: string;
   /** A day of approved paid leave: what it pays. */
   leavePay?: number;
+  /** A Relief Shift from the earlier role that its Payroll left out: what it pays, and how. */
+  reliefPay?: number;
+  relief?: ReceptionistDay;
 };
+
+/** Why a Receptionist's day pays nothing when they held another role that day; it can't be marked paid. */
+export const OTHER_ROLE = 'Another role on this day';
 
 export const DAY_KIND_LABELS: Record<DayKind, string> = {
   ordinary: 'Ordinary',

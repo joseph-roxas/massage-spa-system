@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { businessDayOf, toManila, VOUCHER_LIST_FILTERS, type VoucherListFilter } from '@spa/domain';
-import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, SearchInput, Select, td, th } from '../components/ui';
+import { businessDayOf, toManila, VOUCHER_LIST_FILTERS, VOUCHER_SALE_FILTERS, type VoucherListFilter, type VoucherSaleFilter } from '@spa/domain';
+import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, Pager, SearchInput, Select, td, th } from '../components/ui';
 import { useCan } from '../lib/auth';
 import { useServices } from '../lib/catalogue';
 import { longDate, peso, todayManila } from '../lib/format';
 import { ApiError } from '../lib/api';
 import { useDayAction } from '../lib/sales';
-import { useEndorsements, useVouchers, useVoucherSales, VOUCHER_STATUS_LABELS } from '../lib/vouchers';
+import { useEndorsements, useVoucherPage, useVouchers, useVoucherSales, VOUCHER_STATUS_LABELS } from '../lib/vouchers';
 import { SellVouchersDialog } from './front-desk/SellVouchersDialog';
 
 const STATUS_TONE = { in_shop: 'amber', unused: 'teal', redeemed: 'stone', used_before_golive: 'stone', voided: 'red' } as const;
@@ -272,26 +272,38 @@ function daysAgo(n: number): string {
 
 /** Voucher sales for double-checking: date sold, buyer, every serial and when each was used. */
 function SalesHistory() {
-  const [from, setFrom] = useState(daysAgo(30));
-  const [to, setTo] = useState(todayManila());
-  const [q, setQ] = useState('');
-  const list = useVoucherSales({ from, to, q });
+  const [filter, setFilter] = useState({ from: daysAgo(30), to: todayManila(), use: '' as VoucherSaleFilter | '', q: '', page: 1 });
+  // Any change but the page starts again on page 1.
+  const change = (f: Partial<typeof filter>) => setFilter((old) => ({ ...old, page: 1, ...f }));
+  const list = useVoucherSales(filter);
   const cancel = useDayAction();
   const today = businessDayOf(new Date());
   const rows = list.data?.voucherSales ?? [];
 
   return (
     <Card title="Voucher sales">
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-[10rem_10rem_1fr]">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-[10rem_10rem_10rem_1fr]">
         <Field label="From">
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <Input type="date" value={filter.from} onChange={(e) => change({ from: e.target.value })} />
         </Field>
         <Field label="To">
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <Input type="date" value={filter.to} onChange={(e) => change({ to: e.target.value })} />
         </Field>
         <div className="col-span-2 sm:col-span-1">
+          <Field label="Status">
+            <Select value={filter.use} onChange={(e) => change({ use: e.target.value as VoucherSaleFilter | '' })} className="w-full">
+              <option value="">Any status</option>
+              {Object.entries(VOUCHER_SALE_FILTERS).map(([k, f]) => (
+                <option key={k} value={k}>
+                  {f.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <div className="col-span-2 sm:col-span-1">
           <Field label="Buyer, phone or serial">
-            <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="E.g. Ana or NTLSM0271" />
+            <SearchInput value={filter.q} onChange={(e) => change({ q: e.target.value })} placeholder="E.g. Ana or NTLSM0271" />
           </Field>
         </div>
       </div>
@@ -351,6 +363,7 @@ function SalesHistory() {
           ))}
         </ul>
       )}
+      {list.data && <Pager paging={list.data} one="sale" many="sales" onPage={(page) => change({ page })} />}
     </Card>
   );
 }
@@ -361,11 +374,11 @@ export function VouchersPage() {
   const cancelCard = useDayAction();
   const [selling, setSelling] = useState(false);
   const [panel, setPanel] = useState<'endorse' | 'count' | null>(null);
-  const [q, setQ] = useState('');
-  const [show, setShow] = useState<VoucherListFilter | ''>('');
-  const [serviceId, setServiceId] = useState('');
+  const [filter, setFilter] = useState({ q: '', show: '' as VoucherListFilter | '', serviceId: '', page: 1 });
+  // Any change but the page starts again on page 1.
+  const change = (f: Partial<typeof filter>) => setFilter((old) => ({ ...old, page: 1, ...f }));
   const voucherServices = useVoucherServices();
-  const list = useVouchers({ q, show, serviceId });
+  const list = useVoucherPage(filter);
   const rows = list.data?.vouchers ?? [];
 
   return (
@@ -390,8 +403,8 @@ export function VouchersPage() {
 
       <Card title="Look up a card">
         <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_14rem_12rem]">
-          <SearchInput aria-label="Serial number" placeholder="Serial number, e.g. NTLSM0271" value={q} onChange={(e) => setQ(e.target.value)} />
-          <Select aria-label="Service" value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
+          <SearchInput aria-label="Serial number" placeholder="Serial number, e.g. NTLSM0271" value={filter.q} onChange={(e) => change({ q: e.target.value })} />
+          <Select aria-label="Service" value={filter.serviceId} onChange={(e) => change({ serviceId: e.target.value })}>
             <option value="">Any service</option>
             {voucherServices.map((s) => (
               <option key={s.id} value={s.id}>
@@ -399,7 +412,7 @@ export function VouchersPage() {
               </option>
             ))}
           </Select>
-          <Select aria-label="Status" value={show} onChange={(e) => setShow(e.target.value as VoucherListFilter | '')}>
+          <Select aria-label="Status" value={filter.show} onChange={(e) => change({ show: e.target.value as VoucherListFilter | '' })}>
             <option value="">Any status</option>
             {Object.entries(VOUCHER_LIST_FILTERS).map(([k, f]) => (
               <option key={k} value={k}>
@@ -480,6 +493,7 @@ export function VouchersPage() {
             </table>
           </div>
         )}
+        {list.data && <Pager paging={list.data} one="card" many="cards" onPage={(page) => change({ page })} />}
       </Card>
       {selling && <SellVouchersDialog onClose={() => setSelling(false)} />}
     </div>

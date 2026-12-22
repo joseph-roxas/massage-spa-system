@@ -95,3 +95,11 @@ export const VOUCHER_LIST_FILTERS = {
   voided: { label: 'Cancelled', statuses: ['voided'] },
 } as const;
 export type VoucherListFilter = keyof typeof VOUCHER_LIST_FILTERS;
+
+/** Voucher sales by how many of their Vouchers are used. Cancelled sales have none, so only "Any status" shows them. */
+export const VOUCHER_SALE_FILTERS = {
+  used_up: { label: 'All used up' },
+  partly_used: { label: 'Partly used' },
+  unused: { label: 'Unused' },
+} as const;
+export type VoucherSaleFilter = keyof typeof VOUCHER_SALE_FILTERS;

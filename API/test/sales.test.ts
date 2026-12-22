@@ -522,6 +522,54 @@ describe('vouchers', () => {
     expect((await json<{ voucherSales: unknown[] }>(await desk.get(`/voucher-sales?from=${today()}&to=${today()}&q=Nobody`))).voucherSales).toHaveLength(0);
   });
 
+  it('pages Voucher sales by 5 and cards by 10, and filters sales by how many are used', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const cards = await cardsAtShop(admin, desk, 'thai-60', 1, 12);
+    type Paged = { total: number; page: number; pages: number; pageSize: number };
+    const sales = async (query = '') => json<Paged & { voucherSales: { id: string; status: string; used: number }[] }>(await desk.get(`/voucher-sales?from=${today()}&to=${today()}${query}`));
+    expect(await sales()).toMatchObject({ total: 0, page: 1, pages: 1, voucherSales: [] });
+
+    const ids: string[] = [];
+    // One sale of two cards, one of a single card, then five more; the last is cancelled.
+    ids.push((await json<Issued>(await sell(desk, 'thai-60', 2, cards.slice(0, 2)))).id);
+    for (let i = 2; i < 8; i++) ids.push((await json<Issued>(await sell(desk, 'thai-60', 1, [cards[i]!]))).id);
+    expect((await desk.post(`/voucher-sales/${ids[6]}/void`, { reason: 'typed the wrong card' })).status).toBe(200);
+    const t = await therapist(admin);
+    for (const serial of [cards[0], cards[2]]) {
+      const b = await served(desk, t, 'thai-60');
+      expect((await desk.post('/sales', { bookingId: b, voucherSerial: serial, payments: [] })).status).toBe(201);
+    }
+
+    const first = await sales();
+    expect(first).toMatchObject({ total: 7, page: 1, pages: 2, pageSize: 5 });
+    expect(first.voucherSales).toHaveLength(5);
+    const second = await sales('&page=2');
+    expect(second.voucherSales).toHaveLength(2);
+    expect(new Set([...first.voucherSales, ...second.voucherSales].map((s) => s.id))).toEqual(new Set(ids));
+    expect((await sales('&page=9')).page).toBe(2); // past the end shows the last page
+
+    const found = async (use: string) => (await sales(`&use=${use}`)).voucherSales.map((s) => s.id);
+    expect(await found('partly_used')).toEqual([ids[0]]);
+    expect(await found('used_up')).toEqual([ids[1]]);
+    expect(new Set(await found('unused'))).toEqual(new Set(ids.slice(2, 6))); // not the cancelled one
+    expect(await sales('&use=unused&q=ntltm0002')).toMatchObject({ total: 0 });
+    expect((await desk.get(`/voucher-sales?from=${today()}&to=${today()}&use=nonsense`)).status).toBe(400);
+
+    // The second card of the first sale is used too: the sale moves to used up.
+    const b = await served(desk, t, 'thai-60');
+    expect((await desk.post('/sales', { bookingId: b, voucherSerial: cards[1], payments: [] })).status).toBe(201);
+    expect(await found('partly_used')).toEqual([]);
+    expect(new Set(await found('used_up'))).toEqual(new Set(ids.slice(0, 2)));
+
+    const list = async (query: string) => json<Paged & { vouchers: { serial: string }[] }>(await desk.get(`/vouchers?serviceId=thai-60${query}`));
+    const page1 = await list('&page=1');
+    expect(page1).toMatchObject({ total: 12, pages: 2, pageSize: 10 });
+    expect(page1.vouchers.map((v) => v.serial)).toEqual(cards.slice(0, 10));
+    expect((await list('&page=2')).vouchers.map((v) => v.serial)).toEqual(cards.slice(10));
+    expect((await list('')).vouchers).toHaveLength(12); // selling and checkout still get every match
+  });
+
   it('redeems only for the exact Service, and a voided checkout frees the Voucher', async () => {
     const admin = await loggedIn('super_admin');
     const desk = await loggedIn('receptionist');

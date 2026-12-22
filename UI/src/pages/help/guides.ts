@@ -134,6 +134,7 @@ export const GUIDES: HelpGuide[] = [
       'Pick each card you hand over. You can only sell cards you have received from the owner.',
       'Using one: at checkout choose Voucher and type the Voucher serial number. It must be for that exact service.',
       'A voucher is used once only. No upgrades, and no paying the difference.',
+      'Checking old sales: Voucher sales lists the latest 5 in the dates chosen; press Next for older ones. Status shows only those all used up, partly used or unused.',
     ],
   },
   {

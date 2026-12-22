@@ -419,7 +419,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-22.** Everything up to §53 (`cr-35`) is merged and deployed; production health reports `0054_stock_returns`, and the next migration is `0055`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-22.** Everything up to §53 (`cr-35`) is merged and deployed; production health reports `0054_stock_returns`, and the next migration is `0055`. `cr-36` (§54) is built, not merged; it has no migration. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -457,6 +457,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-33` | §49, §50, §51 | `a4ed6e6` | `0053` | yes (2026-12-22) |
 | `cr-34` | §52 | `32d57c7` | none | yes (2026-12-22) |
 | `cr-35` | §53 | `c448310` | `0054` | yes (2026-12-22) |
+| `cr-36` | §54 | not merged | none | no |
 
 **Still to do, by date:**
 
@@ -1625,4 +1626,18 @@ Settled with the owner on 2026-12-22:
 8. **Date boxes** should no longer overlap in Safari on iPhone and iPad (to be checked on both): `index.css` takes off Safari's own style, which ignored the box's width.
 9. **App icon.** A yellow and gold lotus, drawn after the picture the owner chose (`UI/public/favicon.svg`, with PNGs for older browsers and the Home Screen). The business logo stays in the header, on the login page and on Payslips, but is no longer the tab icon.
 
-**Pick up here:** nothing is in progress. The owner's checks are the first item under "Still to do" in §14.0. The deploy marked any Consumables still counted at the shop as used, once (`stock_outs` ids starting `use-0054-`).
+**Pick up here:** §54. The owner's checks are the first item under "Still to do" in §14.0. The deploy marked any Consumables still counted at the shop as used, once (`stock_outs` ids starting `use-0054-`).
+
+## 54. Paged Voucher lists and a status filter (`cr-36`)
+
+**Status (2026-12-22).** Built on `cr-36`, from `main` `c448310`; not merged or deployed. No migration (next `0055`). 681 tests pass (345 domain, 336 API); typecheck, lint and build pass. Tried in the browser at desktop, tablet and phone widths on made-up data.
+
+Asked by the owner on 2026-12-22, because both lists on the Vouchers page only get longer:
+
+1. **Voucher sales** shows the latest 5 sales in the chosen dates, with Previous and Next. `GET /voucher-sales` is always paged (`page`, default 1) and returns `total`, `page`, `pages`, `pageSize`. The old limit of 200 sales is gone.
+2. **Look up a card** shows 10 cards a page, in serial order. `GET /vouchers` is paged only when `page` is given: selling, checkout and "Unsold cards at the shop" still ask for every match.
+3. **Status filter** on Voucher sales, between the dates and the search (`use`, `VOUCHER_SALE_FILTERS` in `@spa/domain`): All used up (N of N), Partly used (x of N), Unused (0 of N). It filters every sale in the dates, not just the page shown. A cancelled sale has no Vouchers left, so it shows only under Any status.
+4. Changing a filter goes back to page 1. A page past the end shows the last one.
+5. `Pager` in `UI/src/components/ui.tsx` is shared with the Guests page, which had its own copy.
+
+**Pick up here:** the owner merges and deploys. Nothing to set up afterwards.

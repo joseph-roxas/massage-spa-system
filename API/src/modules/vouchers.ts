@@ -350,6 +350,16 @@ export const voucherRoutes = new Hono<AuthedEnv>()
     },
   )
 
+  /** Unsold cards at the shop per Service, counted here so no list limit can cut the numbers short. */
+  .get('/vouchers/unsold-counts', async (c) => {
+    const counts = await c.var.db
+      .select({ serviceId: vouchers.serviceId, count: count() })
+      .from(vouchers)
+      .where(eq(vouchers.status, 'in_shop'))
+      .groupBy(vouchers.serviceId);
+    return c.json({ counts });
+  })
+
   .get('/vouchers/:serial', async (c) => {
     const row = await c.var.db
       .select({ voucher: vouchers, serviceName: services.name })

@@ -6,7 +6,7 @@ import { useServices } from '../lib/catalogue';
 import { longDate, peso, todayManila } from '../lib/format';
 import { ApiError } from '../lib/api';
 import { useDayAction } from '../lib/sales';
-import { useEndorsements, useVoucherPage, useVouchers, useVoucherSales, VOUCHER_STATUS_LABELS } from '../lib/vouchers';
+import { useEndorsements, useUnsoldCounts, useVoucherPage, useVoucherSales, VOUCHER_STATUS_LABELS } from '../lib/vouchers';
 import { SellVouchersDialog } from './front-desk/SellVouchersDialog';
 
 const STATUS_TONE = { in_shop: 'amber', unused: 'teal', redeemed: 'stone', used_before_golive: 'stone', voided: 'red' } as const;
@@ -247,16 +247,17 @@ function CountForm({ onDone }: { onDone: () => void }) {
 /** Unsold cards at the shop, per service. */
 function InShop() {
   const services = useVoucherServices();
-  const cards = useVouchers({ status: 'in_shop' });
-  const rows = cards.data?.vouchers ?? [];
+  const unsold = useUnsoldCounts();
+  const countOf = (serviceId: string) => (unsold.data ? (unsold.data.counts.find((c) => c.serviceId === serviceId)?.count ?? 0) : '…');
   if (!services.length) return null;
   return (
     <Card title="Unsold cards at the shop">
+      {unsold.error && <Alert>{unsold.error.message}</Alert>}
       <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
         {services.map((s) => (
           <span key={s.id}>
             <span className="font-mono text-stone-500">{s.voucherPrefix ?? '—'}</span> {s.name}:{' '}
-            <span className="font-semibold tabular-nums">{rows.filter((v) => v.serviceId === s.id).length}</span>
+            <span className="font-semibold tabular-nums">{countOf(s.id)}</span>
           </span>
         ))}
       </div>

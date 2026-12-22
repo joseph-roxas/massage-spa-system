@@ -90,6 +90,10 @@ export const useVouchers = (filter: { q?: string; status?: VoucherStatus | ''; s
     enabled,
   });
 
+/** Unsold cards at the shop, per Service; a Service with none is left out. */
+export const useUnsoldCounts = () =>
+  useQuery({ queryKey: ['vouchers', 'unsold-counts'], queryFn: () => api<{ counts: { serviceId: string; count: number }[] }>('/vouchers/unsold-counts') });
+
 /** Look up a card: the matching cards, a page at a time. */
 export const useVoucherPage = (filter: { q: string; show: VoucherListFilter | ''; serviceId: string; page: number }) =>
   useQuery({

@@ -1630,14 +1630,15 @@ Settled with the owner on 2026-12-22:
 
 ## 54. Paged Voucher lists and a status filter (`cr-36`)
 
-**Status (2026-12-22).** Built on `cr-36`, from `main` `c448310`; not merged or deployed. No migration (next `0055`). 681 tests pass (345 domain, 336 API); typecheck, lint and build pass. Tried in the browser at desktop, tablet and phone widths on made-up data.
+**Status (2026-12-22).** Built on `cr-36`, from `main` `c448310`; not merged or deployed. No migration (next `0055`). 682 tests pass (345 domain, 337 API); typecheck, lint and build pass. Tried in the browser at desktop, tablet and phone widths on made-up data.
 
 Asked by the owner on 2026-12-22, because both lists on the Vouchers page only get longer:
 
 1. **Voucher sales** shows the latest 5 sales in the chosen dates, with Previous and Next. `GET /voucher-sales` is always paged (`page`, default 1) and returns `total`, `page`, `pages`, `pageSize`. The old limit of 200 sales is gone.
-2. **Look up a card** shows 10 cards a page, in serial order. `GET /vouchers` is paged only when `page` is given: selling, checkout and "Unsold cards at the shop" still ask for every match.
+2. **Look up a card** shows 10 cards a page, in serial order. `GET /vouchers` is paged only when `page` is given: selling and checkout still ask for every match of one Service (up to 500).
 3. **Status filter** on Voucher sales, between the dates and the search (`use`, `VOUCHER_SALE_FILTERS` in `@spa/domain`): All used up (N of N), Partly used (x of N), Unused (0 of N). It filters every sale in the dates, not just the page shown. A cancelled sale has no Vouchers left, so it shows only under Any status.
 4. Changing a filter goes back to page 1. A page past the end shows the last one.
 5. `Pager` in `UI/src/components/ui.tsx` is shared with the Guests page, which had its own copy.
+6. **Unsold cards at the shop** is counted by the database per Service (`GET /vouchers/unsold-counts`). The page used to count a list that stops at 500 cards, so the numbers would have been too low with more than 500 unsold cards in all.
 
 **Pick up here:** the owner merges and deploys. Nothing to set up afterwards.

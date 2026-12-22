@@ -419,7 +419,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-22.** Everything up to §52 (`cr-34`) is merged and deployed; production health reports `0053_home_service`. `cr-35` (§53) is pushed, not merged; it adds `0054`, so the next migration is `0055`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-22.** Everything up to §53 (`cr-35`) is merged and deployed; production health reports `0054_stock_returns`, and the next migration is `0055`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -456,11 +456,11 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-32` | §48 | `bcbbf22` | none | yes (2026-12-19) |
 | `cr-33` | §49, §50, §51 | `a4ed6e6` | `0053` | yes (2026-12-22) |
 | `cr-34` | §52 | `32d57c7` | none | yes (2026-12-22) |
-| `cr-35` | §53 | pushed, not merged | `0054` | no |
+| `cr-35` | §53 | `c448310` | `0054` | yes (2026-12-22) |
 
 **Still to do, by date:**
 
-- Once `cr-35` is merged and deployed: health should report `0054_stock_returns`; check the date boxes on an iPad and an iPhone, and go through the Low levels, which were set for the shop (§53).
+- Owner, now that `cr-35` is live: check the date boxes on an iPad and an iPhone, and go through the Low levels under Items & vendors, which were set for the shop (§53).
 - Read Finance → Minimum wage what-if (under Reports before `cr-31`) on production with This year chosen: a single month with the year-end bonuses in it is not typical.
 - January 2027: recompute the 2026 13th Month Pay once December's last payrolls are approved, and add 2026's Unused Leave to the payroll (§42).
 - Not decided: the open items in §13.
@@ -1611,7 +1611,7 @@ Asked 2026-12-21: a Therapist who covered the front desk became the Receptionist
 
 ## 53. The Receptionist's own pay, Returns, and reports on small screens (`cr-35`)
 
-**Status (2026-12-22).** Pushed on `cr-35`, from `main` `32d57c7`; not merged or deployed. Migration `0054_stock_returns` (next `0055`). 680 tests pass (345 domain, 335 API); typecheck, lint and build pass. Tried in the browser at phone and tablet widths; not tried in Safari.
+**Status (2026-12-22).** MERGED (`main` `c448310`) and deployed 2026-12-22; production health `0054_stock_returns`. Migration `0054_stock_returns` (next `0055`). 680 tests pass (345 domain, 335 API); typecheck, lint and build pass. Tried in the browser at phone and tablet widths; not tried in Safari.
 
 Settled with the owner on 2026-12-22:
 
@@ -1625,4 +1625,4 @@ Settled with the owner on 2026-12-22:
 8. **Date boxes** should no longer overlap in Safari on iPhone and iPad (to be checked on both): `index.css` takes off Safari's own style, which ignored the box's width.
 9. **App icon.** A yellow and gold lotus, drawn after the picture the owner chose (`UI/public/favicon.svg`, with PNGs for older browsers and the Home Screen). The business logo stays in the header, on the login page and on Payslips, but is no longer the tab icon.
 
-**Pick up here:** the owner opens the pull request, merges and deploys. Then follow the first item under "Still to do" in §14.0. A deploy marks any Consumables still counted at the shop as used, once.
+**Pick up here:** nothing is in progress. The owner's checks are the first item under "Still to do" in §14.0. The deploy marked any Consumables still counted at the shop as used, once (`stock_outs` ids starting `use-0054-`).

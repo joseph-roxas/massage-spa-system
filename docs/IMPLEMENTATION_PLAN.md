@@ -89,8 +89,8 @@ massage-spa-system/
 | Receptionist DTR | ✅ corrections | — (cannot edit own) | ✅ clock in/out |
 | Therapist Payroll | ✅ approve | ✅ generate, release | view own (read-only) |
 | Therapist CA | ✅ (override cap) | ✅ within cap | view own balance |
-| Receptionist Payroll & CA | ✅ | — | — |
-| Stock-out | ✅ | ✅ (recorded immediately) | — |
+| Receptionist Payroll & CA | ✅ | own Payslips once approved; takes own approved pay from Sales Cash (§53) | — |
+| Discard, or Return to Storage | ✅ (confirms Returns; removes a Use) | ✅ (recorded immediately) | — |
 | Purchase Orders | ✅ approve | ✅ request, receive (Stock-in) | — |
 | Expenses, Royalty | ✅ | — | — |
 | Reports | ✅ all | Daily sales, Payments, Guests per day, Services by time of day, Therapist Commission, Therapist Changes | — |
@@ -159,7 +159,8 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 - `purchase_orders` — vendor_id, status (`requested|approved|partially_received|received|cancelled`), requested_by, approved_by.
 - `purchase_order_lines` — po_id, item_id, qty, expected_price.
 - `stock_ins` — item_id, vendor_id, po_line_id (nullable), qty, unit_price, purchase_date, received_by.
-- `stock_outs` — item_id, qty, taken_by_staff_id, recorded_by, date.
+- `stock_outs` — item_id, qty, taken_by_staff_id, recorded_by, date. A Consumable's Use is written when its Turnover is Received (§53).
+- `stock_returns` — item_id, qty, reason, sent_on, then received_qty, received_at, received_by, receive_note once the Super Admin confirms it (§53).
 - Derived: on-hand = Σin − Σout; last stock-out date = max(stock_outs.date); latest price = last stock_in.
 - As built: `items.unit` is free text ("gal", "pack of 50", "500 g"); `stock_ins.kind` is `purchase|opening` (opening = go-live count, no vendor/price); `stock_outs` has an optional note. Quantities are whole units.
 
@@ -265,8 +266,8 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 
 ### 5.8a Inventory
 - Seeded with the owner's list (16 Items, including both pack sizes of tea lights and Epsom salt, and small/medium trash bags); reorder level 1 unit each (tissue: 6 rolls). All editable.
-- Low stock = on hand at or below the reorder level (0 = never warns). Before the opening count, everything shows as low.
-- Stock-out: refused above on hand; recorded on today's Business Day with an optional "taken by" and note. Removable the same day (Super Admin: any day).
+- Low = Storage at or below the reorder level (0 = never warns), for every Item Kind (§53). Before the opening count, everything shows as low.
+- Consumables count as used once Received; there is no Use button (§53). Discard, or Return to Storage (not for Consumables): refused above on hand; recorded on today's Business Day with a reason. Removable the same day (Super Admin: any day).
 - Purchase Order: Receptionist or Super Admin requests (one line per Item, expected price optional) → Super Admin approves → received in one or more deliveries, each line at the price actually paid; a delivery can't exceed what is still to come. The requester can withdraw a request; the Super Admin can reject, cancel, or stop waiting for the rest of a partial delivery.
 - Purchases without an order (e.g. from the market) are recorded directly as a Stock-in with vendor, price and date.
 - Opening count (Super Admin): one quantity per Item; entering an Item again replaces its count.
@@ -312,10 +313,10 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 | day | `POST /days/open`, `POST /days/early-close {reason}`, `POST /days/close {countedCash}`, `POST /days/:id/reopen`, `POST /days/:id/reject-early-close` |
 | cash-outs | CRUD (same day only), `gcash_tip` included |
 | cash | `POST /cash/handovers/:id/receive`, `POST /cash/handovers/:id/remove {reason}` (Super Admin, closed days too) |
-| payroll | `GET /payroll/weeks/:start`, `POST /payroll/weeks/:start/generate {kind}`, `GET /payrolls/:id`, `PUT /payrolls/:id/ca-repayment`, `POST /payrolls/:id/{approve,unapprove,release}`; `GET /cash-advances/balances`, `GET /cash-advances?staffId=`, `POST /cash-advances`, `DELETE /cash-advances/:id`, `PUT /cash-advances/opening` |
+| payroll | `GET /payroll/weeks/:start`, `POST /payroll/weeks/:start/generate {kind}`, `GET /payrolls/:id`, `PUT /payrolls/:id/ca-repayment`, `POST /payrolls/:id/{approve,unapprove,release}`, `POST /payroll-releases/:id/{not-from-shop,remove}`; own pay: `GET /me/pay`, `GET /me/payslips/:id`, `POST /me/payslips/:id/take {amount, password}`, `DELETE /me/pay-releases/:id`; `GET /cash-advances/balances`, `GET /cash-advances?staffId=`, `POST /cash-advances`, `DELETE /cash-advances/:id`, `PUT /cash-advances/opening` |
 | leave | `GET/POST /me/leave {day, kind, reason}`, `POST /me/leave/:id/withdraw`; Super Admin: `GET /leave`, `POST /leave/:id/{approve,decline,cancel}`, `POST /leave/payouts {staffId, year}`, `DELETE /leave/payouts/:id` |
 | bonuses | `GET /bonuses?year=`, `POST /bonuses/year-end {year, bp}`, `POST /bonuses/thirteenth-month {year}`, `POST /bonuses/:id/paid`, `GET /bonuses/years`, `GET /bonuses/breakdown?year=`; `GET /deferred-deductions`, `GET /deferred-deductions/years/:year` |
-| inventory | items, vendors, `POST /stock-outs`, purchase orders (request/approve/receive → stock-in), `GET /inventory/on-hand` |
+| inventory | items, vendors, `POST /inventory/stock-outs` (discard), `GET/POST /inventory/returns`, `POST /inventory/returns/:id/receive`, `DELETE /inventory/returns/:id`, purchase orders (request/approve/receive → stock-in), `GET /inventory/on-hand` |
 | phonebook | `GET /phonebook/staff`, `PATCH /phonebook/staff/:id` (contacts only); CRUD `/phonebook/vendors` and `POST …/:id/hidden`; CRUD `/phonebook/agencies` and `POST …/:id/checked`; Guests through `/guests` (`DELETE /guests/:id` when nothing points to it) |
 | expenses | CRUD, recurring templates, confirm pending |
 | royalty | `GET /royalty?month=`, `POST /royalty/:id/confirm` |
@@ -341,9 +342,9 @@ Desktop-first, large touch-friendly buttons; one sidebar nav filtered by role.
 7. **Clock-in Screen** (full-screen on the logged-in front-desk PC): tap your name → 4-digit PIN → clock in/out; 5 wrong PINs lock that PIN for 5 minutes. Therapists' own earnings view arrives with Payroll (Phase 7).
 8. **DTR** (corrections with reason).
 9. **Payroll**: pick Pay Week → generate → review → approve (admin) → release → payslips; CA entry with live cap.
-10. **Inventory**: on-hand list with low-stock badges, Stock-out, Purchase Order request/receive, item history (vendor, price, dates, last stock-out).
+10. **Inventory**: on-hand list with Low badges for Storage, Discard, Return, Purchase Order request/receive, item history (vendor, price, dates, last stock-out).
 11. **Admin**: Pending Users, Users, Services & Prices, Promos, Holidays, Commission rates, Pay rules, Rooms, Staff (PINs, deductions), Expenses, Recurring expenses, Royalty, Complimentary Service.
-12. **Reports**: date-range picker, tables + simple charts, Excel/CSV export; Bonuses picks a year, and Minimum wage what-if and Promo results explain their figures in words. Payroll, Bonuses and the what-if show in Finance, Promo results in Settings → Promos (§47).
+12. **Reports**: date-range picker, tables + simple charts, Excel/CSV export; Bonuses picks a year, and Minimum wage what-if and Promo results explain their figures in words. Payroll, Bonuses, the what-if, Discounts & FOCs and Expenses show in Finance (§47, §53), Promo results in Settings → Promos. Below 1280px a dropdown picks the report.
 13. **Phonebook**: tabs for Staff (opens first), Guests, Vendors & services and Government, with a search box.
 14. **Help**: step-by-step guides for the signed-in role, by topic.
 
@@ -418,7 +419,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-19.** Everything up to §52 (`cr-34`) is merged and deployed; production health reports `0053_home_service`. `cr-35` (§53) adds `0054`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-22.** Everything up to §52 (`cr-34`) is merged and deployed; production health reports `0053_home_service`. `cr-35` (§53) is pushed, not merged; it adds `0054`, so the next migration is `0055`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -455,10 +456,11 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-32` | §48 | `bcbbf22` | none | yes (2026-12-19) |
 | `cr-33` | §49, §50, §51 | `a4ed6e6` | `0053` | yes (2026-12-22) |
 | `cr-34` | §52 | `32d57c7` | none | yes (2026-12-22) |
-| `cr-35` | §53 | not merged | `0054` | no |
+| `cr-35` | §53 | pushed, not merged | `0054` | no |
 
 **Still to do, by date:**
 
+- Once `cr-35` is merged and deployed: health should report `0054_stock_returns`; check the date boxes on an iPad and an iPhone, and go through the Low levels, which were set for the shop (§53).
 - Read Finance → Minimum wage what-if (under Reports before `cr-31`) on production with This year chosen: a single month with the year-end bonuses in it is not typical.
 - January 2027: recompute the 2026 13th Month Pay once December's last payrolls are approved, and add 2026's Unused Leave to the payroll (§42).
 - Not decided: the open items in §13.
@@ -685,7 +687,7 @@ Grilled with the owner on 2026-11-06 (five rounds). Vocabulary is in `GLOSSARY.m
 3. **Hand over cash**: on the Front Desk only, the `hand_over` reminder becomes a red banner with the amount, how long it has been due and a large button. Unchanged when not due. After 24 hours it appears as an urgent Needs Attention item for the Super Admin. Day Close is not blocked. Track when the reminder first became due.
 4. **Inventory**: the Stock view opens filtered to Consumables for the Receptionist and Reliever Login; All stays selectable. Super Admin still opens on All.
 5. **Side menu** is fixed to the browser height: name, role and logout always visible, the menu itself scrolls.
-6. **Business name and logo**: Super Admin edits them in Settings. Shown with "Spa System" beneath in the side menu, on the login page, the Clock-in Screen and printed Payslips; the logo is also the tab icon and the name the tab title. The image is shrunk in the browser before upload and kept in D1 (no R2 binding exists). A public read endpoint serves them because the login page has no session.
+6. **Business name and logo**: Super Admin edits them in Settings. Shown with "Spa System" beneath in the side menu, on the login page, the Clock-in Screen and printed Payslips; the name is also the tab title (the logo was the tab icon until §53). The image is shrunk in the browser before upload and kept in D1 (no R2 binding exists). A public read endpoint serves them because the login page has no session.
 
 7. **As built** (migration 0024): `rejects` and `branding` tables, `API/src/modules/rejects.ts` and `branding.ts`. `GET /front-desk` returns `today`. The handover's due time is derived, not stored: `handoverState()` in `lib/sales-cash.ts` takes the later of the last release and the first Laundry of the week, and both `/cash/summary` and `/attention` use it. The logo lives in `branding.logo` as a data URL returned by the public `GET /branding`.
 
@@ -1609,7 +1611,7 @@ Asked 2026-12-21: a Therapist who covered the front desk became the Receptionist
 
 ## 53. The Receptionist's own pay, Returns, and reports on small screens (`cr-35`)
 
-**Status (2026-12-22).** Built on `main` `32d57c7`, not merged. Migration `0054_stock_returns`.
+**Status (2026-12-22).** Pushed on `cr-35`, from `main` `32d57c7`; not merged or deployed. Migration `0054_stock_returns` (next `0055`). 680 tests pass (345 domain, 335 API); typecheck, lint and build pass. Tried in the browser at phone and tablet widths; not tried in Safari.
 
 Settled with the owner on 2026-12-22:
 
@@ -1619,6 +1621,8 @@ Settled with the owner on 2026-12-22:
 4. **Consumables count as used once Received.** The Use button is gone; receiving a Turnover of a Consumable writes its Use (`use-<turnover id>`) in the same batch. They can't be counted at the shop in an Opening Count. Migration `0054` marks used, once, whatever was still counted at the shop. A Consumable received by mistake: the Super Admin removes that Use, then returns it.
 5. **Low is about Storage**, for every Item Kind, not about the shop. The levels were set for the shop, so some may need changing.
 6. **Returns.** A Reusable Supply or Equipment goes back to Storage with a quantity and reason (`stock_returns`). It leaves Shop Stock when sent and reaches Storage when the Super Admin confirms it; any that didn't arrive are the shop's again. One the Super Admin records is confirmed at once.
-7. **Reports.** While the menu is folded (under 1280px), Reports and Finance choose the report from a dropdown with its description. Discounts & FOCs and the Expenses report moved to Finance; old links still work. The Inventory report sorts by Item (A to Z at first), Last taken out and On hand now, and downloads follow.
-8. **Date boxes** no longer overlap in Safari on iPhone and iPad: `index.css` takes off Safari's own style, which ignored the box's width.
+7. **Reports.** While the menu is folded (under 1280px), Reports and Finance choose the report from a dropdown with its description. Discounts & FOCs and the Expenses report moved to Finance; old links still work. A wide report table scrolls sideways inside its box on a phone (§28 had taken such boxes out), so the page itself fits. The Inventory report sorts by Item (A to Z at first), Last taken out and On hand now, and downloads follow.
+8. **Date boxes** should no longer overlap in Safari on iPhone and iPad (to be checked on both): `index.css` takes off Safari's own style, which ignored the box's width.
 9. **App icon.** A yellow and gold lotus, drawn after the picture the owner chose (`UI/public/favicon.svg`, with PNGs for older browsers and the Home Screen). The business logo stays in the header, on the login page and on Payslips, but is no longer the tab icon.
+
+**Pick up here:** the owner opens the pull request, merges and deploys. Then follow the first item under "Still to do" in §14.0. A deploy marks any Consumables still counted at the shop as used, once.

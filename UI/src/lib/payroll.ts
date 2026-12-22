@@ -219,7 +219,7 @@ export const usePayroll = (id: string) =>
 
 export type MyPay = {
   staff: { displayName: string; kind: 'therapist' | 'receptionist'; dailyRate: number | null; caRepayment: number } | null;
-  payslips: { id: string; weekStart: string; kind: 'therapist' | 'receptionist' | 'reliever'; net: number; releasedAt: string | null }[];
+  payslips: { id: string; weekStart: string; kind: 'therapist' | 'receptionist' | 'reliever'; status: 'approved' | 'released'; net: number; /** Handed over so far. */ paid: number; releasedAt: string | null }[];
   pastPayslips: { id: string; weekStart: string; weekEnd: string; paidOn: string | null; net: number }[];
   ca: {
     entries: { id: string; entry: 'opening' | 'advance' | 'repayment' | 'write_off'; amount: number; date: string; weekStart: string | null; note: string | null }[];
@@ -232,12 +232,12 @@ export type MyPay = {
   bonuses: { year: number; period: { start: string; end: string } | null; yearEnd: YearEndPerson[]; thirteenthMonth: ThirteenthPerson[] }[];
 };
 
-export const useMyPay = () => useQuery({ queryKey: ['my-pay'], queryFn: () => api<MyPay>('/me/pay') });
+export const useMyPay = (enabled = true) => useQuery({ queryKey: ['my-pay'], queryFn: () => api<MyPay>('/me/pay'), enabled });
 
 export const useMyPayslip = (id: string) =>
   useQuery({
     queryKey: ['my-pay', id],
-    queryFn: () => api<{ payroll: Payroll & { days: (TherapistDay | ReceptionistDay)[] }; week: PayWeek }>(`/me/payslips/${id}`),
+    queryFn: () => api<{ payroll: Payroll & { days: (TherapistDay | ReceptionistDay)[] }; week: PayWeek; /** Payments they recorded and can still remove. */ removable: string[] }>(`/me/payslips/${id}`),
   });
 
 export const useBalances = () =>
@@ -302,7 +302,7 @@ export function usePayrollAction() {
     mutationFn: (req: { path: string; body?: unknown; method?: string }) =>
       api<{ generated?: number; computed?: number }>(req.path, { method: req.method ?? 'POST', body: req.body ?? {} }),
     onSettled: () => {
-      for (const key of ['payroll', 'cash-advances', 'bonuses', 'cash-outs', 'close-preview', 'front-desk', 'cash', 'leave']) qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ['payroll', 'cash-advances', 'bonuses', 'cash-outs', 'close-preview', 'front-desk', 'cash', 'leave', 'my-pay', 'attention', 'reports', 'dashboard']) qc.invalidateQueries({ queryKey: [key] });
     },
   });
 }

@@ -15,7 +15,9 @@ describe('go-live checklist', () => {
     expect(before.checks.find((c) => c.key === 'prices')!.status).toBe('done');
     expect(before.checks.find((c) => c.key === 'desk-login')!.status).toBe('done');
 
-    expect((await admin.send('PUT', '/inventory/opening', { date: before.firstSunday.slice(0, 4) + '-01-01', counts: [{ itemId: 'tissue', qty: 12 }] })).status).toBe(200);
+    // Consumables are counted in Storage only, so the shop's count is of something reusable.
+    const { id: basket } = (await (await admin.post('/inventory/items', { name: 'Go-live basket', unit: 'pc', kind: 'reusable', reorderLevel: 0 })).json()) as { id: string };
+    expect((await admin.send('PUT', '/inventory/opening', { date: before.firstSunday.slice(0, 4) + '-01-01', counts: [{ itemId: basket, qty: 12 }] })).status).toBe(200);
     expect((await admin.send('PUT', '/inventory/opening', { date: before.firstSunday.slice(0, 4) + '-01-01', location: 'storage', counts: [{ itemId: 'tissue', qty: 40 }] })).status).toBe(200);
     const after = (await (await admin.get('/go-live/status')).json()) as Status;
     expect(after.checks.find((c) => c.key === 'inventory')!.status).toBe('done');

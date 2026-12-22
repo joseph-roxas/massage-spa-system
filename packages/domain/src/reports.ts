@@ -5,7 +5,7 @@ import type { Role } from './permissions';
 /** Every report is a table: typed columns and rows keyed by column. */
 export type ColumnType = 'text' | 'int' | 'money' | 'date';
 /** `definition` explains the column in plain words, under the table and on its header; `bold` makes a key figure easy to spot. */
-export type Column = { key: string; label: string; type: ColumnType; definition?: string; bold?: boolean };
+export type Column = { key: string; label: string; type: ColumnType; definition?: string; bold?: boolean; /** Its heading can be pressed to sort the table. */ sortable?: boolean };
 export type Row = Record<string, string | number | null>;
 
 /**
@@ -57,6 +57,17 @@ export function reportsFor(role: Role): readonly ReportName[] {
  * time of day is open to any dates: it has only counts, no money and no names.
  */
 export const choosesReportDates = (role: Role, report: ReportName) => role !== 'reliever' || report === 'service-times';
+
+export type SortBy = { key: string; dir: 'asc' | 'desc' };
+/** Rows in order of one column. Empty cells go last either way; equal ones keep their order. */
+export function sortRows(rows: readonly Row[], { key, dir }: SortBy): Row[] {
+  return [...rows].sort((a, b) => {
+    const [x, y] = [a[key] ?? null, b[key] ?? null];
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en', { sensitivity: 'base', numeric: true });
+    return dir === 'asc' ? order : -order;
+  });
+}
 
 /** "Label: definition" for each column that has one, in column order. */
 export function columnDefinitions(columns: readonly Column[]): string[] {

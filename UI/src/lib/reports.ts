@@ -24,6 +24,8 @@ export const REPORT_HOMES: Partial<Record<ReportName, { path: string; params: Re
   payroll: { path: '/finance', params: { tab: 'payroll' } },
   bonuses: { path: '/finance', params: { tab: 'bonuses' } },
   'minimum-wage': { path: '/finance', params: { tab: 'minimum-wage' } },
+  foc: { path: '/finance', params: { tab: 'foc' } },
+  expenses: { path: '/finance', params: { tab: 'expenses' } },
   'promo-results': { path: '/settings/promos', params: { view: 'results' } },
 };
 

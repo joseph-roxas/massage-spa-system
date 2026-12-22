@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { and, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { ADDED_SERVICE_FREE_CANCEL_MIN, businessDayOf, certificateStatus, leaveDaysText, previousQuarter, quarterOf } from '@spa/domain';
-import { bookings, cashTransfers, certificates, expenses, guests, payrolls, staff, takeoutRequests, turnovers } from '@spa/db';
+import { ADDED_SERVICE_FREE_CANCEL_MIN, businessDayOf, certificateStatus, lastCompletedPayWeek, leaveDaysText, previousQuarter, quarterOf, weekdayOf } from '@spa/domain';
+import { bookings, cashTransfers, certificates, expenses, guests, payrolls, staff, stockReturns, takeoutRequests, turnovers } from '@spa/db';
 import { dtrToReviewCount } from './attendance';
 import { handoverState } from '../lib/sales-cash';
 import type { AuthedEnv } from '../env';
@@ -37,7 +37,8 @@ const shortDate = (d: string) => new Date(`${d}T00:00:00+08:00`).toLocaleDateStr
 export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAuth, requireCapability('settings.manage'), async (c) => {
   const db = c.var.db;
   const today = businessDayOf(new Date());
-  const [requests, shortfalls, handovers, people, certs, drafts, tax, dtrToReview, cash, late, refund, draftPayrolls, goLive, cancelled, leave] = await Promise.all([
+  const deskWeek = lastCompletedPayWeek(today, 'receptionist');
+  const [requests, shortfalls, handovers, people, certs, drafts, tax, dtrToReview, cash, late, refund, draftPayrolls, goLive, cancelled, leave, returns, deskPayrolls] = await Promise.all([
     db.select({ id: takeoutRequests.id, level: takeoutRequests.level }).from(takeoutRequests).where(isNull(takeoutRequests.resolvedAt)),
     db
       .select({ id: turnovers.id })
@@ -59,6 +60,8 @@ export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAu
       .from(bookings)
       .where(and(eq(bookings.status, 'cancelled'), isNull(bookings.cancelCheckedAt), isNotNull(bookings.parentBookingId))),
     leaveWaiting(db, today),
+    db.select({ id: stockReturns.id }).from(stockReturns).where(isNull(stockReturns.receivedAt)),
+    db.select({ staffId: payrolls.staffId }).from(payrolls).where(and(eq(payrolls.weekStart, deskWeek.start), eq(payrolls.kind, 'receptionist'))),
   ]);
 
   const items: AttentionItem[] = [];
@@ -124,6 +127,10 @@ export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAu
     items.push({ key: 'shortfalls', tone: 'normal', title: `${plural(shortfalls.length, 'turnover')} arrived short`, detail: 'Say whether the rest is still in storage or lost', link: '/inventory?tab=requests' });
   }
 
+  if (returns.length) {
+    items.push({ key: 'stock-returns', tone: 'normal', title: `Confirm ${plural(returns.length, 'item')} sent back from the shop`, detail: 'Back in your storage once you confirm they arrived', link: '/inventory' });
+  }
+
   // Certificates of active Therapists, expired or within 60 days.
   const therapists = people.filter((p) => p.kind === 'therapist');
   for (const p of therapists) {
@@ -184,6 +191,21 @@ export const attentionRoutes = new Hono<AuthedEnv>().get('/attention', requireAu
       title: `Approve ${plural(unapproved.length, 'payroll')} still in draft`,
       detail: `${kinds.join(' and ')} · ${plural(weeks.length, 'week')}, oldest the week of ${shortDate(oldest)}`,
       link: `/payroll?week=${oldest}`,
+    });
+  }
+
+  // The Receptionist takes their pay from the shop's cash once it is approved, usually on Tuesday, so from Monday
+  // the owner is told when last week's Payroll isn't generated yet. Once it is, the draft reminder above takes over.
+  const notGenerated = people.filter(
+    (p) => p.kind === 'receptionist' && p.hireDate !== null && p.hireDate <= deskWeek.end && !deskPayrolls.some((x) => x.staffId === p.id),
+  );
+  if (notGenerated.length && weekdayOf(today) !== 0 && deskWeek.end >= goLive) {
+    items.push({
+      key: 'receptionist-payroll',
+      tone: 'normal',
+      title: 'Generate the receptionist’s payroll',
+      detail: `Week of ${shortDate(deskWeek.start)} · ${notGenerated.map((p) => p.displayName).join(', ')} can take the pay once you approve it`,
+      link: `/payroll?week=${deskWeek.start}`,
     });
   }
 

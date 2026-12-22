@@ -8,6 +8,7 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 type Payroll = { id: string; staffId: string; kind: string; status: string; gross: number; govSss: number; govPhic: number; govPagibig: number; caDeduction: number; net: number; basic: number };
+const PASSWORD = 'correct horse battery';
 type Week = { ended: boolean; unclosedDays: string[]; kinds: string[]; payrolls: Payroll[] };
 
 const last = () => lastCompletedPayWeek(businessDayOf(new Date()));
@@ -460,7 +461,7 @@ describe('receptionist payroll', () => {
 });
 
 describe('My Pay', () => {
-  it('shows the Receptionist her own released Payslips and CA history, nothing else', async () => {
+  it('shows the Receptionist their own approved and released Payslips and CA history, nothing else', async () => {
     const admin = await loggedIn('super_admin');
     const desk = await loggedIn('receptionist');
     const other = await loggedIn('receptionist');
@@ -487,15 +488,22 @@ describe('My Pay', () => {
     const p = mine(await weekOf(admin), r);
     await admin.post(`/payrolls/${p.id}/adjustments`, { label: 'Allowance', amount: 5000, reason: 'Private note' });
 
-    // A draft or approved Payroll is not hers to see yet.
-    type MyPay = { payslips: { id: string }[]; ca: { entries: { entry: string; amount: number; weekStart: string | null }[]; totalTaken: number; totalRepaid: number; balance: number } };
+    // A draft is not theirs to see yet; an approved one is, as not yet released.
+    type MyPay = { payslips: { id: string; status: string; paid: number }[]; ca: { entries: { entry: string; amount: number; weekStart: string | null }[]; totalTaken: number; totalRepaid: number; balance: number } };
     expect((await json<MyPay>(await desk.get('/me/pay'))).payslips).toEqual([]);
     expect((await desk.get(`/me/payslips/${p.id}`)).status).toBe(404);
     await admin.post(`/payrolls/${p.id}/approve`);
+    expect((await json<MyPay>(await desk.get('/me/pay'))).payslips).toEqual([expect.objectContaining({ id: p.id, status: 'approved', paid: 0 })]);
+    expect((await desk.get(`/me/payslips/${p.id}`)).status).toBe(200);
+    // Sent back to draft, it is gone again.
+    await admin.post(`/payrolls/${p.id}/unapprove`, { reason: 'Check the hours' });
+    expect((await json<MyPay>(await desk.get('/me/pay'))).payslips).toEqual([]);
+    await admin.post(`/payrolls/${p.id}/approve`);
+    await admin.post('/cash/opening', { amount: 10_000_000 });
     await admin.post(`/payrolls/${p.id}/release`);
 
     const pay = await json<MyPay>(await desk.get('/me/pay'));
-    expect(pay.payslips).toEqual([expect.objectContaining({ id: p.id })]);
+    expect(pay.payslips).toEqual([expect.objectContaining({ id: p.id, status: 'released', paid: p.net + 5000 })]);
     expect(pay.ca).toMatchObject({ totalTaken: 100000, totalRepaid: 50000, balance: 50000 });
     expect(pay.ca.entries.map((e) => [e.entry, e.amount, e.weekStart])).toEqual([
       ['opening', 100000, null],
@@ -510,6 +518,99 @@ describe('My Pay', () => {
     // Someone else's login sees none of it; the Super Admin has no staff record of her own.
     expect((await other.get(`/me/payslips/${p.id}`)).status).toBe(404);
     expect((await json<MyPay>(await admin.get('/me/pay'))).payslips).toEqual([]);
+  });
+});
+
+describe('the Receptionist takes their own pay from the shop’s cash', () => {
+  const transfers = async (c: Client) => {
+    const today = businessDayOf(new Date());
+    return (await json<{ transfers: { kind: string; amount: number; payrollId: string | null; paidToName: string | null; createdByName: string }[] }>(await c.get(`/cash/transfers?from=${today}&to=${today}`))).transfers;
+  };
+  const salesCash = async (c: Client) => (await json<{ salesCash: number }>(await c.get('/cash/summary'))).salesCash;
+
+  async function payroll() {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const r = await newStaff(admin, { kind: 'receptionist', dailyRate: 69200 });
+    await admin.send('PATCH', `/settings/staff/${r}`, { userId: desk.id });
+    const [, mon] = lastDays();
+    await punched(r, mon!, '14:00', '23:00');
+    await admin.post(`/payroll/weeks/${last().start}/generate`, { kind: 'receptionist' });
+    const p = mine(await weekOf(admin), r);
+    return { admin, desk, p };
+  }
+  type Slip = { payroll: { status: string; paid: number; releases: { id: string; amount: number }[] }; removable: string[] };
+
+  it('in parts or in full once approved, with their password, showing in Cash history', async () => {
+    const { admin, desk, p } = await payroll();
+    const other = await loggedIn('receptionist');
+    const take = (amount: number, password = PASSWORD, c = desk) => c.post(`/me/payslips/${p.id}/take`, { amount, password });
+    await admin.post('/cash/opening', { amount: p.net - 10000 });
+    expect((await take(10000)).status).toBe(404); // still a draft
+    await admin.post(`/payrolls/${p.id}/approve`);
+
+    expect((await take(10000, 'not my password')).status).toBe(400);
+    expect((await take(10000, PASSWORD, other)).status).toBe(404); // not theirs
+    expect((await take(p.net + 1)).status).toBe(409); // more than is owed
+    const short = await take(p.net); // more than the shop has
+    expect(short.status).toBe(409);
+    expect((await json<{ message: string }>(short)).message).toMatch(/the rest later/);
+    expect(await salesCash(desk)).toBe(p.net - 10000);
+
+    expect(await json(await take(20000))).toMatchObject({ released: false, left: p.net - 20000 });
+    expect(await salesCash(desk)).toBe(p.net - 30000);
+    expect((await transfers(desk)).find((t) => t.payrollId === p.id)).toMatchObject({ kind: 'payroll', amount: 20000, paidToName: expect.any(String), createdByName: expect.any(String) });
+    expect((await json<{ payslips: { status: string; paid: number }[] }>(await desk.get('/me/pay'))).payslips[0]).toMatchObject({ status: 'approved', paid: 20000 });
+
+    await admin.post('/cash/opening', { amount: 1_000_000 });
+    expect(await json(await take(p.net - 20000))).toMatchObject({ released: true, left: 0 });
+    expect(mine(await weekOf(admin), p.staffId).status).toBe('released');
+    expect((await take(1)).status).toBe(409);
+  });
+
+  it('takes back a mistake until the day is closed; after that only the Super Admin can', async () => {
+    const { admin, desk, p } = await payroll();
+    const other = await loggedIn('receptionist');
+    await admin.post('/cash/opening', { amount: 1_000_000 });
+    await admin.post(`/payrolls/${p.id}/approve`);
+    const slip = async () => json<Slip>(await desk.get(`/me/payslips/${p.id}`));
+    await desk.post(`/me/payslips/${p.id}/take`, { amount: p.net, password: PASSWORD });
+    const [first] = (await slip()).payroll.releases;
+    expect((await slip()).removable).toEqual([first!.id]);
+    expect((await other.send('DELETE', `/me/pay-releases/${first!.id}`)).status).toBe(404);
+    expect((await desk.send('DELETE', `/me/pay-releases/${first!.id}`)).status).toBe(200);
+    // Owed again, and the cash is back.
+    expect((await slip()).payroll).toMatchObject({ status: 'approved', paid: 0, releases: [] });
+    expect(await salesCash(desk)).toBe(1_000_000);
+    expect((await transfers(desk)).filter((t) => t.payrollId === p.id)).toEqual([]);
+
+    // One the owner recorded is theirs to remove.
+    await admin.post(`/payrolls/${p.id}/releases`, { amount: 1000 });
+    const byOwner = (await slip()).payroll.releases[0]!;
+    expect((await slip()).removable).toEqual([]);
+    expect((await desk.send('DELETE', `/me/pay-releases/${byOwner.id}`)).status).toBe(403);
+    expect((await desk.post(`/payroll-releases/${byOwner.id}/remove`, { reason: 'Wrong amount' })).status).toBe(403);
+    expect((await admin.post(`/payroll-releases/${byOwner.id}/remove`, {})).status).toBe(400);
+    expect((await admin.post(`/payroll-releases/${byOwner.id}/remove`, { reason: 'Wrong amount' })).status).toBe(200);
+
+    // On a closed day the desk can't, and the owner's removal moves that day's expected cash.
+    await desk.post(`/me/payslips/${p.id}/take`, { amount: 5000, password: PASSWORD });
+    const late = (await slip()).payroll.releases[0]!;
+    const day = businessDayOf(new Date());
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO business_days (date, opened_at, closed_at, expected_cash, expected_gcash, counted_cash, variance) VALUES (?1, ?2, ?2, 995000, 0, 1000000, 5000)
+       ON CONFLICT (date) DO UPDATE SET closed_at = ?2, expected_cash = 995000, expected_gcash = 0, counted_cash = 1000000, variance = 5000`,
+    ).bind(day, now).run();
+    try {
+      expect((await slip()).removable).toEqual([]);
+      expect((await desk.send('DELETE', `/me/pay-releases/${late.id}`)).status).toBe(409);
+      expect((await admin.post(`/payroll-releases/${late.id}/remove`, { reason: 'Never taken' })).status).toBe(200);
+      expect(await env.DB.prepare(`SELECT expected_cash, variance FROM business_days WHERE date = ?`).bind(day).first()).toEqual({ expected_cash: 1_000_000, variance: 0 });
+      expect((await slip()).payroll).toMatchObject({ status: 'approved', paid: 0 });
+    } finally {
+      await env.DB.prepare(`UPDATE business_days SET closed_at = NULL, expected_cash = NULL, expected_gcash = NULL, counted_cash = NULL, variance = NULL WHERE date = ?`).bind(day).run();
+    }
   });
 });
 

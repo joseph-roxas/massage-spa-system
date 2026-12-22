@@ -6,14 +6,15 @@ import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import {
   businessDayOf,
   can,
+  discardProblem,
   isLowStock,
   matchOpeningRows,
   poCan,
   receiveProblem,
   receiveTurnoverProblem,
+  returnProblem,
   statusAfterDelivery,
   stockLevels,
-  takeOutProblem,
   turnoverProblem,
   type PoStatus,
 } from '@spa/domain';
@@ -29,6 +30,7 @@ import {
   STOCK_LOCATIONS,
   stockIns,
   stockOuts,
+  stockReturns,
   TAKEOUT_LEVELS,
   takeoutRequests,
   turnovers,
@@ -55,16 +57,17 @@ const itemFields = z.object({
   sortOrder: z.number().int().min(0).max(100_000).optional(),
 });
 const vendorFields = z.object({ name, contact: z.string().trim().max(200).optional(), active: z.boolean().optional() });
+const SHOP_CONSUMABLES = 'Consumables are not counted at the shop: they count as used once received. Count them in storage only.';
 const reasonBody = z.object({ reason: z.string().trim().min(3, 'Give a short reason.').max(300) });
 
-type Stock = { storage: number; inTransit: number; shop: number; lastStockOut: string | null };
+type Stock = { storage: number; inTransit: number; shop: number; returning: number; lastStockOut: string | null };
 
-const NO_STOCK: Stock = { storage: 0, inTransit: 0, shop: 0, lastStockOut: null };
+const NO_STOCK: Stock = { storage: 0, inTransit: 0, shop: 0, returning: 0, lastStockOut: null };
 
 /** Storage, in transit and Shop Stock per Item. */
 async function stockMap(db: Db, itemIds?: string[]): Promise<Map<string, Stock>> {
-  const where = (col: typeof stockIns.itemId | typeof stockOuts.itemId | typeof turnovers.itemId) => (itemIds ? inArray(col, itemIds) : undefined);
-  const [ins, outs, sent] = await Promise.all([
+  const where = (col: typeof stockIns.itemId | typeof stockOuts.itemId | typeof turnovers.itemId | typeof stockReturns.itemId) => (itemIds ? inArray(col, itemIds) : undefined);
+  const [ins, outs, sent, back] = await Promise.all([
     db
       .select({ itemId: stockIns.itemId, location: stockIns.location, qty: sql<number>`sum(${stockIns.qty})` })
       .from(stockIns)
@@ -84,6 +87,15 @@ async function stockMap(db: Db, itemIds?: string[]): Promise<Map<string, Stock>>
       .from(turnovers)
       .where(where(turnovers.itemId))
       .groupBy(turnovers.itemId),
+    db
+      .select({
+        itemId: stockReturns.itemId,
+        returning: sql<number>`sum(case when ${stockReturns.receivedAt} is null then ${stockReturns.qty} else 0 end)`,
+        returned: sql<number>`sum(coalesce(${stockReturns.receivedQty}, 0))`,
+      })
+      .from(stockReturns)
+      .where(where(stockReturns.itemId))
+      .groupBy(stockReturns.itemId),
   ]);
   const ids = new Set([...ins.map((x) => x.itemId), ...outs.map((x) => x.itemId), ...sent.map((x) => x.itemId)]);
   const out = new Map<string, Stock>();
@@ -91,6 +103,7 @@ async function stockMap(db: Db, itemIds?: string[]): Promise<Map<string, Stock>>
     const qty = (rows: { itemId: string; location: string; qty: number }[], location: string) =>
       Number(rows.find((r) => r.itemId === id && r.location === location)?.qty ?? 0);
     const t = sent.find((s) => s.itemId === id);
+    const r = back.find((s) => s.itemId === id);
     const levels = stockLevels({
       storageIns: qty(ins, 'storage'),
       shopIns: qty(ins, 'shop'),
@@ -98,6 +111,8 @@ async function stockMap(db: Db, itemIds?: string[]): Promise<Map<string, Stock>>
       received: Number(t?.received ?? 0),
       storageOuts: qty(outs, 'storage'),
       shopOuts: qty(outs, 'shop'),
+      returning: Number(r?.returning ?? 0),
+      returned: Number(r?.returned ?? 0),
     });
     out.set(id, { ...levels, lastStockOut: outs.find((o) => o.itemId === id && o.location === 'shop')?.last ?? null });
   }
@@ -162,8 +177,8 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
       items: rows.map((i) => {
         const s = stock.get(i.id) ?? NO_STOCK;
         const latest = purchases.find((p) => p.itemId === i.id) ?? null;
-        // `onHand` is Shop Stock; the reorder level warns on what the shop has.
-        return { ...i, ...s, onHand: s.shop, low: isLowStock(s.shop, i.reorderLevel), latestPurchase: latest };
+        // `onHand` is Shop Stock; Low is about Storage, so it says when to buy more.
+        return { ...i, ...s, onHand: s.shop, low: isLowStock(s.storage, i.reorderLevel), latestPurchase: latest };
       }),
     });
   })
@@ -197,7 +212,7 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
   .get('/inventory/items/:id/history', async (c) => {
     const db = c.var.db;
     const id = c.req.param('id');
-    const [ins, outs, sent] = await Promise.all([
+    const [ins, outs, sent, back] = await Promise.all([
       db
         .select({ row: stockIns, vendorName: vendors.name })
         .from(stockIns)
@@ -213,6 +228,7 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
         .orderBy(desc(stockOuts.date), desc(stockOuts.createdAt))
         .limit(200),
       db.select().from(turnovers).where(eq(turnovers.itemId, id)).orderBy(desc(turnovers.createdAt)).limit(200),
+      db.select().from(stockReturns).where(eq(stockReturns.itemId, id)).orderBy(desc(stockReturns.createdAt)).limit(200),
     ]);
     const moves = [
       ...ins.map((i) => ({
@@ -251,6 +267,22 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
             ? `${t.qty} sent, ${t.receivedQty} received${t.receiveNote ? `: ${t.receiveNote}` : ''}`
             : t.receiveNote,
         createdAt: t.createdAt,
+      })),
+      ...back.map((r) => ({
+        type: 'return' as const,
+        location: 'storage' as const,
+        id: r.id,
+        date: r.sentOn,
+        qty: r.receivedQty ?? r.qty,
+        unitPrice: null,
+        who: null,
+        note: [
+          r.reason,
+          !r.receivedAt ? 'on the way back, not confirmed yet' : r.receivedQty! < r.qty ? `${r.qty} sent back, ${r.receivedQty} arrived${r.receiveNote ? `: ${r.receiveNote}` : ''}` : r.receiveNote,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        createdAt: r.createdAt,
       })),
     ].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
     return c.json({ moves });
@@ -297,7 +329,8 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
         .object({
           itemId: z.string().min(1),
           qty,
-          kind: z.enum(['use', 'discard']).default('use'),
+          /** 'use' is only sent by a page opened before Consumables counted as used on arrival. */
+          kind: z.enum(['use', 'discard']),
           reason: z.enum(DISCARD_REASONS).optional(),
           /** Storage: the Super Admin discarding from their own stock. */
           location: z.enum(STOCK_LOCATIONS).default('shop'),
@@ -311,18 +344,17 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
       const db = c.var.db;
       const input = c.req.valid('json');
       if (input.location === 'storage' && !can(c.var.user.role, 'inventory.po.approve')) return fail(c, 403, 'forbidden', 'Only the Super Admin manages Storage.');
+      if (input.kind === 'use') return fail(c, 409, 'no_use', 'Items are no longer marked used by hand: consumables count as used once the shop receives them. Refresh the page.');
       const item = await db.select().from(items).where(eq(items.id, input.itemId)).get();
       if (!item) return fail(c, 404, 'not_found', 'Item not found.');
       const stock = (await stockMap(db, [item.id])).get(item.id) ?? NO_STOCK;
       const available = input.location === 'shop' ? stock.shop : stock.storage;
       const problem =
         input.location === 'shop'
-          ? takeOutProblem(input.kind, item.kind, input.qty, available)
-          : input.kind === 'use'
-            ? 'Items are used at the shop. Send them with a Turnover.'
-            : input.qty > available
-              ? `Only ${available} in storage.`
-              : null;
+          ? discardProblem(item.kind, input.qty, available)
+          : input.qty > available
+            ? `Only ${available} in storage.`
+            : null;
       if (problem) return fail(c, 409, 'not_enough', `${item.name}: ${problem}`);
       const id = crypto.randomUUID();
       const row = {
@@ -330,7 +362,7 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
         itemId: item.id,
         qty: input.qty,
         kind: input.kind,
-        reason: input.kind === 'discard' ? input.reason! : null,
+        reason: input.reason!,
         location: input.location,
         date: businessDayOf(new Date()),
         takenByStaffId: input.takenByStaffId ?? null,
@@ -343,11 +375,15 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
     },
   )
 
-  /** A mistaken Stock-out can be removed on the day it was taken. */
+  /**
+   * A mistaken Discard can be removed on the day it was taken. A Use, recorded when a Consumable was Received,
+   * only by the Super Admin: it puts the quantity back at the shop, to be returned to Storage.
+   */
   .delete('/inventory/stock-outs/:id', async (c) => {
     const db = c.var.db;
     const row = await db.select().from(stockOuts).where(eq(stockOuts.id, c.req.param('id'))).get();
     if (!row) return fail(c, 404, 'not_found', 'Stock-out not found.');
+    if (row.kind === 'use' && !can(c.var.user.role, 'inventory.po.approve')) return fail(c, 403, 'forbidden', 'Received by mistake? Ask the owner to correct it.');
     if (row.date !== businessDayOf(new Date()) && c.var.user.role !== 'super_admin') {
       return fail(c, 409, 'past_day', 'Only today’s Stock-outs can be removed. Ask the Super Admin.');
     }
@@ -403,8 +439,9 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
     async (c) => {
       const db = c.var.db;
       const { date, location, counts } = c.req.valid('json');
-      const known = new Set((await db.select({ id: items.id }).from(items)).map((i) => i.id));
+      const known = new Map((await db.select({ id: items.id, kind: items.kind }).from(items)).map((i) => [i.id, i.kind]));
       if (counts.some((x) => !known.has(x.itemId))) return fail(c, 404, 'not_found', 'An item was not found.');
+      if (location === 'shop' && counts.some((x) => known.get(x.itemId) === 'consumable')) return fail(c, 400, 'consumable', SHOP_CONSUMABLES);
       const now = nowIso();
       await db.batch([
         auditInsert(db, { actorUserId: c.var.user.id, action: 'inventory.opening', entity: 'inventory', entityId: date, after: counts }),
@@ -449,12 +486,16 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
     async (c) => {
       const db = c.var.db;
       const { date, location, rows } = c.req.valid('json');
-      const catalog = await db.select({ id: items.id, name: items.name, unit: items.unit }).from(items);
+      const catalog = await db.select({ id: items.id, name: items.name, unit: items.unit, kind: items.kind }).from(items);
       const matches = matchOpeningRows(rows, catalog);
       const problems = matches.filter((m) => m.status === 'problem');
       if (problems.length) {
         const shown = problems.slice(0, 5).map((p) => `line ${p.line}: ${p.message}`);
         return fail(c, 400, 'bad_rows', `Nothing was saved. ${shown.join(' ')}${problems.length > 5 ? ` And ${problems.length - 5} more.` : ''}`);
+      }
+      if (location === 'shop') {
+        const used = matches.filter((m) => (m.status === 'new' ? m.kind : m.status === 'matched' ? catalog.find((i) => i.id === m.itemId)?.kind : null) === 'consumable');
+        if (used.length) return fail(c, 400, 'consumable', `Nothing was saved. ${SHOP_CONSUMABLES} Take out line ${used.slice(0, 10).map((m) => m.line).join(', ')}.`);
       }
       const now = nowIso();
       const counts: { itemId: string; qty: number }[] = [];
@@ -614,7 +655,10 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
     return c.json({ ok: true });
   })
 
-  /** The shop confirms what arrived; Shop Stock goes up by that, and the request it answers is closed. */
+  /**
+   * The shop confirms what arrived; Shop Stock goes up by that, and the request it answers is closed.
+   * A Consumable counts as used at once, so nobody has to remember to record it.
+   */
   .post(
     '/inventory/turnovers/:id/receive',
     zValidator('json', z.object({ receivedQty: z.number().int().min(0).max(100_000), note: z.string().trim().max(300).optional() }), invalidInput),
@@ -627,6 +671,7 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
       const problem = receiveTurnoverProblem(input.receivedQty, row.qty);
       if (problem) return fail(c, 400, 'too_many', problem);
       if (input.receivedQty < row.qty && !input.note) return fail(c, 400, 'note_required', 'Say what is missing or damaged.');
+      const item = await db.select({ kind: items.kind }).from(items).where(eq(items.id, row.itemId)).get();
       const now = nowIso();
       await db.batch([
         db
@@ -635,6 +680,22 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
           .where(and(eq(turnovers.id, row.id), isNull(turnovers.receivedAt))),
         ...(row.takeoutRequestId
           ? [db.update(takeoutRequests).set({ resolvedAt: now, resolvedBy: c.var.user.id }).where(and(eq(takeoutRequests.id, row.takeoutRequestId), isNull(takeoutRequests.resolvedAt)))]
+          : []),
+        // One Use per Turnover: the id is taken from it, so receiving twice at once can't count it twice.
+        ...(item?.kind === 'consumable' && input.receivedQty > 0
+          ? [
+              db.insert(stockOuts).values({
+                id: `use-${row.id}`,
+                itemId: row.itemId,
+                qty: input.receivedQty,
+                kind: 'use' as const,
+                location: 'shop' as const,
+                date: businessDayOf(new Date()),
+                note: 'Used once received',
+                createdAt: now,
+                recordedBy: c.var.user.id,
+              }),
+            ]
           : []),
         auditInsert(db, { actorUserId: c.var.user.id, action: 'turnover.receive', entity: 'turnover', entityId: row.id, after: input }),
       ]);
@@ -678,6 +739,86 @@ export const inventoryRoutes = new Hono<AuthedEnv>()
       return c.json({ ok: true });
     },
   )
+
+  // ----------------------------------------------------------------- Returns
+
+  /** Items on their way back from the shop, oldest first. */
+  .get('/inventory/returns', async (c) => {
+    const rows = await c.var.db
+      .select({ r: stockReturns, itemName: items.name, unit: items.unit, by: users.firstName })
+      .from(stockReturns)
+      .innerJoin(items, eq(items.id, stockReturns.itemId))
+      .leftJoin(users, eq(users.id, stockReturns.createdBy))
+      .where(isNull(stockReturns.receivedAt))
+      .orderBy(asc(stockReturns.createdAt))
+      .limit(150);
+    return c.json({ returns: rows.map((x) => ({ ...x.r, itemName: x.itemName, unit: x.unit, sentByName: x.by })) });
+  })
+
+  /**
+   * The shop sends back what it can't use, e.g. a uniform that doesn't fit. It waits for the Super Admin to
+   * confirm it arrived; one they record themselves is already with them.
+   */
+  .post('/inventory/returns', zValidator('json', z.object({ itemId: z.string().min(1), qty, reason: z.string().trim().min(3, 'Say why it is going back.').max(200) }), invalidInput), async (c) => {
+    const db = c.var.db;
+    const input = c.req.valid('json');
+    const isOwner = can(c.var.user.role, 'inventory.po.approve');
+    const item = await db.select().from(items).where(eq(items.id, input.itemId)).get();
+    if (!item) return fail(c, 404, 'not_found', 'Item not found.');
+    const stock = (await stockMap(db, [item.id])).get(item.id) ?? NO_STOCK;
+    const problem = returnProblem(item.kind, input.qty, stock.shop, isOwner);
+    if (problem) return fail(c, 409, 'not_enough', `${item.name}: ${problem}`);
+    const id = crypto.randomUUID();
+    const now = nowIso();
+    const row = {
+      id,
+      ...input,
+      sentOn: businessDayOf(new Date()),
+      createdAt: now,
+      createdBy: c.var.user.id,
+      ...(isOwner ? { receivedQty: input.qty, receivedAt: now, receivedBy: c.var.user.id } : {}),
+    };
+    await db.batch([db.insert(stockReturns).values(row), auditInsert(db, { actorUserId: c.var.user.id, action: 'stock_return.create', entity: 'stock_return', entityId: id, after: row })]);
+    return c.json({ id, received: isOwner }, 201);
+  })
+
+  /** The Super Admin confirms how many came back; any that didn't are counted at the shop again. */
+  .post(
+    '/inventory/returns/:id/receive',
+    requireCapability('inventory.po.approve'),
+    zValidator('json', z.object({ receivedQty: z.number().int().min(0).max(100_000), note: z.string().trim().max(300).optional() }), invalidInput),
+    async (c) => {
+      const db = c.var.db;
+      const row = await db.select().from(stockReturns).where(eq(stockReturns.id, c.req.param('id'))).get();
+      if (!row) return fail(c, 404, 'not_found', 'Return not found.');
+      if (row.receivedAt) return fail(c, 409, 'already_received', 'This return is already confirmed.');
+      const input = c.req.valid('json');
+      const problem = receiveTurnoverProblem(input.receivedQty, row.qty);
+      if (problem) return fail(c, 400, 'too_many', problem);
+      if (input.receivedQty < row.qty && !input.note) return fail(c, 400, 'note_required', 'Say what is missing.');
+      await db.batch([
+        db
+          .update(stockReturns)
+          .set({ receivedQty: input.receivedQty, receivedAt: nowIso(), receivedBy: c.var.user.id, receiveNote: input.note || null })
+          .where(and(eq(stockReturns.id, row.id), isNull(stockReturns.receivedAt))),
+        auditInsert(db, { actorUserId: c.var.user.id, action: 'stock_return.receive', entity: 'stock_return', entityId: row.id, after: input }),
+      ]);
+      return c.json({ ok: true });
+    },
+  )
+
+  /** A Return pressed by mistake is taken back before the Super Admin confirms it. */
+  .delete('/inventory/returns/:id', async (c) => {
+    const db = c.var.db;
+    const row = await db.select().from(stockReturns).where(eq(stockReturns.id, c.req.param('id'))).get();
+    if (!row) return fail(c, 404, 'not_found', 'Return not found.');
+    if (row.receivedAt) return fail(c, 409, 'already_received', 'The owner has already confirmed this return.');
+    await db.batch([
+      db.delete(stockReturns).where(and(eq(stockReturns.id, row.id), isNull(stockReturns.receivedAt))),
+      auditInsert(db, { actorUserId: c.var.user.id, action: 'stock_return.delete', entity: 'stock_return', entityId: row.id, before: row }),
+    ]);
+    return c.json({ ok: true });
+  })
 
   // ---------------------------------------------------------- Purchase Orders
 

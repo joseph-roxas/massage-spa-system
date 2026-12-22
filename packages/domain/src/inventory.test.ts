@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  discardProblem,
   isLowStock,
   onHand,
   poCan,
   receiveProblem,
   receiveTurnoverProblem,
+  returnProblem,
   statusAfterDelivery,
   stockLevels,
   stockOutProblem,
-  takeOutProblem,
   turnoverProblem,
 } from './inventory';
 
@@ -63,18 +64,27 @@ describe('purchase orders', () => {
 describe('Storage and Shop Stock', () => {
   it('counts a Turnover in transit until received; a shortfall stays in Storage', () => {
     const base = { storageIns: 20, shopIns: 3, inTransit: 0, received: 0, storageOuts: 0, shopOuts: 1 };
-    expect(stockLevels(base)).toEqual({ storage: 20, inTransit: 0, shop: 2 });
-    expect(stockLevels({ ...base, inTransit: 10 })).toEqual({ storage: 10, inTransit: 10, shop: 2 });
+    expect(stockLevels(base)).toEqual({ storage: 20, inTransit: 0, shop: 2, returning: 0 });
+    expect(stockLevels({ ...base, inTransit: 10 })).toEqual({ storage: 10, inTransit: 10, shop: 2, returning: 0 });
     // 10 sent, 8 received: the 2 short are back in Storage.
-    expect(stockLevels({ ...base, received: 8 })).toEqual({ storage: 12, inTransit: 0, shop: 10 });
+    expect(stockLevels({ ...base, received: 8 })).toEqual({ storage: 12, inTransit: 0, shop: 10, returning: 0 });
   });
 
-  it('uses only Consumables and discards only the rest', () => {
-    expect(takeOutProblem('use', 'consumable', 2, 5)).toBeNull();
-    expect(takeOutProblem('use', 'reusable', 1, 5)).toMatch(/Discard/);
-    expect(takeOutProblem('discard', 'consumable', 1, 5)).toMatch(/used, not discarded/);
-    expect(takeOutProblem('discard', 'equipment', 1, 1)).toBeNull();
-    expect(takeOutProblem('discard', 'reusable', 3, 2)).toMatch(/Only 2 at the shop/);
+  it('takes a Return off the Shop when sent and adds it to Storage when received; a shortfall is the Shop’s again', () => {
+    const base = { storageIns: 20, shopIns: 0, inTransit: 0, received: 10, storageOuts: 0, shopOuts: 1 };
+    expect(stockLevels({ ...base, returning: 4 })).toEqual({ storage: 10, inTransit: 0, shop: 5, returning: 4 });
+    // 4 sent back, 3 arrived.
+    expect(stockLevels({ ...base, returned: 3 })).toEqual({ storage: 13, inTransit: 0, shop: 6, returning: 0 });
+  });
+
+  it('discards and returns everything but Consumables', () => {
+    expect(discardProblem('consumable', 1, 5)).toMatch(/used once the shop receives/);
+    expect(discardProblem('equipment', 1, 1)).toBeNull();
+    expect(discardProblem('reusable', 3, 2)).toMatch(/Only 2 at the shop/);
+    expect(returnProblem('reusable', 2, 2, false)).toBeNull();
+    expect(returnProblem('reusable', 3, 2, false)).toMatch(/Only 2 at the shop/);
+    expect(returnProblem('consumable', 1, 5, false)).toMatch(/Ask the owner/);
+    expect(returnProblem('consumable', 1, 5, true)).toBeNull();
   });
 
   it('sends only what Storage has, and receives no more than was sent', () => {

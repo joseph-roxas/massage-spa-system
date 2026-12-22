@@ -23,7 +23,7 @@ async function downloadTemplate(items: Item[], place: Place) {
     { header: 'Kind', key: 'kind', width: 18 },
   ];
   sheet.getRow(1).font = { bold: true };
-  for (const i of items.filter((x) => x.active))
+  for (const i of items.filter((x) => x.active && (place === 'storage' || x.kind !== 'consumable')))
     sheet.addRow({
       item: i.name,
       qty: null,
@@ -92,7 +92,7 @@ export function OpeningUpload({ items, onDone }: { items: Item[]; onDone: () => 
       <p className="text-sm text-stone-600">
         Upload what you counted, one file for the shop and another for your storage. The file needs columns <b>Item</b> and <b>Quantity</b>; give <b>Unit</b>{' '}
         and <b>Kind</b> (Consumable, Reusable supply or Equipment) for items not in the list yet, and they are added. No turnover or receiving is needed.
-        Uploading again replaces the count of the items in the file.
+        Uploading again replaces the count of the items in the file. Consumables go in the storage file only.
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Where">

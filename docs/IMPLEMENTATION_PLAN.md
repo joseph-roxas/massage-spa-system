@@ -418,7 +418,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-19.** Everything up to §48 (`cr-32`) is merged and deployed; production health reports `0052_vault_code`, and the next migration is `0053`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-19.** Everything up to §52 (`cr-34`) is merged and deployed; production health reports `0053_home_service`. `cr-35` (§53) adds `0054`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -454,7 +454,8 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-31` | §47 | `3002717` | `0052` | yes (2026-12-19) |
 | `cr-32` | §48 | `bcbbf22` | none | yes (2026-12-19) |
 | `cr-33` | §49, §50, §51 | `a4ed6e6` | `0053` | yes (2026-12-22) |
-| `cr-34` | §52 | not merged | none | no |
+| `cr-34` | §52 | `32d57c7` | none | yes (2026-12-22) |
+| `cr-35` | §53 | not merged | `0054` | no |
 
 **Still to do, by date:**
 
@@ -1594,7 +1595,7 @@ Tables `home_trips`, `home_trip_lines`, `home_trip_staff`; `home_trip_id` on boo
 
 ## 52. A Relief Shift left between two payslips by a role change (`cr-34`)
 
-**Status (2026-12-21).** Built on `main` `a4ed6e6`, not merged. No migration (next is `0054`). 343 domain and 332 API tests pass; typecheck, lint and build are clean. Payslip checked in a browser on scratch local data.
+**Status (2026-12-22).** MERGED (`main` `32d57c7`) and deployed 2026-12-22. No migration. 343 domain and 332 API tests pass; typecheck, lint and build are clean. Payslip checked in a browser on scratch local data.
 
 Asked 2026-12-21: a Therapist who covered the front desk became the Receptionist from a Monday. The Relief Shift on the Sunday before was paid nowhere. The Therapist Payroll for the week ending that Sunday was released without it, and the first Receptionist Pay Week, which starts that Sunday (ADR 0007), showed the day as "Another role on this day", which can't be marked paid. A time record can reach a week whose Payroll is already released through a Merge (§38) or a late entry. The released Payroll stays as it is.
 
@@ -1605,3 +1606,19 @@ Asked 2026-12-21: a Therapist who covered the front desk became the Receptionist
 5. Tests: API `employment.test.ts` (paid on the Receptionist Payroll after a released Therapist Payroll left it out; stays on the Therapist Payroll while it is not generated, a draft or approved; not paid again after the Therapist Payroll is released with it), domain `payroll.test.ts`. Help: the role-change guide. ADR 0011 updated.
 
 **Pick up here:** after merge and deploy, open the Receptionist Draft for the week that starts on the Sunday before the change and generate it again; the Sunday then shows Relief pay. The Sunday's time record must be marked Relief: an unmarked one stays unpaid, and Time Records can't be changed while the Therapist Payroll for that week is approved or released.
+
+## 53. The Receptionist's own pay, Returns, and reports on small screens (`cr-35`)
+
+**Status (2026-12-22).** Built on `main` `32d57c7`, not merged. Migration `0054_stock_returns`.
+
+Settled with the owner on 2026-12-22:
+
+1. **The Receptionist takes their own pay from Sales Cash.** My Pay lists approved Payslips as well as released ones, tagged Not yet released, Partly released (with what is left) or Released; drafts stay hidden. Once approved, they record taking all or part of it on any day, with their login password (`POST /me/payslips/:id/take`). It is a normal Release from the shop's cash, so Cash history, the handover amount and Day Close follow. Never more than is owed or than the Sales Cash in the shop; a notice, not a block, when the Therapists' Payroll would run short.
+2. **Mistakes.** They remove their own payment until its Business Day is closed (`DELETE /me/pay-releases/:id`); after that only the Super Admin, with a reason (`POST /payroll-releases/:id/remove`, which works for any payment and any day). The pay is owed again and the CA Repayment is undone.
+3. **Reminders.** From Monday, Needs attention says when last week's Receptionist Payroll isn't generated; a draft was already listed. The Front Desk shows "Your pay is ready" beside Hand over cash.
+4. **Consumables count as used once Received.** The Use button is gone; receiving a Turnover of a Consumable writes its Use (`use-<turnover id>`) in the same batch. They can't be counted at the shop in an Opening Count. Migration `0054` marks used, once, whatever was still counted at the shop. A Consumable received by mistake: the Super Admin removes that Use, then returns it.
+5. **Low is about Storage**, for every Item Kind, not about the shop. The levels were set for the shop, so some may need changing.
+6. **Returns.** A Reusable Supply or Equipment goes back to Storage with a quantity and reason (`stock_returns`). It leaves Shop Stock when sent and reaches Storage when the Super Admin confirms it; any that didn't arrive are the shop's again. One the Super Admin records is confirmed at once.
+7. **Reports.** While the menu is folded (under 1280px), Reports and Finance choose the report from a dropdown with its description. Discounts & FOCs and the Expenses report moved to Finance; old links still work. The Inventory report sorts by Item (A to Z at first), Last taken out and On hand now, and downloads follow.
+8. **Date boxes** no longer overlap in Safari on iPhone and iPad: `index.css` takes off Safari's own style, which ignored the box's width.
+9. **App icon.** A yellow and gold lotus, drawn after the picture the owner chose (`UI/public/favicon.svg`, with PNGs for older browsers and the Home Screen). The business logo stays in the header, on the login page and on Payslips, but is no longer the tab icon.

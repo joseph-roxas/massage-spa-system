@@ -66,10 +66,10 @@ export function HomeServicePage() {
       <Card>
         <div className="mb-4 flex flex-wrap items-end gap-3">
           <Field label="From">
-            <Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+            <Input type="date" className="w-36 sm:w-40" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
           </Field>
           <Field label="To">
-            <Input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+            <Input type="date" className="w-36 sm:w-40" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
           </Field>
         </div>
         {trips.error && <Alert>{trips.error.message}</Alert>}

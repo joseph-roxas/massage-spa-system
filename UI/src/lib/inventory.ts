@@ -16,9 +16,12 @@ export type Item = {
   storage: number;
   /** Sent to the shop, not yet received. */
   inTransit: number;
-  /** At the shop: what was received, less used and discarded. Same as `onHand`. */
+  /** At the shop: what was received, less used, discarded and sent back. Same as `onHand`. */
   shop: number;
+  /** Sent back from the shop, not yet confirmed. */
+  returning: number;
   onHand: number;
+  /** Storage is at or below the reorder level. */
   low: boolean;
   lastStockOut: string | null;
   latestPurchase: { unitPrice: number | null; purchaseDate: string; vendorName: string | null } | null;
@@ -50,7 +53,7 @@ export type PurchaseOrder = {
 };
 
 export type Move = {
-  type: 'in' | 'opening' | 'use' | 'discard' | 'turnover';
+  type: 'in' | 'opening' | 'use' | 'discard' | 'turnover' | 'return';
   location: 'storage' | 'shop';
   id: string;
   date: string;
@@ -77,6 +80,9 @@ export type Turnover = {
   shortfallOutcome: 'in_storage' | 'lost' | null;
   shortfallResolvedAt: string | null;
 };
+
+/** Sent back from the shop, waiting for the Super Admin to confirm it arrived. */
+export type StockReturn = { id: string; itemId: string; itemName: string; unit: string; qty: number; reason: string; sentOn: string; sentByName: string | null };
 
 export type TakeoutRequest = {
   id: string;
@@ -105,6 +111,7 @@ export const usePurchaseOrders = (enabled = true) =>
 export const useItemHistory = (id: string) =>
   useQuery({ queryKey: ['inventory', 'history', id], queryFn: () => api<{ moves: Move[] }>(`/inventory/items/${id}/history`) });
 export const useTurnovers = () => useQuery({ queryKey: ['inventory', 'turnovers'], queryFn: () => api<{ turnovers: Turnover[] }>('/inventory/turnovers') });
+export const useReturns = () => useQuery({ queryKey: ['inventory', 'returns'], queryFn: () => api<{ returns: StockReturn[] }>('/inventory/returns') });
 export const useTakeoutRequests = () =>
   useQuery({ queryKey: ['inventory', 'requests'], queryFn: () => api<{ requests: TakeoutRequest[] }>('/inventory/takeout-requests') });
 

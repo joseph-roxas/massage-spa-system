@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { monthOf, monthRange, previousQuarter, quarterOf, quarterRange } from '@spa/domain';
-import { Alert, Badge, Button, Card, Field, FormPanel, Input, PillTabs, Select, td } from '../components/ui';
+import { Alert, Badge, Button, Card, Field, FormPanel, Input, PillTabs, ReportPicker, Select, td } from '../components/ui';
 import { useCan } from '../lib/auth';
 import { dueText, useFinanceAction, useIncomeStatement, usePercentageTax, type QuarterStatus, type Statement } from '../lib/finance';
 import { longDate, parsePesos, peso, pesosText, todayManila } from '../lib/format';
@@ -254,12 +254,13 @@ function PercentageTaxCard() {
   );
 }
 
-const TABS = ['overview', 'payroll', 'bonuses', 'minimum-wage'] as const;
+const TABS = ['overview', 'payroll', 'bonuses', 'minimum-wage', 'foc', 'expenses'] as const;
 type Tab = (typeof TABS)[number];
 
 export function FinancePage() {
   const [params, setParams] = useSearchParams();
   const tab = TABS.find((t) => t === params.get('tab')) ?? 'overview';
+  const label = (t: Tab) => (t === 'overview' ? { title: 'Overview', blurb: 'Percentage tax and the Income Statement' } : REPORT_LABELS[t]);
   // Dates and filters stay when changing tabs, as they do between reports.
   const open = (t: Tab) => {
     const next = new URLSearchParams(params);
@@ -271,7 +272,10 @@ export function FinancePage() {
       {/* Printing a bonus leaves only its page. */}
       <div className={`mb-6 flex flex-wrap items-center justify-between gap-3 ${tab === 'bonuses' ? 'print:hidden' : ''}`}>
         <h1 className="text-2xl font-semibold">Finance</h1>
-        <PillTabs tabs={TABS.map((t) => [t, t === 'overview' ? 'Overview' : REPORT_LABELS[t].title])} value={tab} onChange={open} />
+        <div className="hidden xl:block">
+          <PillTabs tabs={TABS.map((t) => [t, label(t).title])} value={tab} onChange={open} />
+        </div>
+        <ReportPicker options={TABS.map((t) => ({ value: t, ...label(t) }))} value={tab} onChange={open} />
       </div>
       {tab === 'overview' ? (
         <div className="space-y-6">

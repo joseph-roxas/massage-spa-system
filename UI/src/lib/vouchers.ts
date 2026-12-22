@@ -1,5 +1,6 @@
-import type { VoucherListFilter } from '@spa/domain';
+import type { VoucherListFilter, VoucherSaleFilter } from '@spa/domain';
 import { useQuery } from '@tanstack/react-query';
+import type { Paging } from '../components/ui';
 import { api } from './api';
 import type { PaymentLine } from './sales';
 
@@ -89,13 +90,28 @@ export const useVouchers = (filter: { q?: string; status?: VoucherStatus | ''; s
     enabled,
   });
 
-export const useVoucherSales = (filter: { from: string; to: string; q: string }) =>
+/** Look up a card: the matching cards, a page at a time. */
+export const useVoucherPage = (filter: { q: string; show: VoucherListFilter | ''; serviceId: string; page: number }) =>
+  useQuery({
+    queryKey: ['vouchers', 'page', filter],
+    queryFn: () => {
+      const params = new URLSearchParams({ page: String(filter.page) });
+      if (filter.q.trim()) params.set('q', filter.q.trim());
+      if (filter.show) params.set('show', filter.show);
+      if (filter.serviceId) params.set('serviceId', filter.serviceId);
+      return api<{ vouchers: Voucher[] } & Paging>(`/vouchers?${params}`);
+    },
+    placeholderData: (prev) => prev,
+  });
+
+export const useVoucherSales = (filter: { from: string; to: string; use: VoucherSaleFilter | ''; q: string; page: number }) =>
   useQuery({
     queryKey: ['voucher-sales', filter],
     queryFn: () => {
-      const params = new URLSearchParams({ from: filter.from, to: filter.to });
+      const params = new URLSearchParams({ from: filter.from, to: filter.to, page: String(filter.page) });
+      if (filter.use) params.set('use', filter.use);
       if (filter.q.trim()) params.set('q', filter.q.trim());
-      return api<{ voucherSales: VoucherSale[] }>(`/voucher-sales?${params}`);
+      return api<{ voucherSales: VoucherSale[] } & Paging>(`/voucher-sales?${params}`);
     },
     placeholderData: (prev) => prev,
   });

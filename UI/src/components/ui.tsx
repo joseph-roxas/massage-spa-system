@@ -159,6 +159,34 @@ export function FormPanel({ children, onSubmit }: { children: ReactNode; onSubmi
   );
 }
 
+export type Paging = { total: number; page: number; pages: number; pageSize: number };
+
+/** "6–10 of 42 sales" with Previous and Next, under a paged list. */
+export function Pager({ paging, one, many, onPage }: { paging: Paging; one: string; many: string; onPage: (page: number) => void }) {
+  const { total, page, pages, pageSize } = paging;
+  if (!total) return null;
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-stone-600">
+      <span>
+        {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} of {total} {total === 1 ? one : many}
+      </span>
+      {pages > 1 && (
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="secondary" className="h-8" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+            ‹ Previous
+          </Button>
+          <span>
+            Page {page} of {pages}
+          </span>
+          <Button type="button" variant="secondary" className="h-8" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+            Next ›
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export const th = 'px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-stone-500';
 export const td = 'px-3 py-2 align-top text-sm';
 

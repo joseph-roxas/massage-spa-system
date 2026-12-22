@@ -1,10 +1,12 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { and, asc, between, desc, eq, gte, inArray, isNull, like, lte, or, sql } from 'drizzle-orm';
+import { and, asc, between, count, desc, eq, gte, inArray, isNull, like, lte, or, sql } from 'drizzle-orm';
 import {
   VOUCHER_LIST_FILTERS,
+  VOUCHER_SALE_FILTERS,
   type VoucherListFilter,
+  type VoucherSaleFilter,
   bundleUse,
   businessDayOf,
   cardSerial,
@@ -101,6 +103,27 @@ async function cardsTaken(db: AuthedEnv['Variables']['db'], serviceId: string, n
 
 const inRange = (numbers: number[]) => between(vouchers.cardNo, Math.min(...numbers), Math.max(...numbers));
 
+/** Voucher sales, and cards under Look up a card, per page on the Vouchers page. */
+const SALES_PAGE_SIZE = 5;
+const CARDS_PAGE_SIZE = 10;
+
+const pageNo = z.coerce.number().int().min(1).max(10_000);
+
+/** The page asked for, or the last one when the list has become shorter. */
+function pageOf(total: number, page: number, pageSize: number) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  return { total, page: Math.min(page, pages), pages, pageSize };
+}
+
+/** How many of a sale's Vouchers are used, matching "x of N used" on the list. */
+const usedInSale = sql`(select count(*) from ${vouchers} where ${vouchers.voucherSaleId} = ${voucherSales.id} and ${vouchers.status} = 'redeemed')`;
+const cardsInSale = sql`(select count(*) from ${vouchers} where ${vouchers.voucherSaleId} = ${voucherSales.id})`;
+const SALE_USE = {
+  used_up: sql`${usedInSale} > 0 and ${usedInSale} = ${cardsInSale}`,
+  partly_used: sql`${usedInSale} > 0 and ${usedInSale} < ${cardsInSale}`,
+  unused: sql`${usedInSale} = 0`,
+} satisfies Record<VoucherSaleFilter, unknown>;
+
 const listCards = (prefix: string, ns: number[]) =>
   ns.length > 6 ? `${ns.slice(0, 6).map((n) => cardSerial(prefix, n)).join(', ')} and ${ns.length - 6} more` : ns.map((n) => cardSerial(prefix, n)).join(', ');
 
@@ -192,46 +215,52 @@ export const voucherRoutes = new Hono<AuthedEnv>()
     return c.json({ id, total: order.total, serials: cards.map((v) => v.serial).sort() }, 201);
   })
 
-  /** Voucher sales for double-checking: by date range, and by buyer or serial. Each shows how many are used and when. */
+  /** Voucher sales for double-checking: by date range, how many are used, and buyer or serial. Latest first, a page at a time. */
   .get(
     '/voucher-sales',
-    zValidator('query', z.object({ from: isoDate, to: isoDate, q: z.string().trim().max(60).optional() }), invalidInput),
+    zValidator(
+      'query',
+      z.object({
+        from: isoDate,
+        to: isoDate,
+        q: z.string().trim().max(60).optional(),
+        use: z.enum(Object.keys(VOUCHER_SALE_FILTERS) as [VoucherSaleFilter, ...VoucherSaleFilter[]]).optional(),
+        page: pageNo.default(1),
+      }),
+      invalidInput,
+    ),
     async (c) => {
       const db = c.var.db;
-      const { from, to, q } = c.req.valid('query');
+      const { from, to, q, use, page } = c.req.valid('query');
       const bySerial = q
         ? db
             .select({ id: vouchers.voucherSaleId })
             .from(vouchers)
             .where(like(sql`replace(${vouchers.serial}, '-', '')`, `%${compactSerial(q)}%`))
         : undefined;
+      const match = and(
+        gte(voucherSales.businessDay, from),
+        lte(voucherSales.businessDay, to),
+        use ? and(eq(voucherSales.status, 'paid'), SALE_USE[use]) : undefined,
+        q && bySerial ? or(like(voucherSales.buyerName, `%${q}%`), like(voucherSales.buyerPhone, `%${q}%`), inArray(voucherSales.id, bySerial)) : undefined,
+      );
+      const found = await db.select({ n: count() }).from(voucherSales).where(match).get();
+      const paging = pageOf(found?.n ?? 0, page, SALES_PAGE_SIZE);
       const rows = await db
         .select({ sale: voucherSales, serviceName: services.name })
         .from(voucherSales)
         .innerJoin(services, eq(services.id, voucherSales.serviceId))
-        .where(
-          and(
-            gte(voucherSales.businessDay, from),
-            lte(voucherSales.businessDay, to),
-            q && bySerial ? or(like(voucherSales.buyerName, `%${q}%`), like(voucherSales.buyerPhone, `%${q}%`), inArray(voucherSales.id, bySerial)) : undefined,
-          ),
-        )
-        .orderBy(desc(voucherSales.createdAt))
-        .limit(200);
+        .where(match)
+        .orderBy(desc(voucherSales.createdAt), desc(voucherSales.id))
+        .limit(SALES_PAGE_SIZE)
+        .offset((paging.page - 1) * SALES_PAGE_SIZE);
       const ids = rows.map((r) => r.sale.id);
-      const issued: (typeof vouchers.$inferSelect)[] = [];
-      const pays: (typeof voucherPayments.$inferSelect)[] = [];
-      // D1 binds at most 100 values per query.
-      for (let i = 0; i < ids.length; i += 90) {
-        const chunk = ids.slice(i, i + 90);
-        const [v, p] = await Promise.all([
-          db.select().from(vouchers).where(inArray(vouchers.voucherSaleId, chunk)).orderBy(asc(vouchers.serial)),
-          db.select().from(voucherPayments).where(inArray(voucherPayments.voucherSaleId, chunk)),
-        ]);
-        issued.push(...v);
-        pays.push(...p);
-      }
+      const [issued, pays] = await Promise.all([
+        db.select().from(vouchers).where(inArray(vouchers.voucherSaleId, ids)).orderBy(asc(vouchers.serial)),
+        db.select().from(voucherPayments).where(inArray(voucherPayments.voucherSaleId, ids)),
+      ]);
       return c.json({
+        ...paging,
         voucherSales: rows.map((r) => {
           const mine = issued.filter((v) => v.voucherSaleId === r.sale.id);
           return {
@@ -285,27 +314,32 @@ export const voucherRoutes = new Hono<AuthedEnv>()
         /** A group of statuses, e.g. every sold card whether used or not. */
         show: z.enum(Object.keys(VOUCHER_LIST_FILTERS) as [VoucherListFilter, ...VoucherListFilter[]]).optional(),
         serviceId: z.string().min(1).optional(),
+        /** 1-based; given, the list is paged. Selling and checkout ask for every match. */
+        page: pageNo.optional(),
       }),
       invalidInput,
     ),
     async (c) => {
-      const { q, status, show, serviceId } = c.req.valid('query');
+      const { q, status, show, serviceId, page } = c.req.valid('query');
+      const match = and(
+        q ? like(sql`replace(${vouchers.serial}, '-', '')`, `%${compactSerial(q)}%`) : undefined,
+        status ? eq(vouchers.status, status) : undefined,
+        show ? inArray(vouchers.status, [...VOUCHER_LIST_FILTERS[show].statuses]) : undefined,
+        serviceId ? eq(vouchers.serviceId, serviceId) : undefined,
+      );
+      const found = page ? await c.var.db.select({ n: count() }).from(vouchers).where(match).get() : undefined;
+      const paging = page ? pageOf(found?.n ?? 0, page, CARDS_PAGE_SIZE) : undefined;
       const rows = await c.var.db
         .select({ voucher: vouchers, serviceName: services.name, buyerName: voucherSales.buyerName, soldOn: voucherSales.businessDay })
         .from(vouchers)
         .innerJoin(services, eq(services.id, vouchers.serviceId))
         .leftJoin(voucherSales, eq(voucherSales.id, vouchers.voucherSaleId))
-        .where(
-          and(
-            q ? like(sql`replace(${vouchers.serial}, '-', '')`, `%${compactSerial(q)}%`) : undefined,
-            status ? eq(vouchers.status, status) : undefined,
-            show ? inArray(vouchers.status, [...VOUCHER_LIST_FILTERS[show].statuses]) : undefined,
-            serviceId ? eq(vouchers.serviceId, serviceId) : undefined,
-          ),
-        )
+        .where(match)
         .orderBy(asc(vouchers.serial))
-        .limit(500);
+        .limit(paging ? paging.pageSize : 500)
+        .offset(paging ? (paging.page - 1) * paging.pageSize : 0);
       return c.json({
+        ...paging,
         vouchers: rows.map((r) => ({
           ...r.voucher,
           serviceName: r.serviceName,

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Alert, Badge, Button, Card, Field, Input, SearchInput, Select, td, th } from '../components/ui';
+import { Alert, Badge, Button, Card, Field, Input, Pager, SearchInput, Select, td, th } from '../components/ui';
 import { useCan } from '../lib/auth';
 import { manilaTime } from '../lib/attendance';
 import { longDate, peso } from '../lib/format';
@@ -117,26 +117,7 @@ export function GuestsPage() {
             </tbody>
           </table>
         )}
-        {data && data.total > 0 && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-stone-600">
-            <span>
-              {(data.page - 1) * data.pageSize + 1}–{Math.min(data.page * data.pageSize, data.total)} of {data.total} {data.total === 1 ? 'guest' : 'guests'}
-            </span>
-            {data.pages > 1 && (
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" className="h-8" disabled={data.page <= 1} onClick={() => setFilter((f) => ({ ...f, page: data.page - 1 }))}>
-                  ‹ Previous
-                </Button>
-                <span>
-                  Page {data.page} of {data.pages}
-                </span>
-                <Button variant="secondary" className="h-8" disabled={data.page >= data.pages} onClick={() => setFilter((f) => ({ ...f, page: data.page + 1 }))}>
-                  Next ›
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
+        {data && <Pager paging={data} one="guest" many="guests" onPage={(page) => setFilter((f) => ({ ...f, page }))} />}
       </Card>
       {isOwner && data && <RegularRuleCard key={`${data.rule.visits}-${data.rule.days}`} rule={data.rule} />}
     </div>

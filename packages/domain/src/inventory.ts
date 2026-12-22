@@ -26,6 +26,8 @@ export type ItemKind = 'consumable' | 'reusable' | 'equipment';
  * Where an Item's stock is. Storage holds purchases until the Super Admin
  * sends them; a Turnover is in transit until the Shop receives it, and any
  * shortfall stays counted in Storage. Shop Stock is only what was received.
+ * A Return goes the other way: gone from the Shop once sent, in Storage once
+ * the Super Admin receives it, and any shortfall is the Shop's again.
  */
 export function stockLevels(m: {
   storageIns: number;
@@ -36,18 +38,33 @@ export function stockLevels(m: {
   received: number;
   storageOuts: number;
   shopOuts: number;
-}): { storage: number; inTransit: number; shop: number } {
+  /** Returns sent and not yet received. */
+  returning?: number;
+  /** Quantity actually received from Returns. */
+  returned?: number;
+}): { storage: number; inTransit: number; shop: number; returning: number } {
+  const { returning = 0, returned = 0 } = m;
   return {
-    storage: m.storageIns - m.inTransit - m.received - m.storageOuts,
+    storage: m.storageIns - m.inTransit - m.received - m.storageOuts + returned,
     inTransit: m.inTransit,
-    shop: m.shopIns + m.received - m.shopOuts,
+    shop: m.shopIns + m.received - m.shopOuts - returning - returned,
+    returning,
   };
 }
 
-/** Use is for Consumables; Discard is for Reusable Supplies and Equipment. */
-export function takeOutProblem(kind: 'use' | 'discard', itemKind: ItemKind, qty: number, available: number): string | null {
-  if (kind === 'use' && itemKind !== 'consumable') return 'Only consumables are used up. Discard a broken, worn-out or lost item instead.';
-  if (kind === 'discard' && itemKind === 'consumable') return 'Consumables are used, not discarded.';
+/** Discard is for Reusable Supplies and Equipment at the Shop; a Consumable counts as used once Received. */
+export function discardProblem(itemKind: ItemKind, qty: number, available: number): string | null {
+  if (itemKind === 'consumable') return 'Consumables count as used once the shop receives them.';
+  if (qty > available) return available > 0 ? `Only ${available} at the shop.` : 'None at the shop.';
+  return null;
+}
+
+/**
+ * The Receptionist returns only Reusable Supplies and Equipment. The Super Admin may also take back a
+ * Consumable received by mistake, once its Use is removed.
+ */
+export function returnProblem(itemKind: ItemKind, qty: number, available: number, isOwner: boolean): string | null {
+  if (itemKind === 'consumable' && !isOwner) return 'Consumables count as used once received. Ask the owner.';
   if (qty > available) return available > 0 ? `Only ${available} at the shop.` : 'None at the shop.';
   return null;
 }
@@ -58,7 +75,7 @@ export function turnoverProblem(qty: number, inStorage: number): string | null {
   return null;
 }
 
-/** The Shop can receive up to what was sent; less is a shortfall. */
+/** A Turnover or a Return: up to what was sent; less is a shortfall. */
 export function receiveTurnoverProblem(receivedQty: number, sentQty: number): string | null {
   if (receivedQty > sentQty) return `Only ${sentQty} were sent.`;
   return null;

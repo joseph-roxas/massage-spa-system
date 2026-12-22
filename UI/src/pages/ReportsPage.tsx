@@ -1,5 +1,6 @@
 import { Navigate, useSearchParams } from 'react-router';
 import { businessDayOf, choosesReportDates, reportsFor, type ReportName } from '@spa/domain';
+import { ReportPicker } from '../components/ui';
 import { useCurrentUser } from '../lib/auth';
 import { REPORT_HOMES, REPORT_LABELS } from '../lib/reports';
 import { ReportView } from './reports/ReportView';
@@ -40,9 +41,13 @@ export function ReportsPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Reports</h1>
-      <div className="grid gap-6 2xl:grid-cols-[14rem_1fr]">
-        {/* A row of buttons above the report until the screen is wide enough for a side list. */}
-        <nav className="flex flex-wrap gap-2 2xl:block 2xl:space-y-1">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 2xl:grid-cols-[14rem_minmax(0,1fr)]">
+        {/* A dropdown while the menu is folded, then a row of buttons, then a side list. */}
+        <div className="space-y-1 xl:hidden">
+          <ReportPicker options={allowed.map((r) => ({ value: r, ...REPORT_LABELS[r] }))} value={name} onChange={pick} />
+          {!choosesReportDates(me.role, name) && <p className="text-xs text-stone-500">Today’s figures. Services by time of day can show other dates.</p>}
+        </div>
+        <nav className="hidden flex-wrap gap-2 xl:flex 2xl:block 2xl:space-y-1">
           {allowed.map((r) => (
             <button
               key={r}

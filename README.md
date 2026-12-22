@@ -20,7 +20,7 @@ Booking, sales, payroll, staff records, inventory, a phonebook and reporting for
 | **Layout** | npm workspaces: `UI`, `API`, `DB`, `packages/domain`. TypeScript 5.9, strict. Node 22 or later. |
 | **UI** | React 18, Vite 8, React Router 7, TanStack Query 5, Tailwind 4, ExcelJS (loaded on demand). Cloudflare Pages. |
 | **API** | Hono 4 with Zod 4 validation, 282 endpoints under `/api/v1`. Cloudflare Workers. Pages forwards `/api` to it, so both share one address. |
-| **Database** | Cloudflare D1 (SQLite) through Drizzle 0.45. 69 tables and 54 migrations, the latest `0053_home_service`. Money is stored in whole centavos. |
+| **Database** | Cloudflare D1 (SQLite) through Drizzle 0.45. 70 tables and 55 migrations, the latest `0054_stock_returns`. Money is stored in whole centavos. |
 | **Business rules** | `@spa/domain`: plain functions for pricing, pay, tax, leave and permissions, used by both UI and API. |
 | **Login** | Passwords hashed with PBKDF2 (100,000 rounds). 16-hour sessions in a secure cookie; only a hash of the token is stored. Clock-in uses PINs on a marked device. |
 | **Access** | Three roles: Super Admin, Receptionist, Reliever. The same capability list drives the API checks and the menus. |

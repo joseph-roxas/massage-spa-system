@@ -763,7 +763,7 @@ async function bonusReport(db: Db, r: Range): Promise<Report> {
 
 async function inventory(db: Db, r: Range): Promise<Report> {
   const [list, ins, outs, allIns, allOuts] = await Promise.all([
-    db.select().from(items).orderBy(asc(items.sortOrder), asc(items.name)),
+    db.select().from(items).orderBy(asc(items.name), asc(items.unit)),
     db
       .select({ id: stockIns.itemId, qty: sql<number>`sum(${stockIns.qty})`, spent: sql<number>`sum(${stockIns.qty} * coalesce(${stockIns.unitPrice}, 0))` })
       .from(stockIns)
@@ -778,13 +778,13 @@ async function inventory(db: Db, r: Range): Promise<Report> {
     db.select({ id: stockOuts.itemId, qty: sql<number>`sum(${stockOuts.qty})` }).from(stockOuts).groupBy(stockOuts.itemId),
   ]);
   const columns = [
-    col('name', 'Item'),
+    { ...col('name', 'Item'), sortable: true },
     col('unit', 'Unit'),
     col('received', 'Received', 'int'),
     col('spent', 'Spent', 'money'),
     col('used', 'Taken out', 'int'),
-    col('lastOut', 'Last taken out', 'date'),
-    col('onHand', 'On hand now', 'int'),
+    { ...col('lastOut', 'Last taken out', 'date'), sortable: true },
+    { ...col('onHand', 'On hand now', 'int'), sortable: true },
   ];
   const rows = list.map((i) => ({
     name: i.name,

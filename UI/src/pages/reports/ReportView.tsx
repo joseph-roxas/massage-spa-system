@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { businessDayOf, choosesReportDates, monthRange, payWeekOf, previousMonth, tagKey, warnKey, type Column, type Figure, type Insight, type Report, type ReportName, type Row } from '@spa/domain';
+import { businessDayOf, choosesReportDates, monthRange, payWeekOf, previousMonth, tagKey, warnKey, type Column, type Figure, type Insight, type Report, type ReportName, type Row, sortRows, type SortBy } from '@spa/domain';
 import { Alert, Button, Card, Checkbox, Field, Input, Select, td, th } from '../../components/ui';
 import { useStaff } from '../../lib/catalogue';
 import { useClockStaff } from '../../lib/attendance';
@@ -37,7 +37,7 @@ const tightTh = th.replace('px-3', 'px-2');
 const tightTd = td.replace('px-3', 'px-2');
 
 /** `action` adds a last column to each row that isn't a subtotal, e.g. Print. */
-export function ReportTable({ report, action }: { report: Report; action?: (row: Row) => ReactNode }) {
+export function ReportTable({ report, action, sort, onSort }: { report: Report; action?: (row: Row) => ReactNode; sort?: SortBy | null; onSort?: (sort: SortBy) => void }) {
   const num = (c: Column) => c.type === 'int' || c.type === 'money';
   if (!report.rows.length) return <p className="text-sm text-stone-500">Nothing in this range.</p>;
   // A dozen money columns only fit a laptop in smaller type.
@@ -45,13 +45,29 @@ export function ReportTable({ report, action }: { report: Report; action?: (row:
   const headClass = wide ? tightTh.replace('px-2', 'px-1').replace('tracking-wide', 'tracking-normal') : tightTh;
   const cellClass = wide ? tightTd.replace('text-sm', 'text-xs').replace('px-2', 'px-1') : tightTd;
   return (
-    <div>
+    // On a phone the table scrolls sideways by itself, not the whole page.
+    <div className="overflow-x-auto print:overflow-visible">
       <table className="w-full">
         <thead>
           <tr className="border-b border-stone-200">
             {report.columns.map((c) => (
-              <th key={c.key} title={c.definition} className={`${headClass} ${num(c) ? 'text-right' : ''} ${c.definition ? 'cursor-help underline decoration-dotted underline-offset-2' : ''} ${c.bold ? 'font-bold text-stone-900' : ''}`}>
-                {c.label}
+              <th
+                key={c.key}
+                title={c.definition}
+                aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+                className={`${headClass} ${num(c) ? 'text-right' : ''} ${c.definition ? 'cursor-help underline decoration-dotted underline-offset-2' : ''} ${c.bold ? 'font-bold text-stone-900' : ''}`}
+              >
+                {c.sortable && onSort ? (
+                  <button
+                    type="button"
+                    className="py-1 font-semibold uppercase hover:text-stone-900"
+                    onClick={() => onSort({ key: c.key, dir: sort?.key === c.key && sort.dir === 'asc' ? 'desc' : 'asc' })}
+                  >
+                    {c.label} <span aria-hidden="true">{sort?.key !== c.key ? '↕' : sort.dir === 'asc' ? '▲' : '▼'}</span>
+                  </button>
+                ) : (
+                  c.label
+                )}
               </th>
             ))}
             {action && <th className={headClass} />}
@@ -240,7 +256,11 @@ export function ReportView({ name, keep }: { name: ReportName; keep: Record<stri
   const { chosen, print } = usePrintOne();
   const printable = useBonusBreakdown(bonusYear, isBonuses);
   const branding = useBranding();
-  const report = data?.report;
+  // A report with sortable headings starts on the first of them, A to Z; downloads follow what is shown.
+  const [picked, setPicked] = useState<SortBy | null>(null);
+  const firstSortable = data?.report.columns.find((c) => c.sortable);
+  const sort: SortBy | null = picked ?? (firstSortable ? { key: firstSortable.key, dir: 'asc' } : null);
+  const report = data && (sort ? { ...data.report, rows: sortRows(data.report.rows, sort) } : data.report);
 
   const business = branding.data?.businessName ?? 'Payroll';
   const period = printable.data?.yearEnd.period ?? null;
@@ -264,10 +284,10 @@ export function ReportView({ name, keep }: { name: ReportName; keep: Record<stri
             ) : (
               <>
                 <Field label="From">
-                  <Input type="date" value={from} max={to} onChange={(e) => e.target.value && set({ from: e.target.value })} />
+                  <Input type="date" className="w-36 sm:w-40" value={from} max={to} onChange={(e) => e.target.value && set({ from: e.target.value })} />
                 </Field>
                 <Field label="To">
-                  <Input type="date" value={to} min={from} onChange={(e) => e.target.value && set({ to: e.target.value })} />
+                  <Input type="date" className="w-36 sm:w-40" value={to} min={from} onChange={(e) => e.target.value && set({ to: e.target.value })} />
                 </Field>
               </>
             )}
@@ -375,6 +395,8 @@ export function ReportView({ name, keep }: { name: ReportName; keep: Record<stri
               {report.insights && <Insights insights={report.insights} />}
               <ReportTable
                 report={report}
+                sort={sort}
+                onSort={setPicked}
                 action={
                   isBonuses
                     ? (row) => (

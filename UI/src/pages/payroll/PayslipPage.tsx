@@ -304,12 +304,15 @@ export function PayslipSheet({
   week,
   children,
   dayAction,
+  tag,
 }: {
   payroll: Payroll & { days: (TherapistDay | ReceptionistDay)[] };
   week: PayWeek;
   children?: ReactNode;
   /** A control for each Receptionist day, e.g. Don't pay this day; not printed. */
   dayAction?: (d: ReceptionistDay) => ReactNode;
+  /** In place of the Payroll's status, as its own staff member reads it. */
+  tag?: ReactNode;
 }) {
   const dailyRate = p.kind === 'receptionist' ? (p.days as ReceptionistDay[]).find((d) => d.dailyRate !== undefined)?.dailyRate : undefined;
   return (
@@ -332,7 +335,7 @@ export function PayslipSheet({
             </p>
           )}
         </div>
-        <Badge tone={STATUS_TONE[p.status]}>{STATUS_LABELS[p.status]}</Badge>
+        {tag ?? <Badge tone={STATUS_TONE[p.status]}>{STATUS_LABELS[p.status]}</Badge>}
       </header>
 
       {p.kind === 'therapist' ? <TherapistDays days={p.days as TherapistDay[]} /> : <ReceptionistDays days={p.days as ReceptionistDay[]} dayAction={dayAction} />}
@@ -386,7 +389,7 @@ export function PayslipPage() {
   const canApprove = useCan(kind === 'therapist' ? 'payroll.therapist.approve' : 'payroll.receptionist.manage');
   const canCorrect = useCan('day.reopen');
   const [fromShopCash, setFromShopCash] = useState(true);
-  const [moving, setMoving] = useState<string | null>(null);
+  const [fixing, setFixing] = useState<{ id: string; how: 'not-from-shop' | 'remove' } | null>(null);
   const [check, setCheck] = useState<CountCheck | null>(null);
 
   if (error) return <Alert>{error.message}</Alert>;
@@ -459,19 +462,26 @@ export function PayslipPage() {
                   <button
                     type="button"
                     className="ml-3 text-teal-800 underline"
-                    onClick={() => (setMoving(r.id), setCheck(null))}
+                    onClick={() => (setFixing({ id: r.id, how: 'not-from-shop' }), setCheck(null))}
                   >
                     Not from the shop’s cash
                   </button>
                 )}
-                {moving === r.id && (
+                {canCorrect && (
+                  <button type="button" className="ml-3 text-teal-800 underline" onClick={() => (setFixing({ id: r.id, how: 'remove' }), setCheck(null))}>
+                    Remove
+                  </button>
+                )}
+                {fixing?.id === r.id && (
                   <CorrectionForm
-                    title={`${peso(r.amount)} was paid another way, not from the shop’s cash`}
+                    key={fixing.how}
+                    title={fixing.how === 'remove' ? `Remove this payment of ${peso(r.amount)}` : `${peso(r.amount)} was paid another way, not from the shop’s cash`}
+                    note={fixing.how === 'remove' ? 'Only if it was not paid, or the amount is wrong. This pay is owed again.' : undefined}
                     day={r.businessDay}
-                    path={`/payroll-releases/${r.id}/not-from-shop`}
+                    path={`/payroll-releases/${r.id}/${fixing.how}`}
                     body={{}}
-                    onCancel={() => setMoving(null)}
-                    onSaved={(left) => (setMoving(null), setCheck(left))}
+                    onCancel={() => setFixing(null)}
+                    onSaved={(left) => (setFixing(null), setCheck(left))}
                   />
                 )}
               </li>

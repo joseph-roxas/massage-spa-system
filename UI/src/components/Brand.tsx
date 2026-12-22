@@ -17,19 +17,11 @@ export function BrandMark({ center = false, stacked = false, large = false }: { 
   );
 }
 
-/** Keeps the browser tab's title and icon on the business's name and logo. */
+/** Keeps the browser tab's title on the business's name. Its icon is always the app's own lotus (index.html), which stays clear when tiny. */
 export function BrandingEffect() {
   const { data } = useBranding();
   useEffect(() => {
     if (data?.businessName) document.title = data.businessName;
-    if (!data?.logo) return;
-    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (!link) {
-      link = document.createElement('link');
-      link.rel = 'icon';
-      document.head.appendChild(link);
-    }
-    link.href = data.logo;
   }, [data]);
   return null;
 }

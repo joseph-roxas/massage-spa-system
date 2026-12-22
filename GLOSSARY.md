@@ -309,11 +309,11 @@ Monday through Sunday for Therapists, Sunday through Saturday for the Receptioni
 The weekly computation of each staff member's pay for one Pay Week, net of Government Deductions and Cash Advance repayment.
 
 **Release**:
-Handing a staff member the net pay of an approved Payroll, all at once or in parts as Sales Cash allows (some today, the rest tomorrow). Each part paid from the shop's cash leaves Sales Cash that day. The Payroll is fully released once the parts reach its net pay; until then it is part released ("Partly paid" on Cash), with the rest still to be released.
+Handing a staff member the net pay of an approved Payroll, all at once or in parts as Sales Cash allows (some today, the rest tomorrow). Each part paid from the shop's cash leaves Sales Cash that day. The Payroll is fully released once the parts reach its net pay; until then it is part released ("Partly paid" on Cash), with the rest still to be released. The Receptionist records taking their own pay from Sales Cash, in full or in part, once it is approved; anyone else's is recorded by whoever hands it over.
 _Avoid_: Payout (that is the refund's payout date), disbursement
 
 **Payslip**:
-One staff member's Payroll as they see it: coverage (their Pay Week), what was earned and what was deducted, line by line. The Receptionist sees hers once released, with her Cash Advance history.
+One staff member's Payroll as they see it: coverage (their Pay Week), what was earned and what was deducted, line by line. The Receptionist sees theirs once approved, marked Not yet released, Partly released or Released, with their Cash Advance history.
 
 **Past Payslip**:
 A Receptionist's Payslip from before Go-live, kept exactly as it was paid and never recomputed. It is a record to read, not a Payroll.
@@ -476,8 +476,11 @@ _Avoid_: Fixed asset
 **Storage**:
 The Super Admin's own stock, where every purchase lands first; the Shop is sent only what it needs.
 
+**Low**:
+An Item whose quantity in Storage has fallen to the level set for it, so it is time to buy more. Shop Stock is never Low; the shop asks with a Take-out Request.
+
 **Shop Stock**:
-The quantity of an Item physically at the shop: its Opening Count plus Turnovers that have been Received, less Use and Discards.
+The quantity of a Reusable Supply or Equipment physically at the shop: its Opening Count plus Turnovers that have been Received, less Discards and Returns. Consumables have none, since they count as used once Received.
 
 **Opening Count**:
 The quantity of each Item found at the Shop or in Storage when the system started tracking it, recorded by the Super Admin (by hand or from an uploaded file) with no Turnover, Receiving or Expense. A later Opening Count of the same Item and place replaces it.
@@ -487,19 +490,23 @@ _Avoid_: Initial stock, beginning inventory
 The Super Admin recording a purchase of an Item into Storage from a Vendor, at a price and date. Counted as an Expense when bought.
 
 **Use**:
-The Receptionist taking a quantity of a Consumable out of Shop Stock for service or daily running.
+A Consumable leaving stock for service or daily running. It happens by itself when the shop Receives the Consumable; nobody records it separately.
 _Avoid_: Stock-out, withdrawal, issue
 
 **Discard**:
 Removing a Reusable Supply or Equipment from Shop Stock because it broke, wore out or was lost, with that reason.
 _Avoid_: Write-off, disposal
 
+**Return**:
+The Receptionist sending a Reusable Supply or Equipment from the shop back to Storage, with a quantity and reason, e.g. uniforms that don't fit. It is on the way back until the Super Admin confirms how many arrived; only then does Storage go up.
+_Avoid_: Turnover (that goes to the shop), Discard (that is for broken, worn-out or lost Items)
+
 **Turnover**:
 The Super Admin sending a quantity of an Item from Storage to the Shop, with or without a Take-out Request. It sits on the Receptionist's For Receiving list until Received; any shortfall stays counted in Storage and is flagged for the Super Admin.
 _Avoid_: Handover (that is for cash), delivery
 
 **Receiving**:
-The Receptionist confirming a Turnover arrived, with the date and any shortfall; only then does Shop Stock go up.
+The Receptionist confirming a Turnover arrived, with the date and any shortfall; only then does Shop Stock go up, or a Consumable count as used.
 _Avoid_: Accepting
 
 **Take-out Request**:

@@ -9,7 +9,7 @@ import { fail, invalidInput } from '../lib/http';
 import { nowIso } from '../lib/time';
 import { decryptCode, encryptCode, vaultReady } from '../lib/vault';
 import { requireAuth, requireCapability } from '../auth/middleware';
-import { verifyPassword } from '../auth/password';
+import { isOwnPassword } from '../auth/own-password';
 
 const ROW = 1;
 const ENTITY = 'vault_code';
@@ -28,8 +28,7 @@ export const vaultRoutes = new Hono<AuthedEnv>()
   .post('/vault/reveal', requireCapability('vault.view'), zValidator('json', z.object({ password: z.string().min(1).max(200) }), invalidInput), async (c) => {
     const db = c.var.db;
     const log = (action: keyof typeof ACTIONS) => auditInsert(db, { actorUserId: c.var.user.id, action, entity: ENTITY, entityId: String(ROW) });
-    const me = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, c.var.user.id)).get();
-    if (!me || !(await verifyPassword(c.req.valid('json').password, me.passwordHash))) {
+    if (!(await isOwnPassword(db, c.var.user.id, c.req.valid('json').password))) {
       await log('vault.wrong_password');
       return fail(c, 400, 'wrong_password', 'That is not your login password.');
     }

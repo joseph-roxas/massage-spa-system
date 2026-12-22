@@ -154,6 +154,31 @@ export const takeoutRequests = sqliteTable(
   (t) => [index('takeout_requests_open_idx').on(t.resolvedAt)],
 );
 
+/**
+ * A Reusable Supply or Equipment sent back from the Shop to Storage, e.g. uniforms that don't fit. It is on
+ * the way back until the Super Admin confirms how many arrived; any not received are the Shop's again.
+ */
+export const stockReturns = sqliteTable(
+  'stock_returns',
+  {
+    id: text('id').primaryKey(),
+    itemId: text('item_id')
+      .notNull()
+      .references(() => items.id),
+    qty: integer('qty').notNull(),
+    reason: text('reason').notNull(),
+    /** Business Day it was sent back. */
+    sentOn: text('sent_on').notNull(),
+    createdAt: text('created_at').notNull(),
+    createdBy: text('created_by').references(() => users.id),
+    receivedQty: integer('received_qty'),
+    receivedAt: text('received_at'),
+    receivedBy: text('received_by').references(() => users.id),
+    receiveNote: text('receive_note'),
+  },
+  (t) => [index('stock_returns_item_idx').on(t.itemId), index('stock_returns_pending_idx').on(t.receivedAt)],
+);
+
 export const SHORTFALL_OUTCOMES = ['in_storage', 'lost'] as const;
 
 /** Items the Super Admin sends from Storage to the Shop; Shop Stock goes up only once Received. */

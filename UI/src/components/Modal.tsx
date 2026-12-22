@@ -20,7 +20,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-xl rounded-xl bg-white shadow-xl"
+        className="w-full max-w-xl rounded-xl bg-white text-stone-900 shadow-xl"
       >
         <header className="flex items-center justify-between border-b border-stone-200 px-6 py-4">
           <h2 className="text-lg font-semibold">{title}</h2>

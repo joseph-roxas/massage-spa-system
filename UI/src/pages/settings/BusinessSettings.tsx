@@ -31,7 +31,7 @@ function BusinessForm({ saved }: { saved: Branding & BrandingDetails }) {
 
   return (
     <form className="max-w-lg space-y-4" onSubmit={submit}>
-      <p className="text-sm text-stone-600">Shown in the side menu, the login page, the Clock-in Screen and printed Payslips. The logo is also the browser tab icon.</p>
+      <p className="text-sm text-stone-600">Shown in the side menu, the login page, the Clock-in Screen and printed Payslips.</p>
       {(problem || save.error) && <Alert>{problem ?? save.error!.message}</Alert>}
       {save.isSuccess && <Alert tone="success">Saved.</Alert>}
       <Field label="Business name">

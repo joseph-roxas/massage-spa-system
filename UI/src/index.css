@@ -12,3 +12,21 @@
     font-size: calc(14px + 2 * (100vw - 1280px) / 320);
   }
 }
+
+/*
+ * Safari on iPhone and iPad draws date and time boxes in its own style, which adds the padding on top of the
+ * width it is given, so a box spilled over the one beside it. Without that style it keeps to its column.
+ */
+@layer base {
+  input[type='date'],
+  input[type='time'],
+  input[type='month'],
+  input[type='datetime-local'] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+  }
+  input::-webkit-date-and-time-value {
+    text-align: left;
+  }
+}

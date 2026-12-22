@@ -40,7 +40,7 @@ function ItemForm({ item, onDone }: { item?: Item; onDone: () => void }) {
             ))}
           </Select>
         </Field>
-        <Field label="Low at the shop at" hint="0 = no warning">
+        <Field label="Low in storage at" hint="0 = no warning">
           <Input inputMode="numeric" required value={d.reorderLevel} onChange={(e) => setD({ ...d, reorderLevel: e.target.value })} />
         </Field>
       </div>
@@ -99,11 +99,11 @@ function OpeningCount({ items, onDone }: { items: Item[]; onDone: () => void }) 
     >
       {act.error && <Alert>{act.error.message}</Alert>}
       <p className="text-sm text-stone-600">
-        Count what is at the shop and what is in your storage, once, when you start using the system. Entering an item again replaces its count there. Leave blank to skip.
+        Count what is at the shop and what is in your storage, once, when you start using the system. Entering an item again replaces its count there. Leave blank to skip. Consumables are counted in storage only: they count as used once the shop receives them.
       </p>
       <div className="flex gap-3">
         <Field label="Where">
-          <Select value={location} onChange={(e) => setLocation(e.target.value as 'shop' | 'storage')}>
+          <Select value={location} onChange={(e) => (setLocation(e.target.value as 'shop' | 'storage'), setCounts({}))}>
             <option value="shop">At the shop</option>
             <option value="storage">In my storage</option>
           </Select>
@@ -114,7 +114,7 @@ function OpeningCount({ items, onDone }: { items: Item[]; onDone: () => void }) 
       </div>
       <div className="grid grid-cols-2 gap-x-6 gap-y-2">
         {items
-          .filter((i) => i.active)
+          .filter((i) => i.active && (location === 'storage' || i.kind !== 'consumable'))
           .map((i) => (
             <label key={i.id} className="flex items-center justify-between gap-3 text-sm">
               <span>{itemLabel(i)}</span>

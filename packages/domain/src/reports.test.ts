@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOM, crc32, toCsv, toXlsx } from './export';
-import { focGroup, manilaHour, serviceTimes, tagKey, totalsOf, type Column } from './reports';
+import { focGroup, manilaHour, serviceTimes, sortRows, tagKey, totalsOf, type Column } from './reports';
 
 const COLS: Column[] = [
   { key: 'name', label: 'Therapist', type: 'text' },
@@ -9,6 +9,20 @@ const COLS: Column[] = [
 ];
 
 describe('report helpers', () => {
+  it('sorts by one column either way, with empty cells last', () => {
+    const rows = [
+      { name: 'towel', last: null, n: 10 },
+      { name: 'Alcohol', last: '2026-12-02', n: 9 },
+      { name: 'oil', last: '2026-11-30', n: 100 },
+    ];
+    const names = (key: string, dir: 'asc' | 'desc') => sortRows(rows, { key, dir }).map((r) => r.name);
+    expect(names('name', 'asc')).toEqual(['Alcohol', 'oil', 'towel']);
+    expect(names('name', 'desc')).toEqual(['towel', 'oil', 'Alcohol']);
+    expect(names('n', 'asc')).toEqual(['Alcohol', 'towel', 'oil']);
+    expect(names('last', 'asc')).toEqual(['oil', 'Alcohol', 'towel']);
+    expect(names('last', 'desc')).toEqual(['Alcohol', 'oil', 'towel']);
+  });
+
   it('totals the number columns', () => {
     expect(totalsOf(COLS, [{ name: 'Ana', services: 3, commission: 45000 }, { name: 'Liza', services: 2, commission: 40000 }])).toEqual({
       name: 'Total',

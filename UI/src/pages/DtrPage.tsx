@@ -454,10 +454,10 @@ export function DtrPage() {
       >
         <div className="mb-4 flex flex-wrap items-end gap-3">
           <Field label="From">
-            <Input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+            <Input type="date" className="w-36 sm:w-40" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
           </Field>
           <Field label="To">
-            <Input type="date" value={to} min={from} max={today} onChange={(e) => e.target.value && setTo(e.target.value)} />
+            <Input type="date" className="w-36 sm:w-40" value={to} min={from} max={today} onChange={(e) => e.target.value && setTo(e.target.value)} />
           </Field>
           <Field label="Staff">
             <Select value={staffId} onChange={(e) => setStaffId(e.target.value)}>

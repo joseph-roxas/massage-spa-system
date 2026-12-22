@@ -131,6 +131,25 @@ export function PillTabs<T extends string>({ tabs, value, onChange }: { tabs: re
   );
 }
 
+/**
+ * Which report to show, on phones and tablets (while the menu is folded): a row of buttons takes too much
+ * room there. What the chosen one shows is beside it, or under it on a phone.
+ */
+export function ReportPicker<T extends string>({ options, value, onChange }: { options: readonly { value: T; title: string; blurb: string }[]; value: T; onChange: (value: T) => void }) {
+  return (
+    <div className="flex w-full flex-col gap-1 sm:flex-row sm:items-center sm:gap-3 xl:hidden print:hidden">
+      <Select aria-label="Report" className="w-full font-medium sm:w-64" value={value} onChange={(e) => onChange(e.target.value as T)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.title}
+          </option>
+        ))}
+      </Select>
+      <p className="min-w-0 text-sm text-stone-500">{options.find((o) => o.value === value)?.blurb}</p>
+    </div>
+  );
+}
+
 /** A light panel for an inline add/edit form. */
 export function FormPanel({ children, onSubmit }: { children: ReactNode; onSubmit: (e: FormEvent) => void }) {
   return (

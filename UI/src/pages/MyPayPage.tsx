@@ -1,10 +1,12 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Alert, Button, Card, td, th } from '../components/ui';
 import { longDate, peso } from '../lib/format';
 import { useBranding } from '../lib/branding';
-import { payWeekEnd, useMyPay, useMyPayslip, type MyPay } from '../lib/payroll';
+import { payWeekEnd, useMyPay, useMyPayslip, usePayrollAction, type MyPay } from '../lib/payroll';
 import { ThirteenthPage, usePrintOne, YearEndPage } from './payroll/BonusPrint';
 import { PayslipSheet } from './payroll/PayslipPage';
+import { payLeft, PayTag, TakePayDialog } from './payroll/TakePay';
 
 const ENTRY_LABEL = { opening: 'Owed before the system', advance: 'Cash Advance', repayment: 'Repaid from payroll', write_off: 'Written off' } as const;
 
@@ -56,7 +58,6 @@ function CashAdvanceHistory({ ca, repayment }: { ca: NonNullable<MyPay['ca']>; r
   );
 }
 
-/** The Receptionist's own released Payslips and Cash Advances. */
 /**
  * December pay already paid, one row per year, each printing the same page that was handed out.
  * The Receptionist's 13th Month Pay, and a Year-end Bonus from any time as a Therapist (ADR 0011).
@@ -140,9 +141,11 @@ function DecemberPayPrint({ bonuses, chosen }: { bonuses: MyPay['bonuses']; chos
   );
 }
 
+/** The Receptionist's own approved and released Payslips, taking the pay, and Cash Advances. */
 export function MyPayPage() {
   const { data, error } = useMyPay();
   const { chosen, print } = usePrintOne();
+  const [taking, setTaking] = useState<MyPay['payslips'][number] | null>(null);
   if (error) return <Alert>{error.message}</Alert>;
   if (!data) return null;
   if (!data.staff) {
@@ -161,7 +164,7 @@ export function MyPayPage() {
       <h1 className="text-2xl font-semibold">My Pay</h1>
       <Card title="Payslips">
         {data.payslips.length === 0 ? (
-          <p className="text-sm text-stone-500">No payslips yet. Each one shows here once that week’s pay is released.</p>
+          <p className="text-sm text-stone-500">No payslips yet. Each one shows here once the owner approves that week’s pay.</p>
         ) : (
           <table className="w-full">
             <thead>
@@ -170,6 +173,7 @@ export function MyPayPage() {
                 {roles && <th className={th}>As</th>}
                 <th className={th}>Paid on</th>
                 <th className={`${th} text-right`}>Net pay</th>
+                <th className={th} />
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -181,8 +185,15 @@ export function MyPayPage() {
                     </Link>
                   </td>
                   {roles && <td className={td}>{p.kind === 'therapist' ? 'Therapist' : p.kind === 'receptionist' ? 'Receptionist' : 'Outside Reliever'}</td>}
-                  <td className={td}>{p.releasedAt ? longDate(p.releasedAt.slice(0, 10)) : '—'}</td>
+                  <td className={td}>{p.releasedAt ? longDate(p.releasedAt.slice(0, 10)) : <PayTag slip={p} />}</td>
                   <td className={`${td} text-right font-semibold tabular-nums`}>{peso(p.net)}</td>
+                  <td className={`${td} text-right`}>
+                    {payLeft(p) > 0 && (
+                      <Button className="h-8" onClick={() => setTaking(p)}>
+                        Take pay
+                      </Button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -218,6 +229,7 @@ export function MyPayPage() {
       )}
       {data.ca && <CashAdvanceHistory ca={data.ca} repayment={data.staff.caRepayment} />}
       </div>
+      {taking && <TakePayDialog slip={taking} onClose={() => setTaking(null)} />}
       <DecemberPayPrint bonuses={data.bonuses} chosen={chosen} />
     </>
   );
@@ -226,19 +238,52 @@ export function MyPayPage() {
 export function MyPayslipPage() {
   const { id = '' } = useParams();
   const { data, error } = useMyPayslip(id);
+  const act = usePayrollAction();
+  const [taking, setTaking] = useState(false);
   if (error) return <Alert>{error.message}</Alert>;
   if (!data) return null;
+  const { payroll: p, week, removable } = data;
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex items-center justify-between print:hidden">
         <Link to="/my-pay" className="text-sm text-teal-800 hover:underline">
           ← Back to My Pay
         </Link>
-        <Button variant="secondary" onClick={() => window.print()}>
-          Print payslip
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {payLeft({ ...p, status: p.status === 'released' ? 'released' : 'approved' }) > 0 && <Button onClick={() => setTaking(true)}>Take pay</Button>}
+          <Button variant="secondary" onClick={() => window.print()}>
+            Print payslip
+          </Button>
+        </div>
       </div>
-      <PayslipSheet payroll={data.payroll} week={data.week} />
+      {act.error && <Alert>{act.error.message}</Alert>}
+      {p.releases.length > 0 && (
+        <section className="rounded-lg border border-stone-200 bg-white p-4 text-sm print:hidden">
+          <p className="font-semibold">
+            Released {peso(p.paid)} of {peso(p.net)}
+          </p>
+          <ul className="mt-1 text-stone-600">
+            {p.releases.map((r) => (
+              <li key={r.id}>
+                {longDate(r.businessDay)}: {peso(r.amount)}
+                {r.fromShopCash && ' · from the shop’s cash'}
+                {removable.includes(r.id) && (
+                  <button
+                    type="button"
+                    className="ml-3 text-teal-800 underline"
+                    disabled={act.isPending}
+                    onClick={() => confirm(`Remove this ${peso(r.amount)}? Only if you did not take it: the cash must be back in the drawer.`) && act.mutate({ path: `/me/pay-releases/${r.id}`, method: 'DELETE' })}
+                  >
+                    Remove
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <PayslipSheet payroll={p} week={week} tag={<PayTag slip={{ status: p.status === 'released' ? 'released' : 'approved', net: p.net, paid: p.paid }} />} />
+      {taking && <TakePayDialog slip={{ id: p.id, weekStart: p.weekStart, status: 'approved', net: p.net, paid: p.paid }} onClose={() => setTaking(false)} />}
     </div>
   );
 }

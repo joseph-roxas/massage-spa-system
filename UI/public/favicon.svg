@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="14 -5 206 206">
+  <defs>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="0" y1="38" x2="0" y2="158">
+      <stop stop-color="#fcd034"/>
+      <stop offset="1" stop-color="#d99a06"/>
+    </linearGradient>
+    <mask id="c" maskUnits="userSpaceOnUse" x="0" y="0" width="234" height="200">
+      <path fill="#fff" d="M0 0h234v200H0z"/>
+      <g stroke="#000" stroke-width="10" stroke-linejoin="round">
+      <path d="M117 38C137 54 145 72 145 88C145 107 134 122 117 134C100 122 89 107 89 88C89 72 97 54 117 38Z"/>
+      <path d="M117 38C137 54 145 72 145 88C145 107 134 122 117 134C100 122 89 107 89 88C89 72 97 54 117 38Z" transform="matrix(-1 0 0 1 234 0)"/>
+      </g>
+    </mask>
+    <mask id="ci" maskUnits="userSpaceOnUse" x="0" y="0" width="234" height="200">
+      <path fill="#fff" d="M0 0h234v200H0z"/>
+      <g stroke="#000" stroke-width="10" stroke-linejoin="round">
+      <path d="M117 38C137 54 145 72 145 88C145 107 134 122 117 134C100 122 89 107 89 88C89 72 97 54 117 38Z"/>
+      <path d="M117 38C137 54 145 72 145 88C145 107 134 122 117 134C100 122 89 107 89 88C89 72 97 54 117 38Z" transform="matrix(-1 0 0 1 234 0)"/>
+      <path d="M26 71C52 72 74 82 88 98C99 110 107 122 113 136C84 134 60 128 45 113C33 101 28 87 26 71Z"/>
+      <path d="M26 71C52 72 74 82 88 98C99 110 107 122 113 136C84 134 60 128 45 113C33 101 28 87 26 71Z" transform="matrix(-1 0 0 1 234 0)"/>
+      </g>
+    </mask>
+  </defs>
+  <g fill="#d99a06" mask="url(#ci)">
+    <path d="M71 37C88 42 101 52 108 66L108 122C90 110 74 92 64 74C64 60 66 48 71 37Z"/>
+    <path d="M71 37C88 42 101 52 108 66L108 122C90 110 74 92 64 74C64 60 66 48 71 37Z" transform="matrix(-1 0 0 1 234 0)"/>
+  </g>
+  <g fill="#d99a06" mask="url(#ci)">
+    <path d="M20 141C36 129 56 125 76 130C90 133 102 136 113 138C101 150 86 158 68 158C49 158 33 152 20 141Z"/>
+    <path d="M20 141C36 129 56 125 76 130C90 133 102 136 113 138C101 150 86 158 68 158C49 158 33 152 20 141Z" transform="matrix(-1 0 0 1 234 0)"/>
+  </g>
+  <g fill="url(#gold)" mask="url(#c)">
+    <path d="M26 71C52 72 74 82 88 98C99 110 107 122 113 136C84 134 60 128 45 113C33 101 28 87 26 71Z"/>
+    <path d="M26 71C52 72 74 82 88 98C99 110 107 122 113 136C84 134 60 128 45 113C33 101 28 87 26 71Z" transform="matrix(-1 0 0 1 234 0)"/>
+  </g>
+  <path d="M117 38C137 54 145 72 145 88C145 107 134 122 117 134C100 122 89 107 89 88C89 72 97 54 117 38Z" fill="#fcc419"/>
+</svg>

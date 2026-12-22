@@ -71,6 +71,7 @@ import {
 import { statementFor } from './finance';
 import type { AuthedEnv } from '../env';
 import { pastPayslipsOf } from './backfill';
+import { isOwnPassword } from '../auth/own-password';
 import { auditInsert } from '../lib/audit';
 import { applyCorrection, correctionBody } from '../lib/corrections';
 import { openDayFor, requireOpenDay } from '../lib/business-days';
@@ -506,12 +507,12 @@ async function releasesOf(db: Db, payrollIds: string[]) {
 }
 
 /** Refuses pay from the shop's cash that is more than the Sales Cash the shop should hold, as a Cash Handover is. */
-async function shopCashShort(c: Context<AuthedEnv>, amount: number, fromShopCash: boolean) {
+async function shopCashShort(c: Context<AuthedEnv>, amount: number, fromShopCash: boolean, hint = 'If you paid it another way, untick “Paid from shop cash”.') {
   if (!fromShopCash || amount <= 0) return null;
   const now = await salesCashNow(c.var.db);
   if (amount <= now.amount) return null;
   const inShop = `₱${(Math.max(0, now.amount) / 100).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
-  return fail(c, 409, 'more_than_in_shop', `Only ${inShop} of sales cash should be in the shop. If you paid it another way, untick “Paid from shop cash”.`);
+  return fail(c, 409, 'more_than_in_shop', `Only ${inShop} of sales cash should be in the shop. ${hint}`);
 }
 
 /**
@@ -538,6 +539,21 @@ async function releaseStatements(db: Db, row: PayrollRow, amount: number, fromSh
         : []),
     ] as const,
   };
+}
+
+type ReleaseRow = typeof payrollReleases.$inferSelect;
+/** Takes back a payment that never happened: its cash is in the shop again, and a fully released Payroll is owed again. */
+function undoReleaseStatements(db: Db, row: PayrollRow, release: ReleaseRow) {
+  return [
+    db.delete(payrollReleases).where(eq(payrollReleases.id, release.id)),
+    ...(release.cashTransferId ? [db.delete(cashTransfers).where(eq(cashTransfers.id, release.cashTransferId))] : []),
+    ...(row.status === 'released'
+      ? [
+          db.update(payrolls).set({ status: 'approved', releasedAt: null, releasedBy: null }).where(eq(payrolls.id, row.id)),
+          db.delete(caLedger).where(and(eq(caLedger.payrollId, row.id), eq(caLedger.entry, 'repayment'))),
+        ]
+      : []),
+  ];
 }
 
 type RefundRow = typeof deductionRefunds.$inferSelect;
@@ -668,17 +684,17 @@ export const payrollRoutes = new Hono<AuthedEnv>()
 
   // ------------------------------------------------------------------ My Pay
 
-  /** The logged-in staff member's released Payslips, paid December pay and Cash Advance history. */
+  /** The logged-in staff member's approved and released Payslips, paid December pay and Cash Advance history. */
   .get('/me/pay', async (c) => {
     const db = c.var.db;
     const person = await db.select().from(staff).where(eq(staff.userId, c.var.user.id)).get();
     if (!person) return c.json({ staff: null, payslips: [], pastPayslips: [], ca: null, bonuses: [] });
-    const [released, ledger, advances, balance, past, paidYears] = await Promise.all([
+    const [slips, ledger, advances, balance, past, paidYears] = await Promise.all([
       db
         // Every role's Payslips: one record per person (ADR 0011).
-        .select({ id: payrolls.id, weekStart: payrolls.weekStart, kind: payrolls.kind, net: payrolls.net, releasedAt: payrolls.releasedAt })
+        .select({ id: payrolls.id, weekStart: payrolls.weekStart, kind: payrolls.kind, status: payrolls.status, net: payrolls.net, releasedAt: payrolls.releasedAt })
         .from(payrolls)
-        .where(and(eq(payrolls.staffId, person.id), eq(payrolls.status, 'released')))
+        .where(and(eq(payrolls.staffId, person.id), ne(payrolls.status, 'draft')))
         .orderBy(desc(payrolls.weekStart)),
       db.select().from(caLedger).where(eq(caLedger.staffId, person.id)).orderBy(asc(caLedger.createdAt)),
       db.select().from(cashAdvances).where(eq(cashAdvances.staffId, person.id)),
@@ -697,7 +713,8 @@ export const payrollRoutes = new Hono<AuthedEnv>()
         return { year: y, period: b.yearEnd.period, yearEnd: b.yearEnd.people.filter((p) => p.paidAt), thirteenthMonth: b.thirteenthMonth.people.filter((p) => p.paidAt) };
       }),
     );
-    const weekOf = new Map(released.map((p) => [p.id, p.weekStart]));
+    const handed = await releasesOf(db, slips.map((p) => p.id));
+    const weekOf = new Map(slips.map((p) => [p.id, p.weekStart]));
     // Oldest first, as she would read a passbook.
     const entries = ledger.map((l) => ({
       id: l.id,
@@ -711,7 +728,8 @@ export const payrollRoutes = new Hono<AuthedEnv>()
     const writtenOff = entries.filter((e) => e.entry === 'write_off').reduce((s, e) => s + e.amount, 0);
     return c.json({
       staff: { displayName: person.displayName, kind: person.kind, dailyRate: person.dailyRate, caRepayment: person.caRepayment },
-      payslips: released,
+      // One released before part payments existed has no parts and was paid in full.
+      payslips: slips.map((p) => ({ ...p, paid: p.status === 'released' && !handed.get(p.id) ? p.net : sumOf(handed.get(p.id)) })),
       pastPayslips: past,
       ca: { entries, totalTaken: owed, totalRepaid: owed - writtenOff - balance, writtenOff, balance },
       bonuses: paid,
@@ -725,12 +743,66 @@ export const payrollRoutes = new Hono<AuthedEnv>()
       ? await db
           .select()
           .from(payrolls)
-          .where(and(eq(payrolls.id, c.req.param('id')), eq(payrolls.staffId, person.id), eq(payrolls.status, 'released')))
+          .where(and(eq(payrolls.id, c.req.param('id')), eq(payrolls.staffId, person.id), ne(payrolls.status, 'draft')))
           .get()
       : undefined;
     if (!row) return fail(c, 404, 'not_found', 'Payslip not found.');
     const [payroll] = await withNames(db, [row]);
-    return c.json({ payroll, week: weekFrom(row.weekStart) });
+    // What they recorded themselves and can still take back: their own payments, until the day is closed.
+    const mine = await db
+      .select({ id: payrollReleases.id })
+      .from(payrollReleases)
+      .leftJoin(businessDays, eq(businessDays.date, payrollReleases.businessDay))
+      .where(and(eq(payrollReleases.payrollId, row.id), eq(payrollReleases.createdBy, c.var.user.id), isNotNull(payrollReleases.cashTransferId), isNull(businessDays.closedAt)));
+    return c.json({ payroll, week: weekFrom(row.weekStart), removable: mine.map((r) => r.id) });
+  })
+
+  /**
+   * The Receptionist takes their own approved pay from Sales Cash, in full or in part, so it never waits on the
+   * owner. Their password again, since the Front Desk screen is often left open.
+   */
+  .post('/me/payslips/:id/take', zValidator('json', z.object({ amount: z.number().int().min(1).max(10_000_000), password: z.string().min(1).max(200) }), invalidInput), async (c) => {
+    const db = c.var.db;
+    const { amount, password } = c.req.valid('json');
+    const person = await db.select({ id: staff.id }).from(staff).where(eq(staff.userId, c.var.user.id)).get();
+    const row = person ? await db.select().from(payrolls).where(and(eq(payrolls.id, c.req.param('id')), eq(payrolls.staffId, person.id), ne(payrolls.status, 'draft'))).get() : undefined;
+    if (!row) return fail(c, 404, 'not_found', 'Payslip not found.');
+    if (row.status !== 'approved') return fail(c, 409, 'not_approved', 'This pay is already fully released.');
+    if (!(await isOwnPassword(db, c.var.user.id, password))) {
+      await auditInsert(db, { actorUserId: c.var.user.id, action: 'payroll.take_wrong_password', entity: 'payroll', entityId: row.id });
+      return fail(c, 400, 'wrong_password', 'That is not your login password.');
+    }
+    const left = row.net - sumOf((await releasesOf(db, [row.id])).get(row.id));
+    if (amount > left) return fail(c, 409, 'too_much', `Only ${pesoText(left)} of your pay is left.`);
+    const short = await shopCashShort(c, amount, true, 'Take part of your pay now and the rest later.');
+    if (short) return short;
+    const { statements, full } = await releaseStatements(db, row, amount, true, c.var.user.id);
+    await db.batch(statements);
+    return c.json({ ok: true, released: full, left: left - amount }, 201);
+  })
+
+  /** Their own payment recorded by mistake, while its day is open. After that only the Super Admin removes it. */
+  .delete('/me/pay-releases/:id', async (c) => {
+    const db = c.var.db;
+    const person = await db.select({ id: staff.id }).from(staff).where(eq(staff.userId, c.var.user.id)).get();
+    const found = person
+      ? await db
+          .select({ release: payrollReleases, row: payrolls })
+          .from(payrollReleases)
+          .innerJoin(payrolls, eq(payrolls.id, payrollReleases.payrollId))
+          .where(and(eq(payrollReleases.id, c.req.param('id')), eq(payrolls.staffId, person.id)))
+          .get()
+      : undefined;
+    if (!found) return fail(c, 404, 'not_found', 'Payment not found.');
+    const { release, row } = found;
+    if (release.createdBy !== c.var.user.id || !release.cashTransferId) return fail(c, 403, 'forbidden', 'The owner recorded this payment. Ask them to remove it.');
+    const closed = await db.select({ closedAt: businessDays.closedAt }).from(businessDays).where(eq(businessDays.date, release.businessDay)).get();
+    if (closed?.closedAt) return fail(c, 409, 'day_closed', 'That day is closed. Ask the owner to remove it.');
+    await db.batch([
+      auditInsert(db, { actorUserId: c.var.user.id, action: 'payroll.release_undo', entity: 'payroll', entityId: row.id, before: { release } }),
+      ...undoReleaseStatements(db, row, release),
+    ]);
+    return c.json({ ok: true });
   })
 
   /** A Pay Week: whether it can be generated yet and the Payrolls this user may see. */
@@ -1126,6 +1198,26 @@ export const payrollRoutes = new Hono<AuthedEnv>()
       });
     },
   )
+
+  /** Super Admin: takes out a payment that never happened or had the wrong amount, on a closed day too; that pay is owed again. */
+  .post('/payroll-releases/:id/remove', requireCapability('day.reopen'), zValidator('json', correctionBody({}), invalidInput), async (c) => {
+    const db = c.var.db;
+    const found = await db
+      .select({ release: payrollReleases, row: payrolls, transfer: cashTransfers })
+      .from(payrollReleases)
+      .innerJoin(payrolls, eq(payrolls.id, payrollReleases.payrollId))
+      .leftJoin(cashTransfers, eq(cashTransfers.id, payrollReleases.cashTransferId))
+      .where(eq(payrollReleases.id, c.req.param('id')))
+      .get();
+    if (!found) return fail(c, 404, 'not_found', 'Release not found.');
+    const { release, row, transfer } = found;
+    return applyCorrection(c, c.req.valid('json'), {
+      businessDay: transfer?.businessDay ?? release.businessDay,
+      move: { cash: transfer ? release.amount : 0, gcash: 0 },
+      statements: undoReleaseStatements(db, row, release),
+      audit: { action: 'payroll.release_remove', entity: 'payroll', entityId: row.id, before: { release, transfer } },
+    });
+  })
 
   // ------------------------------------------------------------ Cash Advances
 

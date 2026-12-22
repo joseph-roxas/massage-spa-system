@@ -649,6 +649,7 @@ const CORRECTION_LABELS: Record<string, string> = {
   'payment.correct_method': 'Payment method corrected',
   'voucher_payment.correct_method': 'Voucher payment method corrected',
   'payroll.release_not_from_shop': 'Payroll payment marked not from the shop’s cash',
+  'payroll.release_remove': 'Payroll payment removed',
   'cash_advance.not_from_shop': 'Cash advance marked not from the shop’s cash',
   'cash.handover_remove': 'Handover removed',
 };
@@ -694,7 +695,7 @@ async function dayCorrections(db: DrizzleD1Database, day: string) {
           OR ${ofDay('sale', sales)}
           OR ${ofDay('payment', payments)}
           OR ${ofDay('voucher_payment', voucherPayments)}
-          OR (${auditLog.action} = 'payroll.release_not_from_shop' AND json_extract(${auditLog.beforeJson}, '$.release.businessDay') = ${day})
+          OR (${auditLog.action} IN ('payroll.release_not_from_shop', 'payroll.release_remove') AND json_extract(${auditLog.beforeJson}, '$.release.businessDay') = ${day})
           OR (${auditLog.action} = 'cash_advance.not_from_shop' AND json_extract(${auditLog.beforeJson}, '$.advance.businessDay') = ${day})
           OR (${auditLog.action} = 'cash.handover_remove' AND json_extract(${auditLog.beforeJson}, '$.transfer.businessDay') = ${day})
         )`,
@@ -742,6 +743,7 @@ async function dayCorrections(db: DrizzleD1Database, day: string) {
       case 'voucher_payment.correct_method':
         detail = `${methodText(before?.method)} → ${methodText(after?.method)}`;
         break;
+      case 'payroll.release_remove':
       case 'payroll.release_not_from_shop': {
         const release = before?.release as { amount?: number } | undefined;
         detail = release?.amount !== undefined ? pesoText(release.amount) : null;

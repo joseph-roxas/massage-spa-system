@@ -4,6 +4,9 @@ import { Alert, Button, Field, Input } from '../../components/ui';
 import { Modal } from '../../components/Modal';
 import { useCashAction, useCashSummary } from '../../lib/cash';
 import { useAttention } from '../../lib/attention';
+import { useCan } from '../../lib/auth';
+import { useMyPay } from '../../lib/payroll';
+import { payLeft, TakePayDialog } from '../payroll/TakePay';
 import { Link } from 'react-router';
 import { longDate, parsePesos, peso, pesosText } from '../../lib/format';
 
@@ -19,6 +22,10 @@ function dueFor(since: string, now: number): string {
 export function CashReminder({ onHandover, onTopUp }: { onHandover: () => void; onTopUp: () => void }) {
   const summary = useCashSummary();
   const [now] = useState(() => Date.now());
+  // The oldest approved pay of whoever is logged in that they haven't fully taken.
+  const myPay = useMyPay(useCan('payroll.view_own'));
+  const ready = myPay.data?.payslips.filter((p) => payLeft(p) > 0).at(-1);
+  const [taking, setTaking] = useState<typeof ready | null>(null);
   const s = summary.data;
   if (!s) return null;
   const since = s.lastHandover ? ` since the handover on ${longDate(s.lastHandover.businessDay)}` : '';
@@ -35,6 +42,14 @@ export function CashReminder({ onHandover, onTopUp }: { onHandover: () => void; 
     </button>
   );
 
+  // Beside the handover button, so it is taken before the cash goes to the owner.
+  const takePay = ready && (
+    <button type="button" className="h-8 rounded-md bg-teal-700 px-3 text-sm font-semibold text-white ring-1 ring-white/60 hover:bg-teal-800" onClick={() => setTaking(ready)}>
+      Your pay is ready: {peso(payLeft(ready))}
+    </button>
+  );
+  const dialog = taking && <TakePayDialog slip={taking} onClose={() => setTaking(null)} />;
+
   if (s.reminder === 'hand_over') {
     return (
       <div role="alert" className="flex flex-wrap items-center gap-4 rounded-lg bg-red-700 px-5 py-4 text-white shadow-md">
@@ -47,9 +62,11 @@ export function CashReminder({ onHandover, onTopUp }: { onHandover: () => void; 
           {footnote}
         </span>
         {topUp}
+        {takePay}
         <button type="button" className="h-12 rounded-md bg-white px-6 text-base font-bold text-red-700 hover:bg-red-50" onClick={onHandover}>
           Hand over cash
         </button>
+        {dialog}
       </div>
     );
   }
@@ -62,11 +79,13 @@ export function CashReminder({ onHandover, onTopUp }: { onHandover: () => void; 
         {footnote}
       </span>
       {topUp}
+      {takePay}
       {s.salesCash > 0 && (
         <Button variant="secondary" className="h-8 px-3" onClick={onHandover}>
           Hand over cash
         </Button>
       )}
+      {dialog}
     </div>
   );
 }

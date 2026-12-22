@@ -570,6 +570,23 @@ describe('vouchers', () => {
     expect((await list('')).vouchers).toHaveLength(12); // selling and checkout still get every match
   });
 
+  it('counts every unsold card per Service, past the 500 a list returns', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const counts = async () => {
+      const { counts } = await json<{ counts: { serviceId: string; count: number }[] }>(await desk.get('/vouchers/unsold-counts'));
+      return Object.fromEntries(counts.map((c) => [c.serviceId, c.count]));
+    };
+    expect(await counts()).toEqual({});
+    const swedish = await cardsAtShop(admin, desk, 'swedish-60', 1, 200);
+    await cardsAtShop(admin, desk, 'swedish-60', 201, 400);
+    await cardsAtShop(admin, desk, 'thai-60', 1, 150);
+    expect(await counts()).toEqual({ 'swedish-60': 400, 'thai-60': 150 });
+    // A sold card is no longer unsold.
+    expect((await sell(desk, 'swedish-60', 1, [swedish[0]!])).status).toBe(201);
+    expect(await counts()).toEqual({ 'swedish-60': 399, 'thai-60': 150 });
+  });
+
   it('redeems only for the exact Service, and a voided checkout frees the Voucher', async () => {
     const admin = await loggedIn('super_admin');
     const desk = await loggedIn('receptionist');

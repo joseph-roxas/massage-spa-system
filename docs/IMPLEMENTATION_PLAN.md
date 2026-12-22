@@ -453,7 +453,8 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-29` | §45 | `3687382` | `0051` | yes (2026-12-19) |
 | `cr-31` | §47 | `3002717` | `0052` | yes (2026-12-19) |
 | `cr-32` | §48 | `bcbbf22` | none | yes (2026-12-19) |
-| `cr-33` | §49, §50, §51 | not merged | `0053` | no |
+| `cr-33` | §49, §50, §51 | `a4ed6e6` | `0053` | yes (2026-12-22) |
+| `cr-34` | §52 | not merged | none | no |
 
 **Still to do, by date:**
 
@@ -1557,13 +1558,13 @@ The Vault section on Cash took too much space. It is now a **Vault Code** button
 
 ## 49. Vouchers used in the Payments report (`cr-33`)
 
-**Status (2026-12-19).** Built on `main` `bcbbf22`, not merged. No migration. 334 domain and 326 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data.
+**Status (2026-12-19).** MERGED (`main` `a4ed6e6`) and deployed 2026-12-22. No migration. 334 domain and 326 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data.
 
 Reports → Payments left out Services paid for with a Voucher. Each Voucher used is now a line: Payment says Voucher, and the Reference number is its serial. The amounts stay empty and out of the totals, because the money was counted on the day the Voucher was sold. The Payment filter has Voucher used. Anything else paid at the same checkout, by cash or GCash, keeps its own line.
 
 ## 50. Requested Services cost a Rotation place, and the booking form names who is next (`cr-33`)
 
-**Status (2026-12-21).** Built on `main` `bcbbf22`, not merged. No migration. Checked in a browser on scratch local data.
+**Status (2026-12-21).** MERGED (`main` `a4ed6e6`) and deployed 2026-12-22. No migration. Checked in a browser on scratch local data.
 
 The owner changed two Rotation rules (2026-12-21). A Requested Therapist now goes to the back once done, like any other Service: `ServiceTurn` has no `requested` flag any more. An LMT's priority ends with their first finished Service, requested or not, and they go to the back of the list as it stands. Therapist Changes, Added Services, cancellations and No-shows are unchanged.
 
@@ -1571,7 +1572,7 @@ New walk-in's Requested therapist box no longer says Next in Rotation. Its first
 
 ## 51. Home Service (`cr-33`)
 
-**Status (2026-12-21).** Built on `main` `bcbbf22`, not merged. Migration `0053_home_service`. 342 domain and 330 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data: booking, leaving, back, a changed checkout with a Senior and extra time, Did not pay, the tag on the next booking, and the Home Service page.
+**Status (2026-12-21).** MERGED (`main` `a4ed6e6`) and deployed 2026-12-22. Migration `0053_home_service`. 342 domain and 330 API tests pass; typecheck, lint and build are clean. Checked in a browser on scratch local data: booking, leaving, back, a changed checkout with a Senior and extra time, Did not pay, the tag on the next booking, and the Home Service page.
 
 Services at a customer's house or building, booked on the Front Desk (**Home service**) by call or message for a set time. Rules settled with the owner on 2026-12-21:
 
@@ -1593,7 +1594,7 @@ Tables `home_trips`, `home_trip_lines`, `home_trip_staff`; `home_trip_id` on boo
 
 ## 52. A Relief Shift left between two payslips by a role change (`cr-34`)
 
-**Status (2026-12-21).** Built on `main` `bcbbf22`, apart from `cr-33` (§49–§51, not merged), so numbered after it. No migration (`cr-33` adds `0053`; next is `0054`). Not pushed.
+**Status (2026-12-21).** Built on `main` `a4ed6e6`, not merged. No migration (next is `0054`). 343 domain and 332 API tests pass; typecheck, lint and build are clean. Payslip checked in a browser on scratch local data.
 
 Asked 2026-12-21: a Therapist who covered the front desk became the Receptionist from a Monday. The Relief Shift on the Sunday before was paid nowhere. The Therapist Payroll for the week ending that Sunday was released without it, and the first Receptionist Pay Week, which starts that Sunday (ADR 0007), showed the day as "Another role on this day", which can't be marked paid. A time record can reach a week whose Payroll is already released through a Merge (§38) or a late entry. The released Payroll stays as it is.
 
@@ -1603,4 +1604,4 @@ Asked 2026-12-21: a Therapist who covered the front desk became the Receptionist
 4. "Pay this day" is no longer offered on a day of another role: the API always refused it (409 `other_role`).
 5. Tests: API `employment.test.ts` (paid on the Receptionist Payroll after a released Therapist Payroll left it out; stays on the Therapist Payroll while it is not generated, a draft or approved; not paid again after the Therapist Payroll is released with it), domain `payroll.test.ts`. Help: the role-change guide. ADR 0011 updated.
 
-**Pick up here:** after merge and deploy, open the Receptionist Draft for the week that starts on the Sunday before the change and generate it again; the Sunday then shows Relief pay. Not checked in a browser.
+**Pick up here:** after merge and deploy, open the Receptionist Draft for the week that starts on the Sunday before the change and generate it again; the Sunday then shows Relief pay. The Sunday's time record must be marked Relief: an unmarked one stays unpaid, and Time Records can't be changed while the Therapist Payroll for that week is approved or released.

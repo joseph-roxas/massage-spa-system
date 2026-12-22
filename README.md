@@ -27,7 +27,7 @@ Booking, sales, payroll, staff records, inventory, a phonebook and reporting for
 | **Audit** | Audited changes are written in the same batch as their log entry, with before, after and reason. |
 | **Scheduled jobs** | 1:00am Manila: recurring Expense and Royalty drafts. 6:00am: Auto Clock-out. |
 | **Live updates** | By polling: the Front Desk every 15 seconds, attendance every 30, Needs Attention every 60. |
-| **Tests** | Vitest: 342 domain and 330 API. API tests run in the Workers runtime against a real local D1 with every migration applied. |
+| **Tests** | Vitest: 343 domain and 332 API. API tests run in the Workers runtime against a real local D1 with every migration applied. |
 | **Delivery** | GitHub Actions: CI on pull requests and `main`, separate DB, API and UI deploys, and Deploy all. Production is the only deployed environment. |
 | **Size** | About 14,000 lines of API, 21,000 of UI, 3,750 of domain rules and 10,300 of tests. 13 decision records and a glossary. |
 

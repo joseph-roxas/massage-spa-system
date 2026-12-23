@@ -89,6 +89,53 @@ describe('Dashboard', () => {
     expect(d.consumables.status).toBe('building');
   });
 
+  it('counts Relief pay and Payroll Adjustments as costs, but not a deduction refund', async () => {
+    const a = await therapist(admin);
+    const b = await therapist(admin);
+    // A Monday to Sunday week inside a finished month, so every day of it is in range.
+    const [y, m] = today().split('-').map(Number) as [number, number];
+    const at = (d: number) => new Date(Date.UTC(y, m - 2, d)).toISOString().slice(0, 10);
+    const first = [8, 9, 10, 11, 12, 13, 14].find((d) => new Date(`${at(d)}T00:00:00Z`).getUTCDay() === 1)!;
+    const week = at(first);
+    const month = week.slice(0, 7);
+    const now = `${at(first + 8)}T04:00:00Z`;
+    const pay = (id: string, staffId: string, kind: string, net: number, days: object[]) =>
+      env.DB.prepare(`INSERT INTO payrolls (id, week_start, staff_id, kind, status, gross, gov_sss, gov_phic, gov_pagibig, ca_deduction, net, breakdown_json, generated_at, released_at) VALUES (?, ?, ?, ?, 'released', ?, 0, 0, 0, 0, ?, ?, ?, ?)`).bind(id, week, staffId, kind, net, net, JSON.stringify(days), now, now);
+    const adjust = (id: string, staffId: string, amount: number) =>
+      env.DB.prepare(`INSERT INTO payroll_adjustments (id, week_start, staff_id, label, amount, reason, created_at) VALUES (?, ?, ?, 'Test', ?, 'Test', ?)`).bind(id, week, staffId, amount, now);
+    await sale(a.id, week, 100_000, 30_000);
+    await env.DB.batch([
+      // ₱300 Commission, ₱582 Relief pay, ₱50 added and a ₱200 refund.
+      pay('w-a', a.id, 'therapist', 113_200, [{ date: week, commission: 30_000 }, { date: at(first + 1), commission: 0, reliefPay: 58_200 }]),
+      pay('w-b', b.id, 'reliever', 40_000, [{ date: at(first + 2), total: 40_000 }]),
+      adjust('adj-1', a.id, 5_000),
+      adjust('adj-2', a.id, 20_000),
+      // No Payroll for that person that week: not counted.
+      adjust('adj-3', (await therapist(admin)).id, 7_777),
+      env.DB.prepare(`INSERT INTO deduction_refunds (id, staff_id, week_start, sss, phic, pagibig, applied, cash, adjustment_id, created_at) VALUES ('ref-1', ?, ?, 20000, 0, 0, 0, 20000, 'adj-2', ?)`).bind(a.id, week, now),
+      // Short cover, paid from Sales Cash.
+      env.DB.prepare(`INSERT INTO cash_outs (id, business_day, category, source, amount, purpose, created_at) VALUES ('co-relief', ?, 'relief_pay', 'sales', 10000, 'Test', ?)`).bind(at(first + 3), now),
+    ]);
+
+    const statement = async (from: string, to: string) =>
+      (await json<{ current: { costs: { label: string; amount: number }[]; costTotal: number } }>(await admin.get(`/finance/income-statement?from=${from}&to=${to}`))).current;
+    const whole = await statement(week, at(first + 6));
+    expect(whole.costs).toEqual([
+      { label: 'Therapist commission', amount: 30_000 },
+      { label: 'Relief pay', amount: 108_200 },
+      { label: 'Payroll adjustments', amount: 5_000 },
+    ]);
+    // Relief pay counts on its own day; an Adjustment on the day the Pay Week ends.
+    expect((await statement(at(first + 1), at(first + 1))).costs).toEqual([{ label: 'Relief pay', amount: 58_200 }]);
+    expect((await statement(at(first + 6), at(first + 6))).costs).toEqual([{ label: 'Payroll adjustments', amount: 5_000 }]);
+
+    const d = await json<Dash & { payroll: object }>(await admin.get(`/dashboard?month=${month}`));
+    expect(d.payroll).toEqual({ therapists: 30_000, receptionist: 0, other: 113_200, total: 143_200 });
+    // Handed over: both Payrolls in full, refund included, and the Relief pay from the drawer.
+    expect(d.top.cashOut).toBe(113_200 + 40_000 + 10_000);
+    await env.DB.batch(['deduction_refunds', 'payroll_adjustments', 'payrolls', 'cash_outs'].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
+  });
+
   it('has no forecast for a finished month', async () => {
     const [y, m] = today().split('-').map(Number) as [number, number];
     const month = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);

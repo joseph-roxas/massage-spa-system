@@ -447,7 +447,7 @@ The 3% quarterly tax on gross sales the shop owes as a non-VAT business, filed o
 _Avoid_: 2551Q (that is the form), VAT
 
 **Income Statement**:
-Revenue less every cost for a month, quarter or year, showing whether the shop made a profit.
+Revenue less every cost for a month, quarter or year, showing whether the shop made a profit. Pay is a cost when it is earned, whichever money it is later paid with: Commission, the Receptionist's pay, Relief pay and Adjustments.
 _Avoid_: Financial statement, P&L
 
 **Expense**:

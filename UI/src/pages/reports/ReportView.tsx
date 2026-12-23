@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { businessDayOf, choosesReportDates, monthRange, payWeekOf, previousMonth, tagKey, warnKey, type Column, type Figure, type Insight, type Report, type ReportName, type Row, sortRows, type SortBy } from '@spa/domain';
 import { Alert, Button, Card, Checkbox, Field, Input, Select, td, th } from '../../components/ui';
 import { useStaff } from '../../lib/catalogue';
@@ -45,8 +45,8 @@ export function ReportTable({ report, action, sort, onSort }: { report: Report; 
   const headClass = wide ? tightTh.replace('px-2', 'px-1').replace('tracking-wide', 'tracking-normal') : tightTh;
   const cellClass = wide ? tightTd.replace('text-sm', 'text-xs').replace('px-2', 'px-1') : tightTd;
   return (
-    // On a phone the table scrolls sideways by itself, not the whole page.
-    <div className="overflow-x-auto print:overflow-visible">
+    // On a phone the table scrolls sideways by itself, not the whole page: w-0 keeps its width from stretching the page.
+    <div className="w-0 min-w-full overflow-x-auto print:w-auto print:overflow-visible">
       <table className="w-full">
         <thead>
           <tr className="border-b border-stone-200">
@@ -237,21 +237,23 @@ export function ReportView({ name, keep }: { name: ReportName; keep: Record<stri
   // By month only means something when the dates cover more than one month.
   const spansMonths = from.slice(0, 7) !== to.slice(0, 7);
   const isWhatIf = name === 'minimum-wage';
+  const isPayments = name === 'payroll-payments';
+  const source = params.get('source') ?? '';
   const wage = params.get('wage') ?? '';
   const [wageTyped, setWageTyped] = useState(wage ? pesosText(Number(wage)) : '');
   const by = spansMonths && params.get('by') === 'month' ? 'month' : '';
   const set = (patch: Record<string, string>) =>
-    setParams(Object.fromEntries(Object.entries({ ...keep, ...(isBonuses ? { year: String(bonusYear) } : { from, to }), therapist, guest, method, staff: staffId, by, wage, ...patch }).filter(([, v]) => v)));
+    setParams(Object.fromEntries(Object.entries({ ...keep, ...(isBonuses ? { year: String(bonusYear) } : { from, to }), therapist, guest, method, staff: staffId, by, wage, source, ...patch }).filter(([, v]) => v)));
   // The Guest box waits for a pause in typing before asking again.
   const [guestTyped, setGuestTyped] = useState(guest);
   useEffect(() => {
     const t = setTimeout(() => guestTyped !== guest && set({ guest: guestTyped }), 400);
     return () => clearTimeout(t);
   });
-  const filters = name === 'therapist-detail' ? { therapist } : name === 'payments' ? { guest, method } : name === 'payroll' ? { staff: staffId, by } : isBonuses ? { staff: staffId } : isWhatIf ? { staff: staffId, by, wage } : {};
+  const filters = name === 'therapist-detail' ? { therapist } : name === 'payments' ? { guest, method } : name === 'payroll' ? { staff: staffId, by } : isBonuses ? { staff: staffId } : isPayments ? { staff: staffId, source } : isWhatIf ? { staff: staffId, by, wage } : {};
   const { data, error, isFetching } = useReport(name, from, to, filters);
   const staff = useClockStaff();
-  const everyone = useStaff(name === 'payroll' || isBonuses || isWhatIf);
+  const everyone = useStaff(name === 'payroll' || isPayments || isBonuses || isWhatIf);
   // Print reprints one paid bonus exactly as it was handed out.
   const { chosen, print } = usePrintOne();
   const printable = useBonusBreakdown(bonusYear, isBonuses);
@@ -306,7 +308,7 @@ export function ReportView({ name, keep }: { name: ReportName; keep: Record<stri
                 </Field>
               </>
             )}
-            {(name === 'payroll' || isBonuses || isWhatIf) && (
+            {(name === 'payroll' || isPayments || isBonuses || isWhatIf) && (
               <>
                 <Field label="Staff">
                   <Select value={staffId} onChange={(e) => set({ staff: e.target.value })}>
@@ -328,6 +330,15 @@ export function ReportView({ name, keep }: { name: ReportName; keep: Record<stri
                   </div>
                 )}
               </>
+            )}
+            {isPayments && (
+              <Field label="Paid from">
+                <Select value={source} onChange={(e) => set({ source: e.target.value })}>
+                  <option value="">All payments</option>
+                  <option value="shop">Shop’s cash</option>
+                  <option value="other">Other money</option>
+                </Select>
+              </Field>
             )}
             {isWhatIf && (
               <Field label="Daily minimum (₱)">
@@ -404,7 +415,13 @@ export function ReportView({ name, keep }: { name: ReportName; keep: Record<stri
                           Print
                         </Button>
                       )
-                    : undefined
+                    : isPayments
+                      ? (row) => (
+                          <Link to={`/payroll/${String(row.payrollId)}`} className="text-teal-800 underline">
+                            Payslip
+                          </Link>
+                        )
+                      : undefined
                 }
               />
               {report.note && <p className="mt-3 text-xs text-stone-500">{report.note}</p>}

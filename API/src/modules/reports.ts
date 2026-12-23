@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { and, asc, eq, gte, inArray, isNotNull, lte, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNotNull, lte, ne, notInArray, sql } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import {
   businessDayOf,
+  toManila,
   salesCashAtCloses,
   warnKey,
   tagKey,
@@ -60,7 +61,7 @@ import { promoResultsReport } from './promoResultsReport';
 import { netSalesCashBefore, salesCashAtStartOf } from '../lib/sales-cash';
 
 type Db = DrizzleD1Database;
-type Range = { from: string; to: string; therapist?: string; guest?: string; method?: 'cash' | 'gcash' | 'voucher'; staff?: string; by?: 'month'; wage?: number };
+type Range = { from: string; to: string; therapist?: string; guest?: string; method?: 'cash' | 'gcash' | 'voucher'; staff?: string; by?: 'month'; wage?: number; source?: 'shop' | 'other' };
 
 const CASH_OUT_LABELS: Record<string, string> = { relief_pay: 'Relief pay', petty_cash: 'Petty cash', laundry: 'Laundry', supplies: 'Supplies', food: 'Food / rice', transport: 'Transport', other: 'Other' };
 
@@ -674,7 +675,6 @@ async function payroll(db: Db, r: Range): Promise<Report> {
     col('paid', 'Paid', 'money', 'Net pay already handed over, including part payments.'),
     col('unpaid', 'Still to pay', 'money', 'Net pay not yet handed over.'),
   ];
-  const ROLE = { therapist: 'Therapist', receptionist: 'Receptionist', reliever: 'Outside Reliever' } as const;
   const people = new Map<string, Row>();
   for (const { p, name } of rows0) {
     const paid = p.status === 'released' ? p.net : n(released.find((x) => x.id === p.id)?.amount);
@@ -705,6 +705,63 @@ async function payroll(db: Db, r: Range): Promise<Report> {
     rows: byMonth && !r.staff ? withSubtotals(columns, rows, 'month') : rows,
     totals: totalsOf(columns, rows),
     note: 'Each pay week counts in the month it ends in, the same month its SSS, PHIC and Pag-IBIG are split over. On-call Therapists are paid daily and appear under Daily sales (Paid out of cash).',
+  };
+}
+
+const ROLE = { therapist: 'Therapist', receptionist: 'Receptionist', reliever: 'Outside Reliever' } as const;
+
+/** Each payment of a Payroll handed over in the range, newest first, and whether it came from the shop's cash. */
+async function payrollPayments(db: Db, r: Range): Promise<Report> {
+  const who = r.staff ? eq(payrolls.staffId, r.staff) : undefined;
+  const person = { payrollId: payrolls.id, name: staff.displayName, kind: payrolls.kind, weekStart: payrolls.weekStart };
+  const [parts, whole] = await Promise.all([
+    db
+      .select({ ...person, day: payrollReleases.businessDay, amount: payrollReleases.amount, transferId: payrollReleases.cashTransferId, at: payrollReleases.createdAt })
+      .from(payrollReleases)
+      .innerJoin(payrolls, eq(payrolls.id, payrollReleases.payrollId))
+      .innerJoin(staff, eq(staff.id, payrolls.staffId))
+      .where(and(gte(payrollReleases.businessDay, r.from), lte(payrollReleases.businessDay, r.to), who)),
+    // Released before payments were recorded one by one: paid in full, at once.
+    db
+      .select({ ...person, day: cashTransfers.businessDay, amount: payrolls.net, transferId: cashTransfers.id, at: payrolls.releasedAt })
+      .from(payrolls)
+      .innerJoin(staff, eq(staff.id, payrolls.staffId))
+      .leftJoin(cashTransfers, and(eq(cashTransfers.payrollId, payrolls.id), eq(cashTransfers.kind, 'payroll')))
+      .where(and(eq(payrolls.status, 'released'), isNotNull(payrolls.releasedAt), gt(payrolls.net, 0), sql`not exists (select 1 from ${payrollReleases} where ${payrollReleases.payrollId} = ${payrolls.id})`, who)),
+  ]);
+  const paid = [...parts, ...whole.map((p) => ({ ...p, at: p.at!, day: p.day ?? toManila(new Date(p.at!)).date }))]
+    .filter((p) => p.day >= r.from && p.day <= r.to)
+    .sort((a, b) => b.day.localeCompare(a.day) || b.at.localeCompare(a.at) || a.name.localeCompare(b.name));
+  const total = (shop: boolean) => paid.filter((p) => !!p.transferId === shop).reduce((s, p) => s + p.amount, 0);
+  const columns = [
+    col('date', 'Paid on', 'date'),
+    col('name', 'Name'),
+    col('kind', 'Role'),
+    col('week', 'Pay week'),
+    col('from', 'Paid from', 'text', 'Shop’s cash: taken from the cash sales, so it is in the Cash history too. Other money: paid another way, so it is not on Cash.'),
+    col('amount', 'Amount', 'money', 'What was handed over that day. Pay given in parts has a line for each part.'),
+  ];
+  const rows = paid
+    .filter((p) => !r.source || !!p.transferId === (r.source === 'shop'))
+    .map((p) => ({
+      payrollId: p.payrollId,
+      date: p.day,
+      name: p.name,
+      kind: ROLE[p.kind],
+      week: `${shortDate(p.weekStart)} – ${shortDate(shiftDay(p.weekStart, 6))}`,
+      from: p.transferId ? 'Shop’s cash' : 'Other money',
+      amount: p.amount,
+    }));
+  return {
+    title: 'Payroll payments',
+    columns,
+    rows,
+    totals: totalsOf(columns, rows),
+    summary: [
+      { label: 'From the shop’s cash', value: total(true), type: 'money' },
+      { label: 'From other money', value: total(false), type: 'money' },
+    ],
+    note: 'A record of money handed over, by the day it was paid. It does not change profit: the pay is already under Costs in Overview, on the day it was earned. Bonuses are under Bonuses, and On-call Therapists, who are paid daily, are under Daily sales (Paid out of cash).',
   };
 }
 
@@ -853,6 +910,7 @@ const BUILDERS: Record<ReportName, (db: Db, r: Range) => Promise<Report>> = {
   'service-times': serviceTimesReport,
   foc,
   payroll,
+  'payroll-payments': payrollPayments,
   bonuses: bonusReport,
   'minimum-wage': minimumWageReport,
   'promo-results': promoResultsReport,
@@ -869,6 +927,8 @@ const query = z
     method: z.enum(['cash', 'gcash', 'voucher']).optional(),
     staff: z.string().min(1).optional(),
     by: z.enum(['month']).optional(),
+    /** Payroll payments: from the shop's cash, or paid another way. */
+    source: z.enum(['shop', 'other']).optional(),
     /** Minimum wage what-if: another daily minimum to try, in centavos. */
     wage: z.coerce.number().int().min(1).max(1_000_000).optional(),
   })

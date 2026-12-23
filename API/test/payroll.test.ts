@@ -282,6 +282,39 @@ describe('therapist payroll', () => {
     expect((await admin.post(`/payroll-releases/${release.id}/not-from-shop`, { reason: 'Again' })).status).toBe(409);
   });
 
+  it('lists each Payroll payment and whether it came from the shop’s cash', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const t = await newStaff(admin, { kind: 'therapist', therapistClass: 'regular' });
+    const old = await newStaff(admin, { kind: 'therapist', therapistClass: 'regular' });
+    const [, mon] = tDays();
+    await pastSales(mon!, t, [100000]);
+    await punched(t, mon!, '14:00', '23:00');
+    await desk.post(`/payroll/weeks/${tw().start}/generate`, { kind: 'therapist' });
+    const p = mine(await weekOf(desk, tw().start), t);
+    await admin.post(`/payrolls/${p.id}/approve`);
+    expect((await desk.post(`/payrolls/${p.id}/releases`, { amount: 30000 })).status).toBe(201);
+    expect((await desk.post(`/payrolls/${p.id}/release`, { fromShopCash: false })).status).toBe(200);
+    // Released before payments were recorded one by one.
+    await env.DB.prepare(`INSERT INTO payrolls (id, week_start, staff_id, kind, status, gross, gov_sss, gov_phic, gov_pagibig, ca_deduction, net, breakdown_json, generated_at, released_at) VALUES ('old-pay', '2026-03-02', ?, 'therapist', 'released', 12345, 0, 0, 0, 0, 12345, '[]', '2026-03-10T04:00:00Z', '2026-03-10T04:00:00Z')`)
+      .bind(old)
+      .run();
+
+    type R = { rows: { payrollId: string; date: string; from: string; amount: number }[]; totals: { amount: number }; summary: { value: number }[] };
+    const get = async (q: string) => (await json<{ report: R }>(await admin.get(`/reports/payroll-payments?${q}`))).report;
+    const now = `from=${tw().start}&to=${businessDayOf(new Date())}&staff=${t}`;
+    const all = await get(now);
+    expect(all.rows.map((r) => [r.payrollId, r.from, r.amount]).sort()).toEqual([[p.id, 'Other money', p.net - 30000], [p.id, 'Shop’s cash', 30000]]);
+    expect(all.totals.amount).toBe(p.net);
+    const other = await get(`${now}&source=other`);
+    expect(other.rows.map((r) => r.amount)).toEqual([p.net - 30000]);
+    // The two totals stay whichever is shown.
+    expect(other.summary.map((f) => f.value)).toEqual([30000, p.net - 30000]);
+    expect((await get(`${now}&source=shop`)).rows.map((r) => r.amount)).toEqual([30000]);
+    expect((await get('from=2026-03-01&to=2026-03-31')).rows).toMatchObject([{ payrollId: 'old-pay', date: '2026-03-10', from: 'Other money', amount: 12345 }]);
+    expect((await desk.get(`/reports/payroll-payments?${now}`)).status).toBe(403);
+  });
+
   it('waits for every day of the week to be closed, and regenerates drafts with new CAs', async () => {
     const admin = await loggedIn('super_admin');
     const desk = await loggedIn('receptionist');

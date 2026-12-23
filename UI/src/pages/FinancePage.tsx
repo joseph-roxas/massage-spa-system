@@ -141,7 +141,7 @@ function IncomeStatementCard() {
             </Alert>
           )}
           <p className="mt-2 text-xs text-stone-500">
-            Commission counts on the day of the Service, receptionist pay on the day worked, purchases and expenses on the day paid.
+            Commission counts on the day of the Service, receptionist and relief pay on the day worked, payroll adjustments on the last day of their pay week, purchases and expenses on the day paid.
           </p>
         </div>
       )}
@@ -254,7 +254,7 @@ function PercentageTaxCard() {
   );
 }
 
-const TABS = ['overview', 'payroll', 'bonuses', 'minimum-wage', 'foc', 'expenses'] as const;
+const TABS = ['overview', 'payroll', 'payroll-payments', 'bonuses', 'minimum-wage', 'foc', 'expenses'] as const;
 type Tab = (typeof TABS)[number];
 
 export function FinancePage() {

@@ -23,7 +23,7 @@ import { bookings, businessDays, cashOuts, expenses, items, payrolls, royaltySta
 import type { AuthedEnv } from '../env';
 import { requireAuth, requireCapability } from '../auth/middleware';
 import { contributionRates, contributionsOf } from '../lib/contributions';
-import { pastReceptionistPay, summaryTotals } from '../lib/daily-summaries';
+import { summaryTotals } from '../lib/daily-summaries';
 import { fail, invalidInput } from '../lib/http';
 import { goLiveDate } from '../lib/pay-rules';
 import { currentRoyaltyBp, royaltyFigures } from './expenses';
@@ -228,14 +228,13 @@ export const dashboardRoutes = new Hono<AuthedEnv>().get(
     const daysTotal = daysIn(start, end);
     const current = to < end;
 
-    const [statement, daily, costs, therapists, discounts, past, pastDesk, billed, people] = await Promise.all([
+    const [statement, daily, costs, therapists, discounts, past, billed, people] = await Promise.all([
       statementFor(db, start, to),
       dailySales(db, range),
       dailyCosts(db, range),
       therapistSales(db, range),
       foc(db, range),
       summaryTotals(db, start, to),
-      pastReceptionistPay(db, start, to),
       db
         .select({ date: expenses.date, amount: sql<number>`sum(${expenses.amount})` })
         .from(expenses)
@@ -246,9 +245,10 @@ export const dashboardRoutes = new Hono<AuthedEnv>().get(
     const line = (label: string) => statement.costs.find((l) => l.label === label)?.amount ?? 0;
     const commission = line('Therapist commission');
     const receptionist = line('Receptionist pay');
+    const other = line('Relief pay') + line('Payroll adjustments');
 
     const [out, government, tax, royalty, power, stock, liability, variance, services_, missed] = await Promise.all([
-      moneyOut(db, start, to, statement.costTotal, commission + receptionist - past.commission - pastDesk),
+      moneyOut(db, start, to, statement.costTotal, statement.payEarned),
       governmentDue(db),
       taxForecast(db, to, today),
       royaltyStatus(db, m, daysDone, daysTotal),
@@ -298,7 +298,7 @@ export const dashboardRoutes = new Hono<AuthedEnv>().get(
       tax,
       royalty,
       electricity: power,
-      payroll: { therapists: commission, receptionist, total: commission + receptionist },
+      payroll: { therapists: commission, receptionist, other, total: commission + receptionist + other },
       discounts: discountRows,
       guests: {
         total: guests,

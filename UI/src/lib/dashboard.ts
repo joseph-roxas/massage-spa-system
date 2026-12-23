@@ -14,7 +14,7 @@ export type Dashboard = {
   tax: { quarter: string; soFar: number; forecast: number; dueOn: string; filed: boolean };
   royalty: { status: 'paid' | 'not_paid' | 'forecast'; amount: number; owing: { months: number; total: number } };
   electricity: { month: string; amount: number }[];
-  payroll: { therapists: number; receptionist: number; total: number };
+  payroll: { therapists: number; receptionist: number; /** Relief pay and Adjustments. */ other: number; total: number };
   discounts: { label: string; amount: number; count: number }[];
   guests: {
     total: number;

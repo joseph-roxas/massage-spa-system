@@ -35,6 +35,7 @@ export const REPORTS = [
   'foc',
   'promo-results',
   'payroll',
+  'payroll-payments',
   'bonuses',
   'minimum-wage',
   'inventory',

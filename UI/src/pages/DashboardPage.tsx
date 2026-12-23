@@ -177,6 +177,7 @@ function Body({ d }: { d: Dashboard }) {
           <dl className="mt-2 space-y-1 text-sm">
             <div className="flex justify-between"><dt className="text-stone-600">Therapists</dt><dd className="tabular-nums">{peso(d.payroll.therapists)}</dd></div>
             <div className="flex justify-between"><dt className="text-stone-600">Receptionist</dt><dd className="tabular-nums">{peso(d.payroll.receptionist)}</dd></div>
+            {d.payroll.other !== 0 && <div className="flex justify-between"><dt className="text-stone-600">Relief and adjustments</dt><dd className="tabular-nums">{peso(d.payroll.other)}</dd></div>}
           </dl>
         </Card>
         <Card title="Discounts">

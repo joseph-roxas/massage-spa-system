@@ -24,7 +24,9 @@ import {
   expenses,
   holidays,
   payments,
+  payrollAdjustments,
   payrolls,
+  deductionRefunds,
   percentageTaxFilings,
   sales,
   stockIns,
@@ -88,7 +90,7 @@ export async function quarterStatus(db: Db, q: string) {
 export async function statementFor(db: Db, from: string, to: string) {
   const weekFrom = new Date(`${from}T00:00:00Z`);
   weekFrom.setUTCDate(weekFrom.getUTCDate() - 6);
-  const [sold, vouchers, desk, paidBonuses, spent, outs, bought, past, pastDesk] = await Promise.all([
+  const [sold, vouchers, weeks, adjusted, paidBonuses, spent, outs, bought, past, pastDesk] = await Promise.all([
     db
       .select({
         services: sql<number>`sum(${sales.serviceAmount})`,
@@ -104,9 +106,22 @@ export async function statementFor(db: Db, from: string, to: string) {
       .where(and(eq(voucherSales.status, 'paid'), gte(voucherSales.businessDay, from), lte(voucherSales.businessDay, to)))
       .get(),
     db
-      .select({ days: payrolls.breakdownJson })
+      .select({ kind: payrolls.kind, days: payrolls.breakdownJson })
       .from(payrolls)
-      .where(and(eq(payrolls.kind, 'receptionist'), gte(payrolls.weekStart, weekFrom.toISOString().slice(0, 10)), lte(payrolls.weekStart, to))),
+      .where(and(gte(payrolls.weekStart, weekFrom.toISOString().slice(0, 10)), lte(payrolls.weekStart, to))),
+    // An Adjustment belongs to a whole Pay Week, so it counts on the day that week ends. A Government
+    // Deduction Refund only gives staff back their own money: the pay it came from is already a cost.
+    db
+      .select({ s: sql<number>`sum(${payrollAdjustments.amount})` })
+      .from(payrollAdjustments)
+      .innerJoin(payrolls, and(eq(payrolls.weekStart, payrollAdjustments.weekStart), eq(payrolls.staffId, payrollAdjustments.staffId)))
+      .where(
+        and(
+          sql`date(${payrollAdjustments.weekStart}, '+6 days') between ${from} and ${to}`,
+          sql`not exists (select 1 from ${deductionRefunds} where ${deductionRefunds.adjustmentId} = ${payrollAdjustments.id})`,
+        ),
+      )
+      .get(),
     db.select({ kind: bonuses.kind, amount: bonuses.amount, paidAt: bonuses.paidAt }).from(bonuses).where(isNotNull(bonuses.paidAt)),
     db
       .select({ name: expenseCategories.name, status: expenses.status, amount: sql<number>`sum(${expenses.amount})` })
@@ -135,11 +150,19 @@ export async function statementFor(db: Db, from: string, to: string) {
     pastReceptionistPay(db, from, to),
   ]);
 
-  // Receptionist pay counts on the day worked.
+  // Receptionist and Relief pay count on the day worked. A Receptionist's own day total includes any Relief pay.
   let deskPay = 0;
-  for (const row of desk) {
-    for (const d of JSON.parse(row.days) as { date: string; total: number }[]) if (d.date >= from && d.date <= to) deskPay += d.total;
+  let reliefPay = 0;
+  for (const row of weeks) {
+    for (const d of JSON.parse(row.days) as { date: string; total?: number; reliefPay?: number }[]) {
+      if (d.date < from || d.date > to) continue;
+      if (row.kind === 'receptionist') deskPay += n(d.total);
+      else reliefPay += n(row.kind === 'reliever' ? d.total : d.reliefPay);
+    }
   }
+  const adjustments = n(adjusted?.s);
+  // An Outside Reliever on short cover is paid by Cash-out instead; both make one Relief pay line.
+  const reliefCash = n(outs.find((o) => o.category === 'relief_pay')?.amount);
   const bonusPaid = paidBonuses.filter((b) => {
     const day = toManila(new Date(b.paidAt!)).date;
     return day >= from && day <= to;
@@ -152,14 +175,22 @@ export async function statementFor(db: Db, from: string, to: string) {
   const costs: StatementLine[] = [
     { label: 'Therapist commission', amount: (n(sold?.commission) + past.commission) as Centavos },
     { label: 'Receptionist pay', amount: (deskPay + pastDesk) as Centavos },
+    { label: 'Relief pay', amount: (reliefPay + reliefCash) as Centavos },
+    { label: 'Payroll adjustments', amount: adjustments as Centavos },
     { label: 'Year-end bonus', amount: bonusPaid.filter((b) => b.kind === 'year_end_bonus').reduce((s, b) => s + b.amount, 0) as Centavos },
     { label: '13th month pay', amount: bonusPaid.filter((b) => b.kind === 'thirteenth_month').reduce((s, b) => s + b.amount, 0) as Centavos },
     ...spent.filter((e) => e.status === 'confirmed').map((e) => ({ label: e.name, amount: n(e.amount) as Centavos })),
-    ...outs.map((o) => ({ label: CASH_OUT_LABELS[o.category] ?? o.category, amount: n(o.amount) as Centavos })),
+    ...outs.filter((o) => o.category !== 'relief_pay').map((o) => ({ label: CASH_OUT_LABELS[o.category] ?? o.category, amount: n(o.amount) as Centavos })),
     { label: 'Inventory purchases', amount: n(bought?.s) as Centavos },
   ];
   const pending = spent.filter((e) => e.status === 'pending').map((e) => ({ label: e.name, amount: n(e.amount) as Centavos }));
-  return { ...incomeStatement(revenue, costs), discounts: n(sold?.discounts) as Centavos, pending };
+  return {
+    ...incomeStatement(revenue, costs),
+    discounts: n(sold?.discounts) as Centavos,
+    pending,
+    /** Pay among the costs that is handed over through Payrolls (or an On-call Cash-out), for what was paid rather than earned. */
+    payEarned: n(sold?.commission) + deskPay + reliefPay + adjustments,
+  };
 }
 
 const lastYear = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`.replace(/-02-29$/, '-02-28');

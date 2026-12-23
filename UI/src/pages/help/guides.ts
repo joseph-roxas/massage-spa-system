@@ -498,6 +498,7 @@ export const GUIDES: HelpGuide[] = [
       'On that payment, press Not from the shop’s cash and give the reason.',
       'The sales cash gets that amount back. On a closed day the expected cash and variance follow.',
     ],
+    notes: ['To see every payroll payment that was not from the shop’s cash, open Finance → Payroll payments and choose Other money.'],
   },
 
   // Time records
@@ -855,7 +856,7 @@ export const GUIDES: HelpGuide[] = [
       'Sales per therapist and Therapist Commission: who did how many services, and what each one earned.',
       'Guests per day and Services by time of day: your busy and slow days and hours.',
       'Inventory: what was bought, taken out and is on hand. Press Item, Last taken out or On hand now to sort by it.',
-      'Open Finance for profit, what each person was paid (Payroll and Bonuses), what a guaranteed daily minimum would cost, every discount and free service given (Discounts & FOCs), and spending by category (Expenses).',
+      'Open Finance for profit, what each person was paid (Payroll and Bonuses), each payroll payment and whether it came from the shop’s cash (Payroll payments), what a guaranteed daily minimum would cost, every discount and free service given (Discounts & FOCs), and spending by category (Expenses).',
       'Open Settings → Promos → Results to see whether each promo paid for itself.',
     ],
     notes: [
@@ -895,7 +896,7 @@ export const GUIDES: HelpGuide[] = [
     notes: [
       'An expense not confirmed yet is not counted, so the profit looks higher than it is.',
       'Don’t add laundry, petty cash or stock bought through Inventory: they are counted already.',
-      'Payroll is not an expense here. Finance takes it off the profit.',
+      'Payroll is not an expense here, whichever money you paid it with. Finance already takes it off the profit under Costs, so adding it here would count it twice.',
     ],
   },
 

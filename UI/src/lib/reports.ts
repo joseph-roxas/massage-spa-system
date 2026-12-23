@@ -13,6 +13,7 @@ export const REPORT_LABELS: Record<ReportName, { title: string; blurb: string }>
   foc: { title: 'Discounts & FOCs', blurb: 'Senior, PWD, promo, vouchers, complimentary' },
   'promo-results': { title: 'Promo results', blurb: 'Whether each promo brought more guests and paid for itself' },
   payroll: { title: 'Payroll', blurb: 'Pay per person: deductions, net, paid' },
+  'payroll-payments': { title: 'Payroll payments', blurb: 'Each payment handed over, from the shop’s cash or not' },
   bonuses: { title: 'Bonuses', blurb: 'Year-end Bonus and 13th Month Pay paid, by year' },
   'minimum-wage': { title: 'Minimum wage what-if', blurb: 'What topping up slow days to the minimum would cost' },
   inventory: { title: 'Inventory', blurb: 'Received, spent, taken out, on hand' },
@@ -22,6 +23,7 @@ export const REPORT_LABELS: Record<ReportName, { title: string; blurb: string }>
 /** Reports shown on another page than Reports, and what opens them there. */
 export const REPORT_HOMES: Partial<Record<ReportName, { path: string; params: Record<string, string> }>> = {
   payroll: { path: '/finance', params: { tab: 'payroll' } },
+  'payroll-payments': { path: '/finance', params: { tab: 'payroll-payments' } },
   bonuses: { path: '/finance', params: { tab: 'bonuses' } },
   'minimum-wage': { path: '/finance', params: { tab: 'minimum-wage' } },
   foc: { path: '/finance', params: { tab: 'foc' } },
@@ -30,7 +32,7 @@ export const REPORT_HOMES: Partial<Record<ReportName, { path: string; params: Re
 };
 
 /** Filters some reports take besides the dates; empty ones are left out. */
-export type ReportFilters = { therapist?: string; guest?: string; method?: string; staff?: string; by?: string; wage?: string };
+export type ReportFilters = { therapist?: string; guest?: string; method?: string; staff?: string; by?: string; wage?: string; source?: string };
 
 /** Years with December pay already paid, newest first. */
 export const useBonusYears = (enabled: boolean) => useQuery({ queryKey: ['bonuses', 'years'], queryFn: () => api<{ years: number[] }>('/bonuses/years'), enabled });

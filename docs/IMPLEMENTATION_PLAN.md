@@ -320,7 +320,7 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 | phonebook | `GET /phonebook/staff`, `PATCH /phonebook/staff/:id` (contacts only); CRUD `/phonebook/vendors` and `POST …/:id/hidden`; CRUD `/phonebook/agencies` and `POST …/:id/checked`; Guests through `/guests` (`DELETE /guests/:id` when nothing points to it) |
 | expenses | CRUD, recurring templates, confirm pending |
 | royalty | `GET /royalty?month=`, `POST /royalty/:id/confirm` |
-| reports | `GET /reports/{daily-sales|payments|therapist-sales|therapist-detail|therapist-changes|guests|service-times|foc|promo-results|payroll|bonuses|minimum-wage|inventory|expenses}?from=&to=` → one table (typed columns, rows, totals; `minimum-wage` adds key figures and an explanation). Excel/CSV are made in the browser from that table (keeps the Worker light); Royalty lives on the Expenses screen. |
+| reports | `GET /reports/{daily-sales|payments|therapist-sales|therapist-detail|therapist-changes|guests|service-times|foc|promo-results|payroll|payroll-payments|bonuses|minimum-wage|inventory|expenses}?from=&to=` → one table (typed columns, rows, totals; `minimum-wage` adds key figures and an explanation). Excel/CSV are made in the browser from that table (keeps the Worker light); Royalty lives on the Expenses screen. |
 | settings | services & prices, promos, holidays, commission rates, pay rules, rooms |
 
 **Cron Trigger** — one daily `0 22 * * *` (06:00 Manila, after even late closings):
@@ -419,7 +419,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-22.** Everything up to §53 (`cr-35`) is merged and deployed; production health reports `0054_stock_returns`, and the next migration is `0055`. `cr-36` (§54) is built, not merged; it has no migration. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-22.** Everything up to §53 (`cr-35`) is merged and deployed; production health reports `0054_stock_returns`, and the next migration is `0055`. `cr-36` (§54, §55) is built, not merged; it has no migration. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -457,7 +457,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-33` | §49, §50, §51 | `a4ed6e6` | `0053` | yes (2026-12-22) |
 | `cr-34` | §52 | `32d57c7` | none | yes (2026-12-22) |
 | `cr-35` | §53 | `c448310` | `0054` | yes (2026-12-22) |
-| `cr-36` | §54 | not merged | none | no |
+| `cr-36` | §54, §55 | not merged | none | no |
 
 **Still to do, by date:**
 
@@ -1520,7 +1520,7 @@ Asked 2026-12-19, after an architecture review: nine corrections each moved a cl
 8. Correct payment takes several lines in one request (`lines: [...]`); the old one-line form still works.
 9. Tests: `API/test/corrections.test.ts`, and `movedDay` and `differenceAfterClose` in the domain. Help has two new guides.
 
-Left out: GCash Tips recorded late, Relief pay on the Income Statement, Promo results (§45).
+Left out: GCash Tips recorded late, Relief pay on the Income Statement (added in §55), Promo results (§45).
 
 **After merge and deploy:**
 
@@ -1630,7 +1630,7 @@ Settled with the owner on 2026-12-22:
 
 ## 54. Paged Voucher lists and a status filter (`cr-36`)
 
-**Status (2026-12-22).** Built on `cr-36`, from `main` `c448310`; not merged or deployed. No migration (next `0055`). 682 tests pass (345 domain, 337 API); typecheck, lint and build pass. Tried in the browser at desktop, tablet and phone widths on made-up data.
+**Status (2026-12-22).** Built on `cr-36`, from `main` `c448310`; not merged or deployed. No migration (next `0055`). 684 tests pass with §55 (345 domain, 339 API); typecheck, lint and build pass. Tried in the browser at desktop, tablet and phone widths on made-up data.
 
 Asked by the owner on 2026-12-22, because both lists on the Vouchers page only get longer:
 
@@ -1640,5 +1640,19 @@ Asked by the owner on 2026-12-22, because both lists on the Vouchers page only g
 4. Changing a filter goes back to page 1. A page past the end shows the last one.
 5. `Pager` in `UI/src/components/ui.tsx` is shared with the Guests page, which had its own copy.
 6. **Unsold cards at the shop** is counted by the database per Service (`GET /vouchers/unsold-counts`). The page used to count a list that stops at 500 cards, so the numbers would have been too low with more than 500 unsold cards in all.
+
+**Pick up here:** §55.
+
+## 55. All pay in Costs, and Payroll payments (`cr-36`)
+
+**Status (2026-12-22).** Built on `cr-36` after §54; not merged or deployed. No migration (next `0055`). 684 tests pass (345 domain, 339 API); typecheck, lint and build pass. Tried in the browser at desktop and phone widths on made-up data.
+
+Asked by the owner on 2026-12-22, who could not find pay that was not paid from the shop's cash. It was only on the Payslip.
+
+1. **Costs were missing some pay.** The Income Statement now has **Relief pay** (a Therapist's Relief Shifts, an Outside Reliever's weekly Payroll, and Relief pay given out as a Cash-out, which was already counted) and **Payroll adjustments**. Relief pay by Payroll counts on the day worked, by Cash-out on the day paid, and an Adjustment on the last day of its Pay Week. Past periods that had these show less profit than before, and so do the Dashboard, the minimum wage what-if and the Year-end Bonus suggestion, which use the same figures.
+2. **A Government Deduction Refund is not a cost.** It is an Adjustment on the Payroll, but it gives staff back their own money, and the pay it came from is already counted.
+3. **Dashboard.** Payroll adds "Relief and adjustments" when there is any. "Cash in vs out" is still what was handed over (`payEarned` in `statementFor` is what it takes out of the costs first).
+4. **Finance → Payroll payments** (`GET /reports/payroll-payments?source=shop|other&staff=`, Super Admin only): each payment, newest first, with its Pay Week, whether it came from the shop's cash, and a link to the Payslip. Two totals at the top. A Payroll released before payments were recorded one by one (`0037`) shows as one payment. It is a record only and changes no figures.
+5. **Report tables on a phone** no longer stretch the page. §53 meant them to scroll in their own box, but wide ones (Payroll) still widened the page.
 
 **Pick up here:** the owner merges and deploys. Nothing to set up afterwards.

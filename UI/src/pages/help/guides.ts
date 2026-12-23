@@ -35,6 +35,7 @@ export const GUIDES: HelpGuide[] = [
     roles: DESK,
     steps: [
       'Walk-in: press New walk-in, pick the Guest (or save a new one), the service and how long.',
+      'If a saved Guest has the same name or phone, the form asks “Is this the same guest?” Check the phone number or ask when they last came, then press Yes, same guest, or No, a different guest.',
       'Requested therapist shows who is next, by name. Leave it unless the Guest asks for someone by name.',
       'Pick a free room when the service starts. Use the Guest’s favourite room if they ask.',
       'Booking for later: press Schedule booking. Only a booking that names a therapist holds that therapist.',
@@ -979,13 +980,26 @@ export const GUIDES: HelpGuide[] = [
     ],
   },
   {
+    id: 'guest-duplicates',
+    topic: 'Phonebook',
+    title: 'Merge a Guest who was saved twice',
+    roles: OWNER,
+    steps: [
+      'Open Guests. Possible duplicates lists records with the same name or phone. Press Review.',
+      'In each group, pick the record to keep. The most visited one is picked for you.',
+      'Press Merge on the others that are the same person. Their visits, home services and vouchers move to the record you keep.',
+      'If someone only shares the name or phone, press Not the same person. They won’t be listed together again.',
+    ],
+    notes: ['A merge can’t be undone. If you are not sure, leave the group as it is and ask the Guest on their next visit.'],
+  },
+  {
     id: 'phonebook-delete',
     topic: 'Phonebook',
     title: 'Delete or hide a contact',
     roles: OWNER,
     steps: [
       'Press Delete on its line in the Phonebook.',
-      'A Guest with bookings or vouchers can’t be deleted. If it is a duplicate, open the Guest to keep and merge the other into it.',
+      'A Guest with bookings, home services or vouchers can’t be deleted. If it is a duplicate, merge it under Guests → Possible duplicates.',
       'A vendor with purchases can’t be deleted either. Press Hide instead: the desk no longer sees it, and Show again brings it back.',
     ],
   },

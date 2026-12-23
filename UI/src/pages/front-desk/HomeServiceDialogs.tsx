@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { HOME_PRICE_FACTOR, TOP_UP_PARTS, TOP_UP_STEP_MIN, topUpRule, type TopUpPart } from '@spa/domain';
 import { Alert, Button, Field, Input, Select } from '../../components/ui';
-import { GuestPicker, NO_GUEST, type GuestChoice } from '../../components/GuestPicker';
+import { GuestPicker, guestSaving, NO_GUEST, type GuestChoice } from '../../components/GuestPicker';
 import { Modal } from '../../components/Modal';
 import { DateTimeInput } from '../../components/TimeInput';
 import { api } from '../../lib/api';
@@ -152,7 +152,7 @@ export function HomeBookingDialog({ trip, onClose }: { trip?: HomeTrip; onClose:
     const body = {
       scheduledAt: fromLocalInput(at),
       guestId: contact.guestId,
-      saveGuest: !contact.guestId && contact.saveGuest,
+      ...guestSaving(contact),
       contactName: contact.guestName,
       contactPhone: contact.guestPhone,
       address,

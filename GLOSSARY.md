@@ -87,7 +87,7 @@ A person receiving one or more Services. A returning Guest is known by their Gue
 _Avoid_: Customer, client
 
 **Guest Record**:
-What the shop keeps about a Guest across visits: name, contact number and address (both optional), and a saved Senior Citizen or PWD ID number, plus their visit history. A Guest's name is kept with each word capitalized, whatever was typed.
+What the shop keeps about a Guest across visits: name, contact number and address (both optional), and a saved Senior Citizen or PWD ID number, plus their visit history. One person has one record: before a new one is saved under a name or phone already on file, the desk is asked whether it is the same Guest, and the Super Admin merges any saved twice. A Guest's name is kept with each word capitalized, whatever was typed.
 _Avoid_: Customer profile, client file
 
 **Visit**:

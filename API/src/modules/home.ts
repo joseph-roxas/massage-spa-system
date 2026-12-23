@@ -43,7 +43,7 @@ import { requireAuth, requireCapability } from '../auth/middleware';
 import { auditInsert } from '../lib/audit';
 import { openDayFor, requireOpenDay } from '../lib/business-days';
 import { activeBookingsFor, frontDeskState, holdSpan, isNamedReservation } from '../lib/front-desk';
-import { resolveGuest } from '../lib/guests';
+import { guestPick, resolveGuest } from '../lib/guests';
 import { homeHolds } from '../lib/home';
 import { fail, invalidInput } from '../lib/http';
 import { nowIso } from '../lib/time';
@@ -69,8 +69,7 @@ const lineBody = z.object({
 const tripBody = z.object({
   scheduledAt: instant,
   /** The customer's Guest Record, picked or saved from the typed name. */
-  guestId: z.string().min(1).nullable().optional(),
-  saveGuest: z.boolean().optional(),
+  ...guestPick,
   contactName: text(1, 80, 'Enter the customer’s name.'),
   contactPhone: text(3, 30, 'Enter a contact number.'),
   address: text(3, 300, 'Enter the address.'),
@@ -363,8 +362,8 @@ export const homeRoutes = new Hono<AuthedEnv>()
     if (input.scheduledAt <= addMinutes(nowIso(), -GRACE_PERIOD_MIN)) return fail(c, 400, 'in_past', 'A home service cannot be booked in the past.');
     const problem = await planProblem(c, input.scheduledAt, input.lines);
     if (problem) return problem;
-    const guest = await resolveGuest(db, { guestId: input.guestId, saveGuest: input.saveGuest, name: input.contactName, phone: input.contactPhone }, c.var.user.id);
-    if (!guest.ok) return fail(c, 400, 'unknown_guest', guest.problem);
+    const guest = await resolveGuest(db, { ...input, name: input.contactName, phone: input.contactPhone }, c.var.user.id);
+    if (!guest.ok) return fail(c, guest.status, guest.code, guest.problem);
     const id = crypto.randomUUID();
     const now = nowIso();
     const row = {
@@ -380,7 +379,7 @@ export const homeRoutes = new Hono<AuthedEnv>()
       createdBy: c.var.user.id,
     };
     const statements = [
-      ...(guest.insert ? [guest.insert] : []),
+      ...guest.writes,
       db.insert(homeTrips).values(row),
       db.insert(homeTripLines).values(input.lines.map((l, i) => ({ ...l, id: crypto.randomUUID(), tripId: id, sortOrder: i }))),
       // The address is kept on the Guest Record for the next booking.
@@ -400,8 +399,8 @@ export const homeRoutes = new Hono<AuthedEnv>()
     const db = c.var.db;
     const problem = await planProblem(c, input.scheduledAt, input.lines, trip!.id);
     if (problem) return problem;
-    const guest = await resolveGuest(db, { guestId: input.guestId, saveGuest: input.saveGuest, name: input.contactName, phone: input.contactPhone }, c.var.user.id);
-    if (!guest.ok) return fail(c, 400, 'unknown_guest', guest.problem);
+    const guest = await resolveGuest(db, { ...input, name: input.contactName, phone: input.contactPhone }, c.var.user.id);
+    if (!guest.ok) return fail(c, guest.status, guest.code, guest.problem);
     const set = {
       businessDay: businessDayOf(new Date(input.scheduledAt)),
       scheduledAt: input.scheduledAt,
@@ -412,7 +411,7 @@ export const homeRoutes = new Hono<AuthedEnv>()
       notes: input.notes ?? null,
     };
     const statements = [
-      ...(guest.insert ? [guest.insert] : []),
+      ...guest.writes,
       db.update(homeTrips).set(set).where(and(eq(homeTrips.id, trip!.id), eq(homeTrips.status, 'booked'))),
       db.delete(homeTripLines).where(eq(homeTripLines.tripId, trip!.id)),
       db.insert(homeTripLines).values(input.lines.map((l, i) => ({ ...l, id: crypto.randomUUID(), tripId: trip!.id, sortOrder: i }))),

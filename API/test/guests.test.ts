@@ -49,6 +49,10 @@ beforeEach(async () => {
     env.DB.prepare(`DELETE FROM voucher_payments`),
     env.DB.prepare(`UPDATE vouchers SET voucher_sale_id = NULL`),
     env.DB.prepare(`DELETE FROM voucher_sales`),
+    env.DB.prepare(`DELETE FROM home_trip_staff`),
+    env.DB.prepare(`DELETE FROM home_trip_lines`),
+    env.DB.prepare(`DELETE FROM home_trips`),
+    env.DB.prepare(`DELETE FROM guests_not_same`),
     env.DB.prepare(`DELETE FROM guests`),
     env.DB.prepare(`DELETE FROM business_days`),
   ]);
@@ -139,6 +143,86 @@ describe('Guest Records', () => {
     expect((await list(desk, 'Lim')).map((g) => g.id)).toEqual([keep]);
     // A merged record can't be picked any more.
     expect((await desk.post('/bookings', { kind: 'walk_in', serviceId: 'foot-60', guestId: dup })).status).toBe(400);
+  });
+});
+
+describe('The same Guest twice', () => {
+  const walkIn = { kind: 'walk_in', serviceId: 'swedish-60', saveGuest: true };
+  const add = async (c: Client, name: string, phone?: string) => (await json<{ id: string }>(await c.post('/guests', { name, phone, differentGuest: true }))).id;
+  const row = (id: string) => env.DB.prepare(`SELECT * FROM guests WHERE id = ?`).bind(id).first<Record<string, unknown>>();
+  type Groups = { groups: Listed[][]; total: number; page: number; pages: number };
+  const groups = async (c: Client) => (await json<Groups>(await c.get('/guests/duplicates'))).groups.map((g) => g.map((x) => x.id));
+
+  it('is not saved until the desk says it is a different guest', async () => {
+    const desk = await loggedIn('receptionist');
+    const ana = await add(desk, 'Ana Lim', '0917 555 0101');
+    for (const typed of [{ guestName: 'ana  LIM' }, { guestName: 'Annie', guestPhone: '+63 917 555 0101' }]) {
+      const res = await desk.post('/bookings', { ...walkIn, ...typed });
+      expect(res.status).toBe(409);
+      expect((await json<{ error: string }>(res)).error).toBe('same_guest');
+    }
+    expect((await desk.post('/guests', { name: 'Ana Lim' })).status).toBe(409);
+    expect(await list(desk)).toHaveLength(1);
+
+    const { guests } = await json<{ guests: (Listed & { same: unknown })[] }>(await desk.get('/guests/matches?name=ana%20lim&phone='));
+    expect(guests).toEqual([expect.objectContaining({ id: ana, visits: 0, lastVisit: null, same: { name: true, phone: false } })]);
+
+    const other = await json<{ guestId: string }>(await desk.post('/bookings', { ...walkIn, guestName: 'Ana Lim', differentGuest: true }));
+    expect(other.guestId).not.toBe(ana);
+    // Only a name, with no record saved, needs no answer.
+    expect((await desk.post('/bookings', { ...walkIn, saveGuest: false, guestName: 'Ana Lim' })).status).toBe(201);
+    expect(await list(desk)).toHaveLength(2);
+  });
+
+  it('keeps a new phone on the picked record only when asked', async () => {
+    const desk = await loggedIn('receptionist');
+    const ana = await add(desk, 'Ana Lim');
+    const pick = { kind: 'walk_in', serviceId: 'swedish-60', guestId: ana, guestPhone: '0917 555 0101' };
+    expect((await desk.post('/bookings', pick)).status).toBe(201);
+    expect((await row(ana))!.phone).toBeNull();
+    expect((await desk.post('/bookings', { ...pick, savePhone: true })).status).toBe(201);
+    expect((await row(ana))!.phone).toBe('0917 555 0101');
+  });
+
+  it('is listed for the Super Admin until merged or told apart', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const [a, b, c] = [await add(desk, 'Ana Lim', '0917 555 0101'), await add(desk, 'Ana Lim'), await add(desk, 'A. Lim', '0917 555 0101')];
+    await add(desk, 'Ben Go');
+    expect((await desk.get('/guests/duplicates')).status).toBe(403);
+    expect((await groups(admin)).map((g) => [...g].sort())).toEqual([[a, b, c].sort()]);
+
+    expect((await desk.post(`/guests/${b}/not-same`, { otherIds: [a, c] })).status).toBe(403);
+    expect((await admin.post(`/guests/${b}/not-same`, { otherIds: [a, c] })).status).toBe(200);
+    // Said twice changes nothing.
+    expect((await admin.post(`/guests/${b}/not-same`, { otherIds: [a] })).status).toBe(200);
+    expect((await admin.post(`/guests/${b}/not-same`, { otherIds: [b] })).status).toBe(404);
+    expect((await groups(admin)).map((g) => [...g].sort())).toEqual([[a, c].sort()]);
+
+    // What was said about the merged record holds for the one kept.
+    expect((await admin.post(`/guests/${a}/merge`, { intoId: c })).status).toBe(200);
+    await admin.send('PATCH', `/guests/${c}`, { name: 'Ana Lim' });
+    expect(await groups(admin)).toEqual([]);
+    expect((await admin.send('DELETE', `/guests/${b}`, {})).status).toBe(200);
+  });
+
+  it('keeps its Home Services and Unpaid Cancellation when merged', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const [first, dup, keep] = [await add(desk, 'Ana Lim'), await add(desk, 'Ana Lim'), await add(desk, 'Ana Lim')];
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO home_trips (id, business_day, scheduled_at, status, guest_id, contact_name, contact_phone, address, created_at) VALUES ('trip-merge', ?1, ?1, 'unpaid', ?2, 'Ana Lim', '0917 555 0101', 'Unit 5', ?1)`).bind(daysAgo(3), dup),
+      env.DB.prepare(`UPDATE guests SET unpaid_flag_at = ?, unpaid_flag_note = 'Refused to pay' WHERE id = ?`).bind(daysAgo(3), dup),
+    ]);
+    // A record with only a Home Service can't be deleted.
+    expect((await admin.send('DELETE', `/guests/${dup}`, {})).status).toBe(409);
+    await admin.post(`/guests/${first}/merge`, { intoId: dup });
+    expect((await admin.post(`/guests/${dup}/merge`, { intoId: keep })).status).toBe(200);
+    expect((await env.DB.prepare(`SELECT guest_id FROM home_trips WHERE id = 'trip-merge'`).first())!.guest_id).toBe(keep);
+    expect(await row(keep)).toMatchObject({ unpaid_flag_at: daysAgo(3), unpaid_flag_note: 'Refused to pay' });
+    expect(await row(dup)).toMatchObject({ unpaid_flag_at: null, merged_into: keep });
+    // An earlier merge into the duplicate leads to the kept record too.
+    expect((await row(first))!.merged_into).toBe(keep);
   });
 });
 

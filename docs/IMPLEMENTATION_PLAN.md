@@ -419,7 +419,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-22.** Everything up to §53 (`cr-35`) is merged and deployed; production health reports `0054_stock_returns`, and the next migration is `0055`. `cr-36` (§54, §55) is built, not merged; it has no migration. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-23.** Everything up to §55 (`cr-36`) is merged and deployed; production health reports `0054_stock_returns`, and the next migration is `0055`. `cr-37` (§56) is built, not merged; it has migration `0055_guest_duplicates`, so the next after it is `0056`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -457,13 +457,15 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-33` | §49, §50, §51 | `a4ed6e6` | `0053` | yes (2026-12-22) |
 | `cr-34` | §52 | `32d57c7` | none | yes (2026-12-22) |
 | `cr-35` | §53 | `c448310` | `0054` | yes (2026-12-22) |
-| `cr-36` | §54, §55 | not merged | none | no |
+| `cr-36` | §54, §55 | `7ffb1f7` | none | yes (2026-12-23) |
+| `cr-37` | §56 | not merged | `0055` | no |
 
 **Still to do, by date:**
 
-- Owner, now that `cr-35` is live: check the date boxes on an iPad and an iPhone, and go through the Low levels under Items & vendors, which were set for the shop (§53).
+- Done by the owner, 2026-12-23: checked the date boxes on an iPad and an iPhone, went through the Low levels under Items & vendors (§53), and checked Payroll payments on production (§55).
 - Read Finance → Minimum wage what-if (under Reports before `cr-31`) on production with This year chosen: a single month with the year-end bonuses in it is not typical.
-- January 2027: recompute the 2026 13th Month Pay once December's last payrolls are approved, and add 2026's Unused Leave to the payroll (§42).
+- Owner, once `cr-37` is live: go through Guests → Possible duplicates (§56).
+- January 2027, waiting for December's last payroll to be approved and released: recompute the 2026 13th Month Pay, and add 2026's Unused Leave to the payroll (§42).
 - Not decided: the open items in §13.
 
 **The notes below are from November 2026 and kept for history:**
@@ -1626,11 +1628,11 @@ Settled with the owner on 2026-12-22:
 8. **Date boxes** should no longer overlap in Safari on iPhone and iPad (to be checked on both): `index.css` takes off Safari's own style, which ignored the box's width.
 9. **App icon.** A yellow and gold lotus, drawn after the picture the owner chose (`UI/public/favicon.svg`, with PNGs for older browsers and the Home Screen). The business logo stays in the header, on the login page and on Payslips, but is no longer the tab icon.
 
-**Pick up here:** §54. The owner's checks are the first item under "Still to do" in §14.0. The deploy marked any Consumables still counted at the shop as used, once (`stock_outs` ids starting `use-0054-`).
+**Pick up here:** §54. The owner's checks were done on 2026-12-23. The deploy marked any Consumables still counted at the shop as used, once (`stock_outs` ids starting `use-0054-`).
 
 ## 54. Paged Voucher lists and a status filter (`cr-36`)
 
-**Status (2026-12-22).** Built on `cr-36`, from `main` `c448310`; not merged or deployed. No migration (next `0055`). 684 tests pass with §55 (345 domain, 339 API); typecheck, lint and build pass. Tried in the browser at desktop, tablet and phone widths on made-up data.
+**Status (2026-12-23).** Merged (`main` `7ffb1f7`) and deployed. No migration (next `0055`). 684 tests pass with §55 (345 domain, 339 API); typecheck, lint and build pass. Tried in the browser at desktop, tablet and phone widths on made-up data.
 
 Asked by the owner on 2026-12-22, because both lists on the Vouchers page only get longer:
 
@@ -1645,7 +1647,7 @@ Asked by the owner on 2026-12-22, because both lists on the Vouchers page only g
 
 ## 55. All pay in Costs, and Payroll payments (`cr-36`)
 
-**Status (2026-12-22).** Built on `cr-36` after §54; not merged or deployed. No migration (next `0055`). 684 tests pass (345 domain, 339 API); typecheck, lint and build pass. Tried in the browser at desktop and phone widths on made-up data.
+**Status (2026-12-23).** Merged (`main` `7ffb1f7`) and deployed with §54. No migration (next `0055`). 684 tests pass (345 domain, 339 API); typecheck, lint and build pass. Tried in the browser at desktop and phone widths on made-up data.
 
 Asked by the owner on 2026-12-22, who could not find pay that was not paid from the shop's cash. It was only on the Payslip.
 
@@ -1655,4 +1657,19 @@ Asked by the owner on 2026-12-22, who could not find pay that was not paid from 
 4. **Finance → Payroll payments** (`GET /reports/payroll-payments?source=shop|other&staff=`, Super Admin only): each payment, newest first, with its Pay Week, whether it came from the shop's cash, and a link to the Payslip. Two totals at the top. A Payroll released before payments were recorded one by one (`0037`) shows as one payment. It is a record only and changes no figures.
 5. **Report tables on a phone** no longer stretch the page. §53 meant them to scroll in their own box, but wide ones (Payroll) still widened the page.
 
-**Pick up here:** the owner merges and deploys. Nothing to set up afterwards.
+**Pick up here:** §56.
+
+## 56. The same Guest saved twice (`cr-37`)
+
+**Status (2026-12-23).** Built on `cr-37`, from `main` `7ffb1f7`; not merged or deployed. Migration `0055_guest_duplicates` (next `0056`). 691 tests pass (348 domain, 343 API); typecheck, lint and build pass. Tried in the browser on made-up data: booking and walk-in at desktop and phone widths, Possible duplicates, and adding in the Phonebook. Home Service, Voucher sales and checkout use the same `GuestPicker` but were not tried by hand.
+
+Asked by the owner on 2026-12-23: the Guests page had many repeated names. The picker listed matches while typing, but saving a new record was the default and nothing warned about it.
+
+1. **Asked before saving.** When a saved Guest has the typed name or phone (`guestMatch`: capitals, accents and spaces do not count; 0917, 917 and +63 917 are the same number; the whole name must match), `GuestPicker` asks "Is this the same guest?" with each one's phone, last Visit and Visits. The form is held until it is answered. A record that is not to be saved needs no answer. Last Visit is worked out from paid Bookings, so picking the record is all it takes.
+2. **The API holds it too:** `saveGuest`, and `POST /guests` from the Phonebook, answer 409 `same_guest` unless `differentGuest` is sent. The matches come from `GET /guests/matches?name=&phone=`.
+3. **A new phone** typed for a picked Guest is saved on the record only when ticked (`savePhone`): ticked by default if the record has none.
+4. **Possible duplicates** on the Guests page (Super Admin; `GET /guests/duplicates`, 5 groups a page): records linked by the same name or phone. Pick the one to keep, then Merge or Not the same person (`POST /guests/:id/not-same`, table `guests_not_same`). Nothing merges by itself.
+5. **Merging left things behind.** It did not move Home Services or an Unpaid Cancellation, so the warning was lost. It now moves both, and the migration repairs merges already made. A record with only a Home Service can no longer be deleted; the delete used to fail.
+6. The Guests table scrolls in its own box on a phone, so it no longer widens the page.
+
+**Pick up here:** the owner merges and deploys; the migration runs on deploy. Then the owner goes through Possible duplicates.

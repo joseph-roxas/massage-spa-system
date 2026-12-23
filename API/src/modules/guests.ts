@@ -1,12 +1,12 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { and, asc, desc, eq, isNotNull, isNull, like, or } from 'drizzle-orm';
-import { businessDayOf, maskId, properName, visitStats } from '@spa/domain';
-import { bookings, guests, rooms, sales, services, staff, STATUTORY_TYPES, voucherSales } from '@spa/db';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
+import { businessDayOf, duplicateGroups, guestMatch, guestPair, maskId, properName, visitStats } from '@spa/domain';
+import { bookings, guests, guestsNotSame, homeTrips, rooms, sales, services, staff, STATUTORY_TYPES, voucherSales } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
-import { regularRule, visitStatsFor, type GuestRow } from '../lib/guests';
+import { regularRule, sameGuestProblem, sameGuests, visitStatsFor, type GuestRow } from '../lib/guests';
 import { fail, invalidInput } from '../lib/http';
 import { nowIso } from '../lib/time';
 import { requireAuth, requireCapability } from '../auth/middleware';
@@ -38,6 +38,8 @@ const listed = (g: GuestRow) => ({ id: g.id, name: g.name, phone: g.phone, addre
 
 /** Guests per page on the Guests page. */
 const PAGE_SIZE = 25;
+/** Groups per page under Possible duplicates. */
+const DUPLICATES_PAGE_SIZE = 5;
 
 const listQuery = z.object({
   q: z.string().trim().max(80).optional(),
@@ -94,6 +96,39 @@ export const guestRoutes = new Hono<AuthedEnv>()
     return c.json({ guests: list.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE), rule, total: list.length, page: at, pages, pageSize: PAGE_SIZE });
   })
 
+  /** Saved Guests with the typed name or phone, latest Visit first: the desk is asked whether it is one of them. */
+  .get('/guests/matches', zValidator('query', z.object({ name: z.string().trim().max(120).default(''), phone: z.string().trim().max(30).default('') }), invalidInput), async (c) => {
+    const typed = c.req.valid('query');
+    const same = await sameGuests(c.var.db, typed);
+    const stats = await visitStatsFor(c.var.db, same.map((g) => g.id));
+    const list = same.map((g) => ({ ...listed(g), ...stats.get(g.id)!, same: guestMatch(g, typed)! }));
+    list.sort((a, b) => (b.lastVisit ?? '').localeCompare(a.lastVisit ?? '') || a.name.localeCompare(b.name));
+    return c.json({ guests: list });
+  })
+
+  /** Guest Records that may be the same person, in groups, each with the most visited first. */
+  .get('/guests/duplicates', requireCapability('settings.manage'), zValidator('query', z.object({ page: z.coerce.number().int().min(1).max(10_000).default(1) }), invalidInput), async (c) => {
+    const db = c.var.db;
+    const [rows, apart] = await Promise.all([db.select().from(guests).where(isNull(guests.mergedInto)).orderBy(asc(guests.name), asc(guests.createdAt)), db.select().from(guestsNotSame)]);
+    const groups = duplicateGroups(
+      rows,
+      apart.map((p) => [p.guestA, p.guestB] as const),
+    );
+    const pages = Math.max(1, Math.ceil(groups.length / DUPLICATES_PAGE_SIZE));
+    const page = Math.min(c.req.valid('query').page, pages);
+    const shown = groups.slice((page - 1) * DUPLICATES_PAGE_SIZE, page * DUPLICATES_PAGE_SIZE);
+    const stats = await visitStatsFor(db, shown.flat().map((g) => g.id));
+    return c.json({
+      groups: shown.map((group) =>
+        group.map((g) => ({ ...listed(g), ...stats.get(g.id)!, createdAt: g.createdAt })).sort((a, b) => b.visits - a.visits || (b.lastVisit ?? '').localeCompare(a.lastVisit ?? '') || a.createdAt.localeCompare(b.createdAt)),
+      ),
+      total: groups.length,
+      page,
+      pages,
+      pageSize: DUPLICATES_PAGE_SIZE,
+    });
+  })
+
   /** One Guest: the full saved ID (for checkout and editing), Visits and Vouchers bought. */
   .get('/guests/:id', async (c) => {
     const db = c.var.db;
@@ -120,10 +155,12 @@ export const guestRoutes = new Hono<AuthedEnv>()
     return c.json({ guest: { ...listed(g), statutoryIdNo: g.statutoryIdNo, mergedInto: g.mergedInto, ...stats.get(g.id)! }, visits, vouchers: bought });
   })
 
-  .post('/guests', zValidator('json', guestFields, invalidInput), async (c) => {
+  .post('/guests', zValidator('json', guestFields.extend({ differentGuest: z.boolean().optional() }), invalidInput), async (c) => {
     const input = c.req.valid('json');
     const problem = idProblem(input);
     if (problem) return fail(c, 400, 'invalid_guest', problem);
+    const same = input.differentGuest ? null : await sameGuestProblem(c.var.db, { name: input.name, phone: input.phone ?? null });
+    if (same) return fail(c, 409, 'same_guest', same);
     const id = crypto.randomUUID();
     const row = { id, name: input.name, phone: input.phone ?? null, address: input.address ?? null, statutoryType: input.statutoryType ?? null, statutoryIdNo: input.statutoryIdNo ?? null, createdAt: nowIso(), createdBy: c.var.user.id };
     await c.var.db.batch([c.var.db.insert(guests).values(row), auditInsert(c.var.db, { actorUserId: c.var.user.id, action: 'guest.create', entity: 'guest', entityId: id, after: row })]);
@@ -149,20 +186,40 @@ export const guestRoutes = new Hono<AuthedEnv>()
     const db = c.var.db;
     const g = await db.select().from(guests).where(eq(guests.id, c.req.param('id'))).get();
     if (!g || g.mergedInto) return fail(c, 404, 'not_found', 'Guest not found.');
-    const [booked, bought, merged] = await Promise.all([
+    const [booked, bought, visited, merged] = await Promise.all([
       db.select({ id: bookings.id }).from(bookings).where(eq(bookings.guestId, g.id)).limit(1).get(),
       db.select({ id: voucherSales.id }).from(voucherSales).where(eq(voucherSales.guestId, g.id)).limit(1).get(),
+      db.select({ id: homeTrips.id }).from(homeTrips).where(eq(homeTrips.guestId, g.id)).limit(1).get(),
       db.select({ id: guests.id }).from(guests).where(eq(guests.mergedInto, g.id)).limit(1).get(),
     ]);
-    if (booked || bought || merged) return fail(c, 409, 'in_use', `${g.name} has bookings or vouchers on record, so it can’t be deleted. If it is a duplicate, merge it from the Guest’s page.`);
+    if (booked || bought || visited || merged) return fail(c, 409, 'in_use', `${g.name} has bookings or vouchers on record, so it can’t be deleted. If it is a duplicate, merge it from the Guest’s page.`);
     await db.batch([
+      db.delete(guestsNotSame).where(or(eq(guestsNotSame.guestA, g.id), eq(guestsNotSame.guestB, g.id))),
       db.delete(guests).where(eq(guests.id, g.id)),
       auditInsert(db, { actorUserId: c.var.user.id, action: 'guest.delete', entity: 'guest', entityId: g.id, before: g }),
     ]);
     return c.json({ ok: true });
   })
 
-  /** The Super Admin folds a duplicate into the record to keep: its Bookings and Voucher sales move over. */
+  /** The Super Admin says a listed duplicate is someone else than the others in its group: they are not listed together again. */
+  .post('/guests/:id/not-same', requireCapability('settings.manage'), zValidator('json', z.object({ otherIds: z.array(z.string().min(1)).min(1).max(90) }), invalidInput), async (c) => {
+    const db = c.var.db;
+    const id = c.req.param('id');
+    const ids = [...new Set([id, ...c.req.valid('json').otherIds])];
+    const found = await db.select({ id: guests.id }).from(guests).where(and(inArray(guests.id, ids), isNull(guests.mergedInto)));
+    if (ids.length < 2 || found.length !== ids.length) return fail(c, 404, 'not_found', 'Guest not found.');
+    const now = nowIso();
+    await db.batch([
+      auditInsert(db, { actorUserId: c.var.user.id, action: 'guest.not_same', entity: 'guest', entityId: id, after: { otherIds: ids.slice(1) } }),
+      ...ids.slice(1).map((other) => {
+        const [guestA, guestB] = guestPair(id, other);
+        return db.insert(guestsNotSame).values({ guestA, guestB, createdAt: now, createdBy: c.var.user.id }).onConflictDoNothing();
+      }),
+    ]);
+    return c.json({ ok: true });
+  })
+
+  /** The Super Admin folds a duplicate into the record to keep: its Bookings, Home Services and Voucher sales move over. */
   .post('/guests/:id/merge', requireCapability('settings.manage'), zValidator('json', z.object({ intoId: z.string().min(1) }), invalidInput), async (c) => {
     const db = c.var.db;
     const { intoId } = c.req.valid('json');
@@ -170,9 +227,13 @@ export const guestRoutes = new Hono<AuthedEnv>()
     if (id === intoId) return fail(c, 400, 'same_guest', 'Pick a different record to keep.');
     const [dup, keep] = await Promise.all([db.select().from(guests).where(eq(guests.id, id)).get(), db.select().from(guests).where(eq(guests.id, intoId)).get()]);
     if (!dup || dup.mergedInto || !keep || keep.mergedInto) return fail(c, 404, 'not_found', 'Guest not found.');
+    const apart = await db.select().from(guestsNotSame).where(or(eq(guestsNotSame.guestA, dup.id), eq(guestsNotSame.guestB, dup.id)));
+    // Whoever the duplicate was said to be different from is different from the kept record too.
+    const others = apart.map((p) => (p.guestA === dup.id ? p.guestB : p.guestA)).filter((other) => other !== keep.id);
     await db.batch([
       db.update(bookings).set({ guestId: keep.id }).where(eq(bookings.guestId, dup.id)),
       db.update(voucherSales).set({ guestId: keep.id }).where(eq(voucherSales.guestId, dup.id)),
+      db.update(homeTrips).set({ guestId: keep.id }).where(eq(homeTrips.guestId, dup.id)),
       // Keep whatever the kept record lacks.
       db
         .update(guests)
@@ -181,9 +242,20 @@ export const guestRoutes = new Hono<AuthedEnv>()
           address: keep.address ?? dup.address,
           statutoryType: keep.statutoryIdNo ? keep.statutoryType : dup.statutoryType,
           statutoryIdNo: keep.statutoryIdNo ?? dup.statutoryIdNo,
+          // An Unpaid Cancellation stays warned about until the Super Admin clears it.
+          unpaidFlagAt: keep.unpaidFlagAt ?? dup.unpaidFlagAt,
+          unpaidFlagNote: keep.unpaidFlagAt ? keep.unpaidFlagNote : dup.unpaidFlagNote,
         })
         .where(eq(guests.id, keep.id)),
-      db.update(guests).set({ mergedInto: keep.id }).where(eq(guests.id, dup.id)),
+      db
+        .update(guests)
+        .set({ mergedInto: keep.id, unpaidFlagAt: null, unpaidFlagNote: null })
+        .where(or(eq(guests.id, dup.id), eq(guests.mergedInto, dup.id))),
+      db.delete(guestsNotSame).where(or(eq(guestsNotSame.guestA, dup.id), eq(guestsNotSame.guestB, dup.id))),
+      ...others.map((other) => {
+        const [guestA, guestB] = guestPair(keep.id, other);
+        return db.insert(guestsNotSame).values({ guestA, guestB, createdAt: nowIso(), createdBy: c.var.user.id }).onConflictDoNothing();
+      }),
       auditInsert(db, { actorUserId: c.var.user.id, action: 'guest.merge', entity: 'guest', entityId: keep.id, before: dup, after: { mergedInto: keep.id } }),
     ]);
     return c.json({ ok: true });

@@ -1,7 +1,9 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { z } from 'zod';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
-import { businessDayOf, DEFAULT_REGULAR_RULE, properName, visitStats, type RegularRule, type VisitStats } from '@spa/domain';
+import { businessDayOf, DEFAULT_REGULAR_RULE, guestMatch, phoneKey, properName, visitStats, type RegularRule, type VisitStats } from '@spa/domain';
 import { bookings, guests, payRules, sales } from '@spa/db';
+import { auditInsert } from './audit';
 import { nowIso } from './time';
 
 type Db = DrizzleD1Database;
@@ -36,12 +38,38 @@ export async function visitStatsFor(db: Db, ids?: readonly string[]): Promise<Ma
   return out;
 }
 
-export type GuestChoice = { guestId?: string | null; saveGuest?: boolean; name: string | null; phone: string | null };
+/** How a Booking, Home Service or Voucher sale says who the Guest is. */
+export const guestPick = {
+  /** A picked Guest Record; its name and phone are copied. */
+  guestId: z.string().min(1).nullable().optional(),
+  /** Save the typed name (and phone) as a new Guest Record. */
+  saveGuest: z.boolean().optional(),
+  /** The desk asked: not the same person as the saved Guest with this name or phone. */
+  differentGuest: z.boolean().optional(),
+  /** Keep the typed phone on the picked Guest Record. */
+  savePhone: z.boolean().optional(),
+};
+
+export type GuestChoice = { guestId?: string | null; saveGuest?: boolean; differentGuest?: boolean; savePhone?: boolean; name: string | null; phone: string | null };
+
+/** Saved Guests with this name or phone, who may be the same person. */
+export async function sameGuests(db: Db, typed: { name: string | null; phone: string | null }): Promise<GuestRow[]> {
+  const saved = await db.select().from(guests).where(isNull(guests.mergedInto));
+  return saved.filter((g) => guestMatch(g, typed));
+}
+
+/** Why a new Guest Record is not saved yet, or null: someone saved has this name or phone, and nobody said they are different people. */
+export async function sameGuestProblem(db: Db, typed: { name: string | null; phone: string | null }): Promise<string | null> {
+  const [g, ...more] = await sameGuests(db, typed);
+  if (!g) return null;
+  return `There ${more.length ? `are already ${more.length + 1} Guest Records` : 'is already a Guest Record'} with this name or phone: ${g.name}${g.phone ? ` (${g.phone})` : ''}${more.length ? ' and others' : ''}. Pick the saved guest, or say this is a different one.`;
+}
 
 /**
  * Who a Booking or Voucher sale is for. A picked Guest Record wins and its name
- * and phone are copied; `saveGuest` makes a new record from the typed name.
- * Returns the insert to run in the same batch, if any.
+ * and phone are copied; `saveGuest` makes a new record from the typed name, once
+ * the desk has said it is not a saved Guest with the same name or phone.
+ * Returns what to write in the same batch, before anything points at the record.
  */
 export async function resolveGuest(db: Db, typed: GuestChoice, actor: string) {
   // Names are kept with each word capitalized, whatever was typed.
@@ -52,18 +80,27 @@ export async function resolveGuest(db: Db, typed: GuestChoice, actor: string) {
       .from(guests)
       .where(and(eq(guests.id, choice.guestId), isNull(guests.mergedInto)))
       .get();
-    if (!g) return { ok: false, problem: 'That Guest Record is not found.' } as const;
-    return { ok: true, guestId: g.id, name: g.name, phone: choice.phone || g.phone, insert: null } as const;
+    if (!g) return { ok: false, status: 400, code: 'unknown_guest', problem: 'That Guest Record is not found.' } as const;
+    const newPhone = choice.savePhone && phoneKey(choice.phone) && choice.phone !== g.phone ? choice.phone : null;
+    const writes = newPhone
+      ? [
+          db.update(guests).set({ phone: newPhone }).where(eq(guests.id, g.id)),
+          auditInsert(db, { actorUserId: actor, action: 'guest.update', entity: 'guest', entityId: g.id, before: { phone: g.phone }, after: { phone: newPhone } }),
+        ]
+      : [];
+    return { ok: true, guestId: g.id, name: g.name, phone: choice.phone || g.phone, writes } as const;
   }
   if (choice.saveGuest && choice.name) {
+    const problem = choice.differentGuest ? null : await sameGuestProblem(db, choice);
+    if (problem) return { ok: false, status: 409, code: 'same_guest', problem } as const;
     const id = crypto.randomUUID();
     return {
       ok: true,
       guestId: id,
       name: choice.name,
       phone: choice.phone,
-      insert: db.insert(guests).values({ id, name: choice.name, phone: choice.phone, createdAt: nowIso(), createdBy: actor }),
+      writes: [db.insert(guests).values({ id, name: choice.name, phone: choice.phone, createdAt: nowIso(), createdBy: actor })],
     } as const;
   }
-  return { ok: true, guestId: null, name: choice.name, phone: choice.phone, insert: null } as const;
+  return { ok: true, guestId: null, name: choice.name, phone: choice.phone, writes: [] } as const;
 }

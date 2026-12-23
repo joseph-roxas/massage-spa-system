@@ -30,7 +30,7 @@ const preview = async (c: Client) => json<Preview>(await c.get(`/days/${today()}
 const openToday = (c: Client) => c.post('/cash-outs', { category: 'petty_cash', amount: 100, purpose: 'Open the day' });
 
 async function book(desk: Client, lines: { guestName: string; serviceId: string; therapistId: string; extraSteps?: number }[], extra: Record<string, unknown> = {}) {
-  const res = await desk.post('/home-trips', { scheduledAt: inMinutes(60), contactName: 'Ana Cruz', contactPhone: '0917 000 0000', address: 'Unit 5, Sample Tower', saveGuest: true, lines, ...extra });
+  const res = await desk.post('/home-trips', { scheduledAt: inMinutes(60), contactName: 'Ana Cruz', contactPhone: '0917 000 0000', address: 'Unit 5, Sample Tower', saveGuest: true, differentGuest: true, lines, ...extra });
   expect(res.status).toBe(201);
   return (await json<{ id: string }>(res)).id;
 }

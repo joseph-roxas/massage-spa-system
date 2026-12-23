@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_REGULAR_RULE, maskId, visitStats } from './guests';
+import { duplicateGroups, guestMatch, phoneKey, DEFAULT_REGULAR_RULE, maskId, visitStats } from './guests';
 
 describe('Guest Visits', () => {
   it('counts each Business Day once and finds the last Visit', () => {
@@ -25,5 +25,35 @@ describe('Guest Visits', () => {
   it('masks a saved ID to its last four characters', () => {
     expect(maskId('SC-2019 004821')).toBe('••••4821');
     expect(maskId(null)).toBeNull();
+  });
+});
+
+describe('guestMatch', () => {
+  const g = (name: string | null, phone: string | null = null) => ({ name, phone });
+
+  it('compares names without capitals, accents or extra spaces', () => {
+    expect(guestMatch(g('Ana  Peña '), g('ana pena'))).toEqual({ name: true, phone: false });
+    expect(guestMatch(g('Ana'), g('Ana Cruz'))).toBeNull();
+    expect(guestMatch(g(null), g(''))).toBeNull();
+  });
+
+  it('compares phones however they are written', () => {
+    for (const p of ['0917 555 0101', '+63 917-555-0101', '639175550101', '9175550101']) expect(phoneKey(p)).toBe('9175550101');
+    expect(guestMatch(g('Ana', '09175550101'), g('Ben', '+63 917 555 0101'))).toEqual({ name: false, phone: true });
+    // Too short to tell anyone apart.
+    expect(guestMatch(g('Ana', '0917'), g('Ben', '0917'))).toBeNull();
+  });
+});
+
+describe('duplicateGroups', () => {
+  const a = { id: 'a', name: 'Ana Cruz', phone: '0917 555 0101' };
+  const b = { id: 'b', name: 'ana cruz', phone: null };
+  const c = { id: 'c', name: 'A. Cruz', phone: '+639175550101' };
+  const d = { id: 'd', name: 'Ben Lim', phone: null };
+
+  it('groups the same name or phone, less those said to be different people', () => {
+    expect(duplicateGroups([a, b, c, d], [])).toEqual([[a, b, c]]);
+    expect(duplicateGroups([a, b, c, d], [['b', 'a'], ['b', 'c']])).toEqual([[a, c]]);
+    expect(duplicateGroups([a, b, c, d], [['a', 'b'], ['c', 'a']])).toEqual([]);
   });
 });

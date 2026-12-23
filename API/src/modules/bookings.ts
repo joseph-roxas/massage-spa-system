@@ -8,7 +8,7 @@ import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { openDayFor, openDays } from '../lib/business-days';
 import { activeBookingsFor, bookingSpan, closeMissedBookings, frontDeskState, holdSpan, isNamedReservation, reservedSpansExcept, type BookingRow } from '../lib/front-desk';
-import { resolveGuest, visitStatsFor } from '../lib/guests';
+import { guestPick, resolveGuest, visitStatsFor } from '../lib/guests';
 import { fail, invalidInput } from '../lib/http';
 import { priceTopUp } from '../lib/top-ups';
 import { homeHolds } from '../lib/home';
@@ -30,10 +30,7 @@ const bookingFields = z.object({
   serviceId: z.string().min(1),
   guestName: optionalText(80),
   guestPhone: optionalText(30),
-  /** A picked Guest Record; its name and phone are copied onto the Booking. */
-  guestId: z.string().min(1).nullable().optional(),
-  /** Save the typed name (and phone) as a new Guest Record. */
-  saveGuest: z.boolean().optional(),
+  ...guestPick,
   requestedTherapistId: z.string().min(1).nullable().optional(),
   notes: optionalText(300),
 });
@@ -277,8 +274,8 @@ export const bookingRoutes = new Hono<AuthedEnv>()
       const blocked = await openDayFor(c, businessDayOf(new Date(now)));
       if (blocked) return blocked;
     }
-    const guest = await resolveGuest(db, { guestId: input.guestId, saveGuest: input.saveGuest, name: input.guestName ?? null, phone: input.guestPhone ?? null }, c.var.user.id);
-    if (!guest.ok) return fail(c, 400, 'unknown_guest', guest.problem);
+    const guest = await resolveGuest(db, { ...input, name: input.guestName ?? null, phone: input.guestPhone ?? null }, c.var.user.id);
+    if (!guest.ok) return fail(c, guest.status, guest.code, guest.problem);
     const id = crypto.randomUUID();
     const row = {
       id,
@@ -300,7 +297,7 @@ export const bookingRoutes = new Hono<AuthedEnv>()
       ? topUpStepPrices(input.extraSteps, extra.price, extra.hourPrice).map((price) => ({ id: crypto.randomUUID(), bookingId: id, minutes: TOP_UP_STEP_MIN, price, part: extra.part, createdAt: now, createdBy: c.var.user.id }))
       : [];
     // The new Guest Record goes in first so the Booking can point at it.
-    const statements = [...(guest.insert ? [guest.insert] : []), db.insert(bookings).values(row), ...(topUps.length ? [db.insert(bookingTopUps).values(topUps)] : [])];
+    const statements = [...guest.writes, db.insert(bookings).values(row), ...(topUps.length ? [db.insert(bookingTopUps).values(topUps)] : [])];
     await db.batch(statements as [(typeof statements)[number], ...typeof statements]);
     return c.json({ id, guestId: guest.guestId }, 201);
   })
@@ -346,8 +343,8 @@ export const bookingRoutes = new Hono<AuthedEnv>()
 
     const blocked = await openDayFor(c, today);
     if (blocked) return blocked;
-    const guest = await resolveGuest(db, { guestId: input.guestId, saveGuest: input.saveGuest, name: input.guestName ?? null, phone: input.guestPhone ?? null }, c.var.user.id);
-    if (!guest.ok) return fail(c, 400, 'unknown_guest', guest.problem);
+    const guest = await resolveGuest(db, { ...input, name: input.guestName ?? null, phone: input.guestPhone ?? null }, c.var.user.id);
+    if (!guest.ok) return fail(c, guest.status, guest.code, guest.problem);
     const id = crypto.randomUUID();
     const row = {
       id,
@@ -374,7 +371,7 @@ export const bookingRoutes = new Hono<AuthedEnv>()
       ? topUpStepPrices(input.extraSteps, extra.price, extra.hourPrice).map((price) => ({ id: crypto.randomUUID(), bookingId: id, minutes: TOP_UP_STEP_MIN, price, part: extra.part, createdAt: now, createdBy: c.var.user.id }))
       : [];
     const statements = [
-      ...(guest.insert ? [guest.insert] : []),
+      ...guest.writes,
       db.insert(bookings).values(row),
       ...(topUps.length ? [db.insert(bookingTopUps).values(topUps)] : []),
       auditInsert(db, { actorUserId: c.var.user.id, action: 'booking.late_entry', entity: 'booking', entityId: id, after: { startedAt: input.startedAt, finishedAt: input.finishedAt, therapistId: input.therapistId, roomId: room.id } }),
@@ -466,16 +463,16 @@ export const bookingRoutes = new Hono<AuthedEnv>()
     let serviceChanged = false;
     if (input.guestName !== undefined) changes.guestName = input.guestName;
     if (input.guestPhone !== undefined) changes.guestPhone = input.guestPhone;
-    let newGuest = null;
+    let guestWrites: Extract<Awaited<ReturnType<typeof resolveGuest>>, { ok: true }>['writes'] = [];
     if (input.guestId !== undefined || input.saveGuest) {
       const guest = await resolveGuest(
         db,
-        { guestId: input.guestId, saveGuest: input.saveGuest, name: changes.guestName ?? booking.guestName, phone: changes.guestPhone ?? booking.guestPhone },
+        { ...input, name: changes.guestName ?? booking.guestName, phone: changes.guestPhone ?? booking.guestPhone },
         c.var.user.id,
       );
-      if (!guest.ok) return fail(c, 400, 'unknown_guest', guest.problem);
+      if (!guest.ok) return fail(c, guest.status, guest.code, guest.problem);
       Object.assign(changes, { guestId: guest.guestId, guestName: guest.name, guestPhone: guest.phone });
-      newGuest = guest.insert;
+      guestWrites = guest.writes;
     }
     if (input.notes !== undefined) changes.notes = input.notes;
     if (input.requestedTherapistId !== undefined) changes.requestedTherapistId = input.requestedTherapistId;
@@ -499,7 +496,7 @@ export const bookingRoutes = new Hono<AuthedEnv>()
     // The new Guest Record goes in first so the Booking can point at it.
     await db.batch([
       auditInsert(db, { actorUserId: c.var.user.id, action: 'booking.update', entity: 'booking', entityId: booking.id, before: booking, after: { ...changes, guestAsked: input.guestAsked }, reason: input.reason }),
-      ...(newGuest ? [newGuest] : []),
+      ...guestWrites,
       // Added time belonged to the old Service.
       ...(serviceChanged ? [db.delete(bookingTopUps).where(eq(bookingTopUps.bookingId, booking.id))] : []),
       db.update(bookings).set(changes).where(eq(bookings.id, booking.id)),
@@ -508,7 +505,7 @@ export const bookingRoutes = new Hono<AuthedEnv>()
   })
 
   /** Links a Guest Record at any point before or after checkout, e.g. a walk-in who gives their name at the counter. */
-  .put('/bookings/:id/guest', zValidator('json', z.object({ guestId: z.string().min(1).nullable(), saveGuest: z.boolean().optional(), guestName: optionalText(80), guestPhone: optionalText(30) }), invalidInput), async (c) => {
+  .put('/bookings/:id/guest', zValidator('json', z.object({ ...guestPick, guestId: z.string().min(1).nullable(), guestName: optionalText(80), guestPhone: optionalText(30) }), invalidInput), async (c) => {
     const db = c.var.db;
     const booking = await loadBooking(c);
     if (!booking) return fail(c, 404, 'not_found', 'Booking not found.');
@@ -516,14 +513,14 @@ export const bookingRoutes = new Hono<AuthedEnv>()
     const input = c.req.valid('json');
     const guest = await resolveGuest(
       db,
-      { guestId: input.guestId, saveGuest: input.saveGuest, name: input.guestName ?? booking.guestName, phone: input.guestPhone ?? booking.guestPhone },
+      { ...input, name: input.guestName ?? booking.guestName, phone: input.guestPhone ?? booking.guestPhone },
       c.var.user.id,
     );
-    if (!guest.ok) return fail(c, 400, 'unknown_guest', guest.problem);
+    if (!guest.ok) return fail(c, guest.status, guest.code, guest.problem);
     const changes = { guestId: guest.guestId, guestName: guest.name, guestPhone: guest.phone };
     await db.batch([
       auditInsert(db, { actorUserId: c.var.user.id, action: 'booking.guest', entity: 'booking', entityId: booking.id, before: { guestId: booking.guestId }, after: changes }),
-      ...(guest.insert ? [guest.insert] : []),
+      ...guest.writes,
       db.update(bookings).set(changes).where(eq(bookings.id, booking.id)),
     ]);
     return c.json({ guestId: guest.guestId });

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, SearchInput, td, th } from '../components/ui';
 import { useCan } from '../lib/auth';
 import { longDate } from '../lib/format';
+import { ApiError } from '../lib/api';
 import { useGuestPage, type GuestListed } from '../lib/guests';
 import { useAgencies, usePhonebookAction, useStaffContacts, useVendorContacts, type Agency, type VendorContact } from '../lib/phonebook';
 
@@ -133,6 +134,14 @@ function GuestsTab({ q }: { q: string }) {
   const [editing, setEditing] = useState<string | null>(null);
   const rows = data?.guests ?? [];
   const close = () => (act.reset(), setEditing(null));
+  const add = (body: Record<string, unknown>) =>
+    act.mutate(
+      { path: '/guests', body },
+      {
+        onSuccess: close,
+        onError: (err) => err instanceof ApiError && err.code === 'same_guest' && confirm(`${err.message}\n\nSave a new record for a different guest?`) && add({ ...body, differentGuest: true }),
+      },
+    );
   const form = (g?: GuestListed) => (
     <EntryForm
       fields={GUEST_FIELDS}
@@ -140,7 +149,7 @@ function GuestsTab({ q }: { q: string }) {
       pending={act.isPending}
       error={act.error}
       onDone={close}
-      submit={(body) => act.mutate(g ? { path: `/guests/${g.id}`, method: 'PATCH', body } : { path: '/guests', body }, { onSuccess: close })}
+      submit={(body) => (g ? act.mutate({ path: `/guests/${g.id}`, method: 'PATCH', body }, { onSuccess: close }) : add(body))}
     />
   );
   return (

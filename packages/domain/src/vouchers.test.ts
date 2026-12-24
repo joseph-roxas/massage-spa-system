@@ -13,6 +13,10 @@ describe('voucherOrder', () => {
   ])('buying %i earns %i free', (qty, free) => {
     expect(voucherOrder(pesos(500), qty)).toEqual({ paid: qty, free, total: pesos(500 * qty) });
   });
+
+  it('gives no free Standard cards', () => {
+    expect(voucherOrder(pesos(700), 10, true)).toEqual({ paid: 10, free: 0, total: pesos(7000) });
+  });
 });
 
 describe('serials', () => {

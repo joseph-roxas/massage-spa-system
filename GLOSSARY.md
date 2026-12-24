@@ -253,8 +253,12 @@ The Promo giving 10% off Swedish Massage (1hr) when the Service starts within it
 A serial-numbered, non-expiring prepaid entitlement to one specific Service, redeemable once by whoever presents the serial, only at this branch. Sold at that Service's Regular Price to a buyer, who is a Guest with a Guest Record. The Receptionist only sells serials she has Received through a Voucher Endorsement, picking each one herself.
 _Avoid_: Gift certificate, GC
 
+**Standard Voucher**:
+A Voucher on a card with no Service printed on it. The Service or combo is chosen when it is sold, at that Service's Regular Price, and cannot change after. It earns no free Vouchers, however many are bought. In every other way it is a Voucher.
+_Avoid_: Generic voucher, blank card, open voucher
+
 **Voucher Serial**:
-The number printed on a Voucher card: branch code, Service code and a 4-digit counter, e.g. NTL-SM-0271 (Nuat Thai Lawaan, Swedish Massage, card 271). The Service code fixes which Service the card is for.
+The number printed on a Voucher card: branch code, Service code and a 4-digit counter, e.g. NTL-SM-0271 (Nuat Thai Lawaan, Swedish Massage, card 271). The Service code fixes which Service the card is for; a Standard Voucher's code, e.g. NTL-GV, names none.
 _Avoid_: Voucher number, code
 
 **Voucher Endorsement**:
@@ -269,7 +273,7 @@ A Voucher sold and used before Go-live, marked so by the Super Admin. It has no 
 _Avoid_: Old redemption
 
 **Voucher Bundle**:
-Vouchers bought together for the same Service, where every five paid earn one free (5+1). The free ones are whichever of the Bundle's Vouchers are redeemed last, not a particular serial.
+Vouchers bought together for the same Service, where every five paid earn one free (5+1). Not for Standard Vouchers. The free ones are whichever of the Bundle's Vouchers are redeemed last, not a particular serial.
 
 **FOC (Free of Charge)**:
 A Service the Guest pays nothing for at the time of service. Is either a Prepaid FOC or a Real FOC.

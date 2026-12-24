@@ -600,7 +600,7 @@ describe('vouchers', () => {
     const sold = await json<Issued>(await sell(desk, 'thai-60', 1, [serial!]));
     const wrong = await desk.post('/sales/quote', { bookingId: swedish, voucherSerial: serial });
     expect(wrong.status).toBe(409);
-    expect((await json<{ message: string }>(wrong)).message).toMatch(/different service/);
+    expect((await json<{ message: string }>(wrong)).message).toMatch(/is for Thai/);
 
     const thai = await served(desk, t, 'thai-60');
     const { id } = await json<{ id: string }>(await desk.post('/sales', { bookingId: thai, voucherSerial: serial, payments: [] }));
@@ -610,6 +610,77 @@ describe('vouchers', () => {
 
     // A sale whose Voucher is used can no longer be cancelled.
     expect((await desk.post(`/voucher-sales/${sold.id}/void`, { reason: 'mistake' })).status).toBe(409);
+  });
+
+  it('sells a Standard card for any Service or combo at its Regular Price, with no 5+1', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    type Card = { serial: string; serviceId: string | null; serviceName: string | null; isStandard: boolean; status: string };
+    const card = async (serial: string) => json<Card>(await desk.get(`/vouchers/${serial}`));
+    const sellStandard = (serviceId: string, serials: string[], amount: number) =>
+      desk.post('/voucher-sales', { serviceId, standard: true, qty: serials.length, serials, buyerName: 'Ana Cruz', payments: cash(amount) });
+
+    // The same card numbers as a Service's own cards: only the code differs.
+    const [printed] = await cardsAtShop(admin, desk, 'swedish-60', 1, 1);
+    const range = { serviceId: null, fromNo: 1, toNo: 8, endorsedOn: today() };
+    expect((await desk.post('/voucher-endorsements', range)).status).toBe(403);
+    const { id } = await json<{ id: string }>(await admin.post('/voucher-endorsements', range));
+    expect((await admin.post('/voucher-endorsements', range)).status).toBe(409);
+    const { endorsements } = await json<{ endorsements: { id: string; serviceName: string; firstSerial: string }[] }>(await desk.get('/voucher-endorsements'));
+    expect(endorsements.find((e) => e.id === id)).toMatchObject({ serviceName: 'Standard', firstSerial: 'NTL-GV-0001' });
+    const board = await json<{ toReceive: { voucherRanges: unknown[] } }>(await desk.get('/front-desk'));
+    expect(board.toReceive.voucherRanges).toEqual([{ serviceName: 'Standard', cards: 8 }]);
+    expect((await desk.post(`/voucher-endorsements/${id}/receive`, {})).status).toBe(200);
+
+    const { vouchers } = await json<{ vouchers: Card[] }>(await desk.get('/vouchers?standard=1&status=in_shop'));
+    expect(vouchers).toHaveLength(8);
+    expect(vouchers[0]).toMatchObject({ serial: 'NTL-GV-0001', serviceId: null, serviceName: null, isStandard: true });
+    const serials = vouchers.map((v) => v.serial);
+    const counts = async () => (await json<{ counts: { serviceId: string | null; count: number }[] }>(await desk.get('/vouchers/unsold-counts'))).counts;
+    expect(await counts()).toEqual(expect.arrayContaining([{ serviceId: null, count: 8 }, { serviceId: 'swedish-60', count: 1 }]));
+
+    // The two kinds of cards are not mixed up.
+    expect((await sell(desk, 'swedish-60', 1, [serials[0]!])).status).toBe(409);
+    expect((await sellStandard('swedish-60', [printed!], 50000)).status).toBe(409);
+    expect((await sellStandard('no-such-service', [serials[0]!], 50000)).status).toBe(400);
+
+    // Six paid, none free. Foot Massage has no cards of its own, yet a Standard one can be sold for it.
+    const six = await json<Issued>(await sellStandard('swedish-60', serials.slice(0, 6), 300000));
+    expect(six).toMatchObject({ total: 300000, serials: serials.slice(0, 6) });
+    const foot = await json<Issued>(await sellStandard('foot-60', [serials[6]!], 45000));
+    const combo = await json<Issued>(await sellStandard('c1', [serials[7]!], 70000));
+    expect([foot.total, combo.total]).toEqual([45000, 70000]);
+    expect(await card(serials[7]!)).toMatchObject({ serviceId: 'c1', status: 'unused' });
+
+    // Swedish card 2 can still be endorsed though Standard card 2 was sold for a Swedish.
+    expect((await admin.post('/voucher-endorsements', { ...range, serviceId: 'swedish-60', fromNo: 2, toNo: 2 })).status).toBe(201);
+    expect((await admin.post('/voucher-endorsements', { ...range, fromNo: 2, toNo: 2 })).status).toBe(409);
+
+    // Cancelled the same day, the card can be sold for something else.
+    expect((await desk.post(`/voucher-sales/${combo.id}/void`, { reason: 'picked the wrong combo' })).status).toBe(200);
+    expect(await card(serials[7]!)).toMatchObject({ serviceId: null, status: 'in_shop' });
+    expect((await sellStandard('c2', [serials[7]!], 100000)).status).toBe(201);
+
+    // Used only for what it was sold for; the message says what that is. The last of six is paid for, not a Real FOC.
+    const t = await therapist(admin);
+    const swedish = await served(desk, t);
+    const wrong = await desk.post('/sales/quote', { bookingId: swedish, voucherSerial: serials[7] });
+    expect((await json<{ message: string }>(wrong)).message).toContain('is for Swedish + body scrub');
+    await env.DB.prepare(`UPDATE vouchers SET status = 'redeemed', redeemed_at = '2026-01-01T00:00:00Z' WHERE voucher_sale_id = ? AND serial <> ?`).bind(six.id, serials[0]).run();
+    const quote = await json<{ voucherBundle: Bundle }>(await desk.post('/sales/quote', { bookingId: swedish, voucherSerial: serials[0] }));
+    expect(quote.voucherBundle.thisIsFree).toBe(false);
+    expect((await desk.post('/sales', { bookingId: swedish, voucherSerial: serials[0], payments: [] })).status).toBe(201);
+  });
+
+  it('keeps the Standard card code apart from every Service’s', async () => {
+    const admin = await loggedIn('super_admin');
+    const setCode = (prefix: string) => admin.send('PUT', '/settings/pay-rules/standard_voucher', { value: { prefix } });
+    expect((await setCode('NTL-SM')).status).toBe(409);
+    expect((await setCode('')).status).toBe(400);
+    expect((await setCode('ntl-any')).status).toBe(200);
+    expect((await json<{ standardPrefix: string }>(await admin.get('/vouchers/unsold-counts'))).standardPrefix).toBe('NTL-ANY');
+    expect((await admin.send('PATCH', '/catalogue/services/foot-60', { voucherPrefix: 'NTL-ANY' })).status).toBe(409);
+    expect((await setCode('NTL-GV')).status).toBe(200);
   });
 
   it('refuses Services not sold as Vouchers, and payments that do not match', async () => {

@@ -6,7 +6,7 @@ import { useServices } from '../lib/catalogue';
 import { longDate, peso, todayManila } from '../lib/format';
 import { ApiError } from '../lib/api';
 import { useDayAction } from '../lib/sales';
-import { useEndorsements, useUnsoldCounts, useVoucherPage, useVoucherSales, VOUCHER_STATUS_LABELS } from '../lib/vouchers';
+import { STANDARD, useEndorsements, useUnsoldCounts, useVoucherPage, useVoucherSales, VOUCHER_STATUS_LABELS } from '../lib/vouchers';
 import { SellVouchersDialog } from './front-desk/SellVouchersDialog';
 
 const STATUS_TONE = { in_shop: 'amber', unused: 'teal', redeemed: 'stone', used_before_golive: 'stone', voided: 'red' } as const;
@@ -75,13 +75,14 @@ function EndorseForm({ onDone }: { onDone: () => void }) {
   const [toNo, setToNo] = useState('');
   const [endorsedOn, setEndorsedOn] = useState(todayManila());
   const [note, setNote] = useState('');
-  const service = services.find((s) => s.id === serviceId);
+  const standardPrefix = useUnsoldCounts().data?.standardPrefix;
+  const prefix = serviceId === STANDARD ? standardPrefix : services.find((s) => s.id === serviceId)?.voucherPrefix;
   const count = Number(toNo) - Number(fromNo) + 1;
 
   function submit(e: FormEvent) {
     e.preventDefault();
     save.mutate(
-      { path: '/voucher-endorsements', body: { serviceId, fromNo: Number(fromNo), toNo: Number(toNo), endorsedOn, note: note || undefined } },
+      { path: '/voucher-endorsements', body: { serviceId: serviceId === STANDARD ? null : serviceId, fromNo: Number(fromNo), toNo: Number(toNo), endorsedOn, note: note || undefined } },
       { onSuccess: onDone },
     );
   }
@@ -92,9 +93,10 @@ function EndorseForm({ onDone }: { onDone: () => void }) {
       <p className="text-sm text-stone-600">Cards you hand to the shop. The receptionist confirms receipt before they can be sold.</p>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="col-span-2">
-          <Field label="Service">
+          <Field label="Cards">
             <Select required value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
               <option value="">Choose…</option>
+              <option value={STANDARD}>{standardPrefix ?? '…'} · Standard, any service or combo</option>
               {services.map((s) => (
                 <option key={s.id} value={s.id} disabled={!s.voucherPrefix}>
                   {s.voucherPrefix ?? 'No voucher code'} · {s.name}
@@ -120,10 +122,10 @@ function EndorseForm({ onDone }: { onDone: () => void }) {
           </Field>
         </div>
       </div>
-      {service?.voucherPrefix && count > 0 && (
+      {prefix && count > 0 && (
         <p className="text-sm text-stone-600">
-          {count} card{count === 1 ? '' : 's'}: <span className="font-mono">{service.voucherPrefix}-{fromNo.padStart(4, '0')}</span> to{' '}
-          <span className="font-mono">{service.voucherPrefix}-{toNo.padStart(4, '0')}</span>
+          {count} card{count === 1 ? '' : 's'}: <span className="font-mono">{prefix}-{fromNo.padStart(4, '0')}</span> to{' '}
+          <span className="font-mono">{prefix}-{toNo.padStart(4, '0')}</span>
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
@@ -244,12 +246,11 @@ function CountForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Unsold cards at the shop, per service. */
+/** Unsold cards at the shop, per service, and the Standard ones. */
 function InShop() {
   const services = useVoucherServices();
   const unsold = useUnsoldCounts();
-  const countOf = (serviceId: string) => (unsold.data ? (unsold.data.counts.find((c) => c.serviceId === serviceId)?.count ?? 0) : '…');
-  if (!services.length) return null;
+  const countOf = (serviceId: string | null) => (unsold.data ? (unsold.data.counts.find((c) => c.serviceId === serviceId)?.count ?? 0) : '…');
   return (
     <Card title="Unsold cards at the shop">
       {unsold.error && <Alert>{unsold.error.message}</Alert>}
@@ -260,6 +261,9 @@ function InShop() {
             <span className="font-semibold tabular-nums">{countOf(s.id)}</span>
           </span>
         ))}
+        <span>
+          <span className="font-mono text-stone-500">{unsold.data?.standardPrefix ?? '…'}</span> Standard: <span className="font-semibold tabular-nums">{countOf(null)}</span>
+        </span>
       </div>
     </Card>
   );
@@ -407,6 +411,7 @@ export function VouchersPage() {
           <SearchInput aria-label="Serial number" placeholder="Serial number, e.g. NTLSM0271" value={filter.q} onChange={(e) => change({ q: e.target.value })} />
           <Select aria-label="Service" value={filter.serviceId} onChange={(e) => change({ serviceId: e.target.value })}>
             <option value="">Any service</option>
+            <option value={STANDARD}>Standard cards</option>
             {voucherServices.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -442,7 +447,9 @@ export function VouchersPage() {
                     <td className={`${td} font-mono`}>
                       {v.serial} {v.imported && v.isFree && <Badge tone="teal">Free</Badge>}
                     </td>
-                    <td className={td}>{v.serviceName}</td>
+                    <td className={td}>
+                      {v.serviceName ?? 'Chosen when sold'} {v.isStandard && <Badge>Standard</Badge>}
+                    </td>
                     <td className={td}>
                       {v.imported && 'Paper (before the system)'}
                       {v.soldOn && `${v.imported ? ' · ' : ''}${longDate(v.soldOn)}`}

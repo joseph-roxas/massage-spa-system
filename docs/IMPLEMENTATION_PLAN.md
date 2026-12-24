@@ -419,7 +419,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-23.** Everything up to §55 (`cr-36`) is merged and deployed; production health reports `0054_stock_returns`, and the next migration is `0055`. `cr-37` (§56) is built, not merged; it has migration `0055_guest_duplicates`, so the next after it is `0056`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-24.** Everything up to §56 (`cr-37`) is merged and deployed. Production health still reports `0054_stock_returns`, because `0055_guest_duplicates` does not change the version it shows; `0056` sets it. `cr-38` (§57, migration `0056`) is built, not merged; the next migration is `0057`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -458,13 +458,14 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-34` | §52 | `32d57c7` | none | yes (2026-12-22) |
 | `cr-35` | §53 | `c448310` | `0054` | yes (2026-12-22) |
 | `cr-36` | §54, §55 | `7ffb1f7` | none | yes (2026-12-23) |
-| `cr-37` | §56 | not merged | `0055` | no |
+| `cr-37` | §56 | `be87dc1` | `0055` | yes (2026-12-24) |
+| `cr-38` | §57 | not merged | `0056` | no |
 
 **Still to do, by date:**
 
 - Done by the owner, 2026-12-23: checked the date boxes on an iPad and an iPhone, went through the Low levels under Items & vendors (§53), and checked Payroll payments on production (§55).
 - Read Finance → Minimum wage what-if (under Reports before `cr-31`) on production with This year chosen: a single month with the year-end bonuses in it is not typical.
-- Owner, once `cr-37` is live: go through Guests → Possible duplicates (§56).
+- Owner, now that `cr-37` is live: go through Guests → Possible duplicates (§56).
 - January 2027, waiting for December's last payroll to be approved and released: recompute the 2026 13th Month Pay, and add 2026's Unused Leave to the payroll (§42).
 - Not decided: the open items in §13.
 
@@ -1661,7 +1662,7 @@ Asked by the owner on 2026-12-22, who could not find pay that was not paid from 
 
 ## 56. The same Guest saved twice (`cr-37`)
 
-**Status (2026-12-23).** Built on `cr-37`, from `main` `7ffb1f7`; not merged or deployed. Migration `0055_guest_duplicates` (next `0056`). 691 tests pass (348 domain, 343 API); typecheck, lint and build pass. Tried in the browser on made-up data: booking and walk-in at desktop and phone widths, Possible duplicates, and adding in the Phonebook. Home Service, Voucher sales and checkout use the same `GuestPicker` but were not tried by hand.
+**Status (2026-12-24).** Merged (`main` `be87dc1`) and deployed. Migration `0055_guest_duplicates` (next `0056`); health keeps saying `0054_stock_returns` until `0056` is live. 691 tests pass (348 domain, 343 API); typecheck, lint and build pass. Tried in the browser on made-up data: booking and walk-in at desktop and phone widths, Possible duplicates, and adding in the Phonebook. Voucher sales were tried with §57. Home Service and checkout use the same `GuestPicker` but were not tried by hand.
 
 Asked by the owner on 2026-12-23: the Guests page had many repeated names. The picker listed matches while typing, but saving a new record was the default and nothing warned about it.
 
@@ -1672,4 +1673,18 @@ Asked by the owner on 2026-12-23: the Guests page had many repeated names. The p
 5. **Merging left things behind.** It did not move Home Services or an Unpaid Cancellation, so the warning was lost. It now moves both, and the migration repairs merges already made. A record with only a Home Service can no longer be deleted; the delete used to fail.
 6. The Guests table scrolls in its own box on a phone, so it no longer widens the page.
 
-**Pick up here:** the owner merges and deploys; the migration runs on deploy. Then the owner goes through Possible duplicates.
+**Pick up here:** §57. The owner goes through Possible duplicates.
+
+## 57. Standard Vouchers (`cr-38`)
+
+**Status (2026-12-24).** Built on `cr-38`, from `main` `be87dc1`; not merged or deployed. Migration `0056_standard_vouchers` (next `0057`). 694 tests pass (349 domain, 345 API); typecheck, lint and build pass. Tried in the browser on made-up data: endorse, receive, sell, look up, cancel and the card code; the Sell form also at phone width. Using one at checkout is covered by tests only.
+
+Asked by the owner on 2026-12-24: vouchers for combos and other Services, on one plain card, without 5+1. The owner chose to have the Service picked when the card is sold, not when it is used, so the price always matches and there is no balance or difference to settle.
+
+1. **One stack of cards for everything.** `vouchers.is_standard`, with `service_id` empty until the sale sets it. Any offered Service or combo with a price can be sold on one, whether or not it is ticked "Sold as a voucher". One Service per sale.
+2. **No 5+1:** `voucherOrder(…, standard)` gives none free. Service cards keep it.
+3. **After the sale** it is like any Voucher: only for that Service, used once, no expiry; Commission, Royalty and reports are unchanged. The refusal at checkout now names what the card is for. Cancelling the sale the same day empties its Service again.
+4. **Card code** in Settings → Services (pay rule `standard_voucher`, `NTL-GV` to start). It can't be the same as a Service's code, checked both ways. An Endorsement with no Service is for Standard cards.
+5. **Migration.** Both `vouchers` and `voucher_endorsements` are rebuilt, since SQLite can't make a column optional. Both are copied before the old ones are dropped; checked on 736 made-up cards with foreign keys on.
+
+**Pick up here:** the owner merges `cr-38` and deploys; health should then report `0056_standard_vouchers`. Then: check the card code, print, and endorse the first range.

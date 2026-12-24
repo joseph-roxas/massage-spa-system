@@ -18,8 +18,10 @@ export type Voucher = {
   id: string;
   serial: string;
   cardNo: number | null;
-  serviceId: string;
-  serviceName: string;
+  /** Null for a Standard card not sold yet: its Service is chosen at the sale. */
+  serviceId: string | null;
+  serviceName: string | null;
+  isStandard: boolean;
   isFree: boolean;
   status: VoucherStatus;
   imported: boolean;
@@ -52,7 +54,8 @@ export type VoucherSale = {
 
 export type Endorsement = {
   id: string;
-  serviceId: string;
+  /** Null for Standard cards. */
+  serviceId: string | null;
   serviceName: string;
   fromNo: number;
   toNo: number;
@@ -75,7 +78,7 @@ export type VoucherBundle = {
   thisIsFree: boolean;
 };
 
-export const useVouchers = (filter: { q?: string; status?: VoucherStatus | ''; show?: VoucherListFilter | ''; serviceId?: string }, enabled = true) =>
+export const useVouchers = (filter: { q?: string; status?: VoucherStatus | ''; show?: VoucherListFilter | ''; serviceId?: string; standard?: boolean }, enabled = true) =>
   useQuery({
     queryKey: ['vouchers', filter],
     queryFn: () => {
@@ -84,15 +87,19 @@ export const useVouchers = (filter: { q?: string; status?: VoucherStatus | ''; s
       if (filter.status) params.set('status', filter.status);
       if (filter.show) params.set('show', filter.show);
       if (filter.serviceId) params.set('serviceId', filter.serviceId);
+      if (filter.standard) params.set('standard', '1');
       return api<{ vouchers: Voucher[] }>(`/vouchers?${params}`);
     },
     placeholderData: (prev) => prev,
     enabled,
   });
 
-/** Unsold cards at the shop, per Service; a Service with none is left out. */
+/** Stands for the Standard cards where a Service is picked. */
+export const STANDARD = 'standard';
+
+/** Unsold cards at the shop, per Service (null for Standard cards); a Service with none is left out. Also the Standard cards' code. */
 export const useUnsoldCounts = () =>
-  useQuery({ queryKey: ['vouchers', 'unsold-counts'], queryFn: () => api<{ counts: { serviceId: string; count: number }[] }>('/vouchers/unsold-counts') });
+  useQuery({ queryKey: ['vouchers', 'unsold-counts'], queryFn: () => api<{ counts: { serviceId: string | null; count: number }[]; standardPrefix: string }>('/vouchers/unsold-counts') });
 
 /** Look up a card: the matching cards, a page at a time. */
 export const useVoucherPage = (filter: { q: string; show: VoucherListFilter | ''; serviceId: string; page: number }) =>
@@ -102,7 +109,8 @@ export const useVoucherPage = (filter: { q: string; show: VoucherListFilter | ''
       const params = new URLSearchParams({ page: String(filter.page) });
       if (filter.q.trim()) params.set('q', filter.q.trim());
       if (filter.show) params.set('show', filter.show);
-      if (filter.serviceId) params.set('serviceId', filter.serviceId);
+      if (filter.serviceId === STANDARD) params.set('standard', '1');
+      else if (filter.serviceId) params.set('serviceId', filter.serviceId);
       return api<{ vouchers: Voucher[] } & Paging>(`/vouchers?${params}`);
     },
     placeholderData: (prev) => prev,

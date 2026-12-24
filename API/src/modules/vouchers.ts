@@ -26,11 +26,14 @@ import { guestPick, resolveGuest } from '../lib/guests';
 import { fail, invalidInput } from '../lib/http';
 import { nowIso } from '../lib/time';
 import { centavos, isoDate, todayInManila } from '../lib/validation';
+import { STANDARD_CARD, standardPrefix } from '../lib/vouchers';
 import { requireAuth, requireCapability } from '../auth/middleware';
 
 const sellBody = z.object({
   serviceId: z.string().min(1),
-  /** Vouchers paid for; every five earn a free one. */
+  /** Standard cards: the Service is chosen here, any Service or combo, with no 5+1. */
+  standard: z.boolean().default(false),
+  /** Vouchers paid for; every five earn a free one, except on Standard cards. */
   qty: z.number().int().min(1).max(50),
   /** Every card handed over, paid and free, each picked by the Receptionist. */
   serials: z.array(z.string().trim().min(3).max(40)).min(1).max(60),
@@ -46,7 +49,8 @@ const sellBody = z.object({
 
 const endorseBody = z
   .object({
-    serviceId: z.string().min(1),
+    /** Null for Standard cards. */
+    serviceId: z.string().min(1).nullable(),
     fromNo: z.number().int().min(1).max(9999),
     toNo: z.number().int().min(1).max(9999),
     endorsedOn: isoDate,
@@ -78,8 +82,11 @@ const reasonBody = z.object({ reason: z.string().trim().min(3, 'Give a short rea
 /** Matches a serial however it was typed: "ntl-sm 0271", "NTLSM0271". */
 const serialIs = (typed: string) => sql`replace(${vouchers.serial}, '-', '') = ${compactSerial(typed)}`;
 
-/** Card numbers already in the system for a Service, or covered by an Endorsement not yet received. */
-async function cardsTaken(db: AuthedEnv['Variables']['db'], serviceId: string, numbers: number[]): Promise<number[]> {
+/** Cards printed for one Service, or the Standard cards (null): a sold Standard card has a Service too, but its number is not from that Service's cards. */
+const printedFor = (serviceId: string | null) => (serviceId === null ? eq(vouchers.isStandard, true) : and(eq(vouchers.serviceId, serviceId), eq(vouchers.isStandard, false)));
+
+/** Card numbers already in the system for a Service's cards or the Standard ones, or covered by an Endorsement not yet received. */
+async function cardsTaken(db: AuthedEnv['Variables']['db'], serviceId: string | null, numbers: number[]): Promise<number[]> {
   const lo = numbers[0]!;
   const hi = numbers[numbers.length - 1]!;
   const wanted = new Set(numbers);
@@ -87,12 +94,12 @@ async function cardsTaken(db: AuthedEnv['Variables']['db'], serviceId: string, n
     db
       .select({ n: vouchers.cardNo })
       .from(vouchers)
-      .where(and(eq(vouchers.serviceId, serviceId), between(vouchers.cardNo, lo, hi))),
+      .where(and(printedFor(serviceId), between(vouchers.cardNo, lo, hi))),
     db
       .select({ fromNo: voucherEndorsements.fromNo, toNo: voucherEndorsements.toNo })
       .from(voucherEndorsements)
       .where(
-        and(eq(voucherEndorsements.serviceId, serviceId), isNull(voucherEndorsements.receivedAt), lte(voucherEndorsements.fromNo, hi), gte(voucherEndorsements.toNo, lo)),
+        and(serviceId === null ? isNull(voucherEndorsements.serviceId) : eq(voucherEndorsements.serviceId, serviceId), isNull(voucherEndorsements.receivedAt), lte(voucherEndorsements.fromNo, hi), gte(voucherEndorsements.toNo, lo)),
       ),
   ]);
   const taken = new Set(existing.map((r) => r.n!).filter((n) => wanted.has(n)));
@@ -134,19 +141,19 @@ export const voucherRoutes = new Hono<AuthedEnv>()
   .use('/voucher-endorsements', requireAuth, requireCapability('sales.manage'))
   .use('/voucher-endorsements/*', requireAuth, requireCapability('sales.manage'))
 
-  /** Sells the cards the Receptionist picked, at today's Regular Price; every five paid earn a free one. */
+  /** Sells the cards the Receptionist picked, at today's Regular Price; every five paid earn a free one, except on Standard cards. */
   .post('/voucher-sales', zValidator('json', sellBody, invalidInput), async (c) => {
     const input = c.req.valid('json');
     const db = c.var.db;
     const day = businessDayOf(new Date());
     const service = await db.select().from(services).where(eq(services.id, input.serviceId)).get();
-    if (!service?.active || !service.voucherEligible) return fail(c, 400, 'not_voucher_service', 'That service is not sold as a voucher.');
+    if (!service?.active || !(input.standard || service.voucherEligible)) return fail(c, 400, 'not_voucher_service', 'That service is not sold as a voucher.');
     const regular = effectiveOn(await db.select().from(servicePrices).where(eq(servicePrices.serviceId, service.id)), day);
     if (!regular) return fail(c, 409, 'no_price', 'This service has no price today. Ask the Super Admin to set one.');
     const blocked = await openDayFor(c, day);
     if (blocked) return blocked;
 
-    const order = voucherOrder(regular.regularPrice as Centavos, input.qty);
+    const order = voucherOrder(regular.regularPrice as Centavos, input.qty, input.standard);
     const picked = [...new Set(input.serials.map(compactSerial))];
     if (picked.length !== input.serials.length) return fail(c, 400, 'duplicate_serial', 'The same card is picked twice.');
     if (picked.length !== order.paid + order.free) {
@@ -159,7 +166,8 @@ export const voucherRoutes = new Hono<AuthedEnv>()
     for (const typed of picked) {
       const card = cards.find((v) => compactSerial(v.serial) === typed);
       if (!card) return fail(c, 409, 'unknown_serial', `No voucher card ${typed} has been received at the shop.`);
-      if (card.serviceId !== service.id) return fail(c, 409, 'wrong_service', `${card.serial} is for a different service.`);
+      if (card.isStandard !== input.standard) return fail(c, 409, 'wrong_card', card.isStandard ? `${card.serial} is a Standard card.` : `${card.serial} is not a Standard card.`);
+      if (!card.isStandard && card.serviceId !== service.id) return fail(c, 409, 'wrong_service', `${card.serial} is for a different service.`);
       if (card.status !== 'in_shop') return fail(c, 409, 'card_not_in_shop', `${card.serial} has already been sold or cancelled.`);
     }
     const lines = input.payments.map((p) => ({ ...p, amount: p.amount as Centavos }));
@@ -189,7 +197,7 @@ export const voucherRoutes = new Hono<AuthedEnv>()
       }),
       db
         .update(vouchers)
-        .set({ status: 'unused', voucherSaleId: id })
+        .set({ status: 'unused', voucherSaleId: id, serviceId: service.id })
         .where(
           and(
             inArray(
@@ -293,10 +301,10 @@ export const voucherRoutes = new Hono<AuthedEnv>()
     const { reason } = c.req.valid('json');
     await db.batch([
       db.update(voucherSales).set({ status: 'voided', voidReason: reason, voidedBy: c.var.user.id }).where(eq(voucherSales.id, row.id)),
-      // Numbered cards are unsold again; serials from before numbered cards stop working.
+      // Numbered cards are unsold again, and Standard ones have no Service again; serials from before numbered cards stop working.
       db
         .update(vouchers)
-        .set({ status: sql`case when ${vouchers.cardNo} is null then 'voided' else 'in_shop' end`, voucherSaleId: null })
+        .set({ status: sql`case when ${vouchers.cardNo} is null then 'voided' else 'in_shop' end`, voucherSaleId: null, serviceId: sql`case when ${vouchers.isStandard} then null else ${vouchers.serviceId} end` })
         .where(eq(vouchers.voucherSaleId, row.id)),
       auditInsert(db, { actorUserId: c.var.user.id, action: 'voucher_sale.void', entity: 'voucher_sale', entityId: row.id, before: row, reason }),
     ]);
@@ -313,25 +321,28 @@ export const voucherRoutes = new Hono<AuthedEnv>()
         /** A group of statuses, e.g. every sold card whether used or not. */
         show: z.enum(Object.keys(VOUCHER_LIST_FILTERS) as [VoucherListFilter, ...VoucherListFilter[]]).optional(),
         serviceId: z.string().min(1).optional(),
+        /** Standard cards only. */
+        standard: z.enum(['1']).optional(),
         /** 1-based; given, the list is paged. Selling and checkout ask for every match. */
         page: pageNo.optional(),
       }),
       invalidInput,
     ),
     async (c) => {
-      const { q, status, show, serviceId, page } = c.req.valid('query');
+      const { q, status, show, serviceId, standard, page } = c.req.valid('query');
       const match = and(
         q ? like(sql`replace(${vouchers.serial}, '-', '')`, `%${compactSerial(q)}%`) : undefined,
         status ? eq(vouchers.status, status) : undefined,
         show ? inArray(vouchers.status, [...VOUCHER_LIST_FILTERS[show].statuses]) : undefined,
         serviceId ? eq(vouchers.serviceId, serviceId) : undefined,
+        standard ? eq(vouchers.isStandard, true) : undefined,
       );
       const found = page ? await c.var.db.select({ n: count() }).from(vouchers).where(match).get() : undefined;
       const paging = page ? pageOf(found?.n ?? 0, page, CARDS_PAGE_SIZE) : undefined;
       const rows = await c.var.db
         .select({ voucher: vouchers, serviceName: services.name, buyerName: voucherSales.buyerName, soldOn: voucherSales.businessDay })
         .from(vouchers)
-        .innerJoin(services, eq(services.id, vouchers.serviceId))
+        .leftJoin(services, eq(services.id, vouchers.serviceId))
         .leftJoin(voucherSales, eq(voucherSales.id, vouchers.voucherSaleId))
         .where(match)
         .orderBy(asc(vouchers.serial))
@@ -349,21 +360,21 @@ export const voucherRoutes = new Hono<AuthedEnv>()
     },
   )
 
-  /** Unsold cards at the shop per Service, counted here so no list limit can cut the numbers short. */
+  /** Unsold cards at the shop per Service (null for Standard cards), counted here so no list limit can cut the numbers short; and the Standard cards' code. */
   .get('/vouchers/unsold-counts', async (c) => {
     const counts = await c.var.db
       .select({ serviceId: vouchers.serviceId, count: count() })
       .from(vouchers)
       .where(eq(vouchers.status, 'in_shop'))
       .groupBy(vouchers.serviceId);
-    return c.json({ counts });
+    return c.json({ counts, standardPrefix: await standardPrefix(c.var.db) });
   })
 
   .get('/vouchers/:serial', async (c) => {
     const row = await c.var.db
       .select({ voucher: vouchers, serviceName: services.name })
       .from(vouchers)
-      .innerJoin(services, eq(services.id, vouchers.serviceId))
+      .leftJoin(services, eq(services.id, vouchers.serviceId))
       .where(serialIs(c.req.param('serial')))
       .get();
     if (!row) return fail(c, 404, 'not_found', 'No voucher has that serial number.');
@@ -480,16 +491,18 @@ export const voucherRoutes = new Hono<AuthedEnv>()
     const rows = await c.var.db
       .select({ e: voucherEndorsements, serviceName: services.name, prefix: services.voucherPrefix })
       .from(voucherEndorsements)
-      .innerJoin(services, eq(services.id, voucherEndorsements.serviceId))
+      .leftJoin(services, eq(services.id, voucherEndorsements.serviceId))
       .orderBy(sql`${voucherEndorsements.receivedAt} is not null`, desc(voucherEndorsements.endorsedOn), desc(voucherEndorsements.createdAt))
       .limit(100);
+    const standard = await standardPrefix(c.var.db);
+    const prefixOf = (r: (typeof rows)[number]) => (r.e.serviceId === null ? standard : (r.prefix ?? '?'));
     return c.json({
       endorsements: rows.map((r) => ({
         ...r.e,
-        serviceName: r.serviceName,
+        serviceName: r.serviceName ?? STANDARD_CARD,
         count: r.e.toNo - r.e.fromNo + 1,
-        firstSerial: cardSerial(r.prefix ?? '?', r.e.fromNo),
-        lastSerial: cardSerial(r.prefix ?? '?', r.e.toNo),
+        firstSerial: cardSerial(prefixOf(r), r.e.fromNo),
+        lastSerial: cardSerial(prefixOf(r), r.e.toNo),
       })),
     });
   })
@@ -498,13 +511,14 @@ export const voucherRoutes = new Hono<AuthedEnv>()
   .post('/voucher-endorsements', requireCapability('vouchers.endorse'), zValidator('json', endorseBody, invalidInput), async (c) => {
     const input = c.req.valid('json');
     const db = c.var.db;
-    const service = await db.select().from(services).where(eq(services.id, input.serviceId)).get();
-    if (!service?.voucherEligible) return fail(c, 400, 'not_voucher_service', 'That service is not sold as a voucher.');
-    if (!service.voucherPrefix) return fail(c, 409, 'no_voucher_prefix', 'Set this service’s voucher code (e.g. NTL-SM) under Settings first.');
+    const service = input.serviceId === null ? null : await db.select().from(services).where(eq(services.id, input.serviceId)).get();
+    if (service !== null && !service?.voucherEligible) return fail(c, 400, 'not_voucher_service', 'That service is not sold as a voucher.');
+    const prefix = service ? service.voucherPrefix : await standardPrefix(db);
+    if (!prefix) return fail(c, 409, 'no_voucher_prefix', 'Set this service’s voucher code (e.g. NTL-SM) under Settings first.');
     if (input.endorsedOn > todayInManila()) return fail(c, 400, 'future_date', 'The endorsement date cannot be in the future.');
     const numbers = Array.from({ length: input.toNo - input.fromNo + 1 }, (_, i) => input.fromNo + i);
-    const taken = await cardsTaken(db, service.id, numbers);
-    if (taken.length) return fail(c, 409, 'duplicate_serial', `Already endorsed or in the system: ${listCards(service.voucherPrefix, taken)}`);
+    const taken = await cardsTaken(db, input.serviceId, numbers);
+    if (taken.length) return fail(c, 409, 'duplicate_serial', `Already endorsed or in the system: ${listCards(prefix, taken)}`);
     const id = crypto.randomUUID();
     await db.insert(voucherEndorsements).values({ id, ...input, note: input.note || null, createdAt: nowIso(), createdBy: c.var.user.id });
     return c.json({ id }, 201);
@@ -532,12 +546,13 @@ export const voucherRoutes = new Hono<AuthedEnv>()
       const row = await db
         .select({ e: voucherEndorsements, prefix: services.voucherPrefix })
         .from(voucherEndorsements)
-        .innerJoin(services, eq(services.id, voucherEndorsements.serviceId))
+        .leftJoin(services, eq(services.id, voucherEndorsements.serviceId))
         .where(eq(voucherEndorsements.id, c.req.param('id')))
         .get();
       if (!row) return fail(c, 404, 'not_found', 'Endorsement not found.');
       if (row.e.receivedAt) return fail(c, 409, 'already_received', 'These cards have already been received.');
-      const prefix = row.prefix;
+      const isStandard = row.e.serviceId === null;
+      const prefix = isStandard ? await standardPrefix(db) : row.prefix;
       if (!prefix) return fail(c, 409, 'no_voucher_prefix', 'This service has no voucher code. Ask the Super Admin.');
       const now = nowIso();
       const numbers = Array.from({ length: row.e.toNo - row.e.fromNo + 1 }, (_, i) => row.e.fromNo + i);
@@ -552,6 +567,7 @@ export const voucherRoutes = new Hono<AuthedEnv>()
             serial: cardSerial(prefix, n),
             cardNo: n,
             serviceId: row.e.serviceId,
+            isStandard,
             endorsementId: row.e.id,
             status: 'in_shop',
             createdAt: now,

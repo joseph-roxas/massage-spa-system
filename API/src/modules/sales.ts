@@ -147,7 +147,8 @@ export async function price(
         .from(vouchers)
         .where(sql`replace(${vouchers.serial}, '-', '') = ${compactSerial(input.voucherSerial)}`)
         .get()) ?? null;
-    const problem = redemptionProblem(voucher, booking.serviceId);
+    const goodFor = voucher?.serviceId ? await db.select({ name: services.name }).from(services).where(eq(services.id, voucher.serviceId)).get() : undefined;
+    const problem = redemptionProblem(voucher && { ...voucher, serviceName: goodFor?.name }, booking.serviceId);
     if (problem) return fail(c, 409, 'voucher_unusable', problem);
     voucherBundle = await bundleOf(c, voucher!);
   }

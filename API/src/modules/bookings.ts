@@ -8,6 +8,7 @@ import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { openDayFor, openDays } from '../lib/business-days';
 import { activeBookingsFor, bookingSpan, closeMissedBookings, frontDeskState, holdSpan, isNamedReservation, reservedSpansExcept, type BookingRow } from '../lib/front-desk';
+import { STANDARD_CARD } from '../lib/vouchers';
 import { guestPick, resolveGuest, visitStatsFor } from '../lib/guests';
 import { fail, invalidInput } from '../lib/http';
 import { priceTopUp } from '../lib/top-ups';
@@ -189,7 +190,7 @@ export const bookingRoutes = new Hono<AuthedEnv>()
       c.var.db
         .select({ serviceName: services.name, fromNo: voucherEndorsements.fromNo, toNo: voucherEndorsements.toNo })
         .from(voucherEndorsements)
-        .innerJoin(services, eq(services.id, voucherEndorsements.serviceId))
+        .leftJoin(services, eq(services.id, voucherEndorsements.serviceId))
         .where(isNull(voucherEndorsements.receivedAt))
         .orderBy(asc(voucherEndorsements.endorsedOn)),
       activeTrips(c.var.db, day),
@@ -232,7 +233,7 @@ export const bookingRoutes = new Hono<AuthedEnv>()
       // Turnovers and Voucher card ranges sent to the shop and not yet received, for the Front Desk banner.
       toReceive: {
         items: waitingItems,
-        voucherRanges: waitingCards.map((v) => ({ serviceName: v.serviceName, cards: v.toNo - v.fromNo + 1 })),
+        voucherRanges: waitingCards.map((v) => ({ serviceName: v.serviceName ?? STANDARD_CARD, cards: v.toNo - v.fromNo + 1 })),
       },
       // Running the front desk on a Relief Shift now.
       relieving: state.relieving.map((id) => nameOf(id)).filter(Boolean),

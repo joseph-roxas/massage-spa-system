@@ -9,12 +9,15 @@ import { useDayAction } from '../../lib/sales';
 import { useVouchers } from '../../lib/vouchers';
 import { usePayment } from './PaymentFields';
 
-type Sold = { total: number; serviceName: string; buyerName: string; serials: string[] };
+type Sold = { standard: boolean; free: number; total: number; serviceName: string; buyerName: string; serials: string[] };
 
 export function SellVouchersDialog({ onClose }: { onClose: () => void }) {
   const services = useServices();
   const save = useDayAction();
-  const eligible = (services.data?.services ?? []).filter((s) => s.active && s.voucherEligible && s.currentPrice !== null);
+  // Service cards have their Service printed on them; a Standard card is sold for any Service or combo, with no 5+1.
+  const [standard, setStandard] = useState(false);
+  const offered = (services.data?.services ?? []).filter((s) => s.active && s.currentPrice !== null);
+  const eligible = standard ? offered : offered.filter((s) => s.voucherEligible);
   const [serviceId, setServiceId] = useState('');
   const [qty, setQty] = useState(BUNDLE_SIZE);
   // One picked card per slot: the paid ones, then the free ones.
@@ -23,19 +26,28 @@ export function SellVouchersDialog({ onClose }: { onClose: () => void }) {
   const buyerName = buyer.guestName.trim();
   const [sold, setSold] = useState<Sold | null>(null);
 
-  const service = eligible.find((s) => s.id === serviceId) ?? eligible[0];
-  const inShop = useVouchers({ serviceId: service?.id, status: 'in_shop' }, !!service);
-  const cards = inShop.data?.vouchers.filter((v) => v.serviceId === service?.id).map((v) => v.serial) ?? [];
+  // On a Standard card the desk must choose: nothing printed on it would show a wrong pick.
+  const service = eligible.find((s) => s.id === serviceId) ?? (standard ? undefined : eligible[0]);
+  const inShop = useVouchers(standard ? { standard: true, status: 'in_shop' } : { serviceId: service?.id, status: 'in_shop' }, standard || !!service);
+  const cards = inShop.data?.vouchers.filter((v) => v.isStandard === standard && (standard || v.serviceId === service?.id)).map((v) => v.serial) ?? [];
   const count = Number.isInteger(qty) && qty >= 1 ? qty : 0;
   const total = service ? service.currentPrice! * count : 0;
-  const free = Math.floor(count / BUNDLE_SIZE);
+  const free = standard ? 0 : Math.floor(count / BUNDLE_SIZE);
   const slots = Array.from({ length: count + free }, (_, i) => picked[i] ?? '');
   const allPicked = slots.length > 0 && slots.every(Boolean);
   const pay = usePayment(total);
 
+  function pickKind(isStandard: boolean) {
+    setStandard(isStandard);
+    setServiceId('');
+    setPicked([]);
+    setQty(isStandard ? 1 : BUNDLE_SIZE);
+  }
+
   function pickService(id: string) {
     setServiceId(id);
-    setPicked([]);
+    // Standard cards are the same stack whatever the Service.
+    if (!standard) setPicked([]);
   }
 
   function pick(slot: number, serial: string) {
@@ -46,8 +58,8 @@ export function SellVouchersDialog({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     if (!service) return;
     save.mutate(
-      { path: '/voucher-sales', body: { serviceId: service.id, qty: count, serials: slots, ...guestBody(buyer), buyerName, buyerPhone: buyer.guestPhone, payments: pay.payments } },
-      { onSuccess: (res) => setSold({ total: res.total!, serviceName: service.name, buyerName, serials: res.serials! }) },
+      { path: '/voucher-sales', body: { serviceId: service.id, standard, qty: count, serials: slots, ...guestBody(buyer), buyerName, buyerPhone: buyer.guestPhone, payments: pay.payments } },
+      { onSuccess: (res) => setSold({ standard, free, total: res.total!, serviceName: service.name, buyerName, serials: res.serials! }) },
     );
   }
 
@@ -65,7 +77,12 @@ export function SellVouchersDialog({ onClose }: { onClose: () => void }) {
               </li>
             ))}
           </ul>
-          <p className="text-xs text-stone-500">Whichever cards of this purchase are used last are the free ones.</p>
+          {sold.standard && (
+            <Alert tone="info">
+              Write <span className="font-semibold">{sold.serviceName}</span> on {sold.serials.length === 1 ? 'the card' : 'each card'}. It can only be used for that.
+            </Alert>
+          )}
+          {sold.free > 0 && <p className="text-xs text-stone-500">Whichever cards of this purchase are used last are the free ones.</p>}
           <div className="flex justify-end">
             <Button onClick={onClose}>Done</Button>
           </div>
@@ -78,15 +95,31 @@ export function SellVouchersDialog({ onClose }: { onClose: () => void }) {
     <Modal title="Sell vouchers" onClose={onClose}>
       <form onSubmit={submit} className="space-y-5">
         {save.error && <Alert>{save.error.message}</Alert>}
-        {services.isSuccess && eligible.length === 0 && <Alert tone="info">No service is sold as a voucher. The Super Admin can turn this on under Settings.</Alert>}
+        {services.isSuccess && !standard && eligible.length === 0 && <Alert tone="info">No service is sold as a voucher. The Super Admin can turn this on under Settings.</Alert>}
+        <Field label="Card" hint={standard ? 'Regular Price, no free cards' : `Buy ${BUNDLE_SIZE} to get 1 free`}>
+          <Select value={standard ? 'standard' : 'service'} onChange={(e) => pickKind(e.target.value === 'standard')}>
+            <option value="service">Service card: the service is printed on it</option>
+            <option value="standard">Standard card: any service or combo</option>
+          </Select>
+        </Field>
         <div className="grid grid-cols-[1fr_7rem] gap-3">
-          <Field label="Service">
-            <Select value={service?.id ?? ''} onChange={(e) => pickService(e.target.value)}>
-              {eligible.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({duration(s.durationMin)}) · {peso(s.currentPrice)}
-                </option>
-              ))}
+          <Field label={standard ? 'Good for' : 'Service'}>
+            <Select required value={service?.id ?? ''} onChange={(e) => pickService(e.target.value)}>
+              {standard && <option value="">Choose…</option>}
+              {(['single', 'combo'] as const).map((kind) => {
+                const group = eligible.filter((s) => s.kind === kind);
+                return (
+                  group.length > 0 && (
+                    <optgroup key={kind} label={kind === 'single' ? 'Services' : 'Combos'}>
+                      {group.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({duration(s.durationMin)}) · {peso(s.currentPrice)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                );
+              })}
             </Select>
           </Field>
           <Field label="How many paid">
@@ -94,9 +127,9 @@ export function SellVouchersDialog({ onClose }: { onClose: () => void }) {
           </Field>
         </div>
 
-        {service && inShop.isSuccess && cards.length < slots.length && (
+        {(standard || service) && inShop.isSuccess && cards.length < slots.length && (
           <Alert>
-            Only {cards.length} unsold {service.name} card{cards.length === 1 ? '' : 's'} at the shop. Ask the Super Admin to endorse more.
+            Only {cards.length} unsold {standard ? 'Standard' : service!.name} card{cards.length === 1 ? '' : 's'} at the shop. Ask the Super Admin to endorse more.
           </Alert>
         )}
         {slots.length > 0 && (
@@ -132,7 +165,7 @@ export function SellVouchersDialog({ onClose }: { onClose: () => void }) {
             <span className="tabular-nums">{peso(total)}</span>
           </div>
           <div className="flex justify-between text-stone-600">
-            <span>{free ? <Badge tone="teal">Plus {free} free (5+1)</Badge> : `Buy ${BUNDLE_SIZE} to get 1 free`}</span>
+            <span>{free ? <Badge tone="teal">Plus {free} free (5+1)</Badge> : standard ? 'No free cards' : `Buy ${BUNDLE_SIZE} to get 1 free`}</span>
             <span>
               {count + free} card{count + free === 1 ? '' : 's'}
             </span>

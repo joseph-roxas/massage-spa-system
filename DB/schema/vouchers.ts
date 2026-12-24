@@ -44,9 +44,8 @@ export const voucherEndorsements = sqliteTable(
   'voucher_endorsements',
   {
     id: text('id').primaryKey(),
-    serviceId: text('service_id')
-      .notNull()
-      .references(() => services.id),
+    /** Null for a range of Standard Voucher cards. */
+    serviceId: text('service_id').references(() => services.id),
     fromNo: integer('from_no').notNull(),
     toNo: integer('to_no').notNull(),
     endorsedOn: text('endorsed_on').notNull(),
@@ -67,9 +66,10 @@ export const vouchers = sqliteTable(
     serial: text('serial').notNull().unique(),
     /** The printed card number, e.g. 271 of NTL-SM-0271. Null for serials from before cards were numbered. */
     cardNo: integer('card_no'),
-    serviceId: text('service_id')
-      .notNull()
-      .references(() => services.id),
+    /** Null only for a Standard Voucher card not sold yet: its Service is chosen at the sale. */
+    serviceId: text('service_id').references(() => services.id),
+    /** No Service printed on it; sold for any Service or combo, with no 5+1. */
+    isStandard: integer('is_standard', { mode: 'boolean' }).notNull().default(false),
     /** Null for paper Vouchers imported at go-live and cards not sold yet. */
     voucherSaleId: text('voucher_sale_id').references(() => voucherSales.id),
     endorsementId: text('endorsement_id').references(() => voucherEndorsements.id),

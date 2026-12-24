@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, Select, td, th } from '../../components/ui';
-import { useSave, useServices, type Service } from '../../lib/catalogue';
+import { DEFAULT_STANDARD_PREFIX } from '@spa/domain';
+import { usePayRules, useSave, useServices, type Service } from '../../lib/catalogue';
 import { duration, longDate, parsePesos, peso, todayManila } from '../../lib/format';
 
 function PriceForm({ service, onDone }: { service: Service; onDone: () => void }) {
@@ -238,32 +239,67 @@ function ServiceRow({ service }: { service: Service }) {
   );
 }
 
+/** The code on Standard Voucher cards: no Service printed, sold for any Service or combo. */
+function StandardCardCode({ prefix }: { prefix: string }) {
+  const [code, setCode] = useState(prefix);
+  const save = useSave((value: string) => ({ path: '/settings/pay-rules/standard_voucher', method: 'PUT', body: { value: { prefix: value } } }), 'settings');
+  return (
+    <Card title="Standard voucher cards">
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate(code);
+        }}
+      >
+        {save.error && <Alert>{save.error.message}</Alert>}
+        <p className="text-sm text-stone-600">Cards with no service printed on them. The service or combo is chosen when one is sold, at its Regular Price, with no 5+1. Any service offered above can be sold on one.</p>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Card code">
+            <Input required maxLength={20} value={code} onChange={(e) => (save.reset(), setCode(e.target.value.toUpperCase()))} className="w-40 font-mono" />
+          </Field>
+          <Button type="submit" variant="secondary" disabled={save.isPending}>
+            Save
+          </Button>
+          {save.isSuccess && <span className="text-sm text-teal-700">Saved.</span>}
+        </div>
+        <p className="text-xs text-stone-500">Cards read {code || '…'}-0001, {code || '…'}-0002 and so on. Set this before you print: cards the shop already has keep the code they came with.</p>
+      </form>
+    </Card>
+  );
+}
+
 export function ServicesSettings() {
   const { data, error } = useServices();
+  const rules = usePayRules().data?.payRules;
+  const standard = rules && ((rules.standard_voucher as { prefix: string } | undefined)?.prefix ?? DEFAULT_STANDARD_PREFIX);
   const [adding, setAdding] = useState(false);
   return (
-    <Card title="Services & Regular Prices" actions={!adding && <Button onClick={() => setAdding(true)}>Add service</Button>}>
-      {error && <Alert>{error.message}</Alert>}
-      {adding && (
-        <div className="mb-4">
-          <ServiceForm onDone={() => setAdding(false)} />
-        </div>
-      )}
-      <table className="w-full">
-        <thead>
-          <tr className="border-b border-stone-200">
-            <th className={th}>Code</th>
-            <th className={th}>Service</th>
-            <th className={th}>Duration</th>
-            <th className={`${th} text-right`}>Price today</th>
-            <th className={th}>Upcoming</th>
-            <th className={th} />
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-stone-100">
-          {data?.services.map((s) => <ServiceRow key={s.id} service={s} />)}
-        </tbody>
-      </table>
-    </Card>
+    <div className="space-y-6">
+      <Card title="Services & Regular Prices" actions={!adding && <Button onClick={() => setAdding(true)}>Add service</Button>}>
+        {error && <Alert>{error.message}</Alert>}
+        {adding && (
+          <div className="mb-4">
+            <ServiceForm onDone={() => setAdding(false)} />
+          </div>
+        )}
+        <table className="w-full">
+          <thead>
+            <tr className="border-b border-stone-200">
+              <th className={th}>Code</th>
+              <th className={th}>Service</th>
+              <th className={th}>Duration</th>
+              <th className={`${th} text-right`}>Price today</th>
+              <th className={th}>Upcoming</th>
+              <th className={th} />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-stone-100">
+            {data?.services.map((s) => <ServiceRow key={s.id} service={s} />)}
+          </tbody>
+        </table>
+      </Card>
+      {standard && <StandardCardCode prefix={standard} />}
+    </div>
   );
 }

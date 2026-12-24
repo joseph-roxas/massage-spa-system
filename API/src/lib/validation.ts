@@ -18,3 +18,11 @@ export function todayInManila(): string {
 /** For changes that take effect on a date: today or later, so recorded history never shifts. */
 export const notInPast = (field: string) =>
   isoDate.refine((d) => d >= todayInManila(), `${field} cannot be in the past.`);
+
+/** Printed before a Voucher card's number, e.g. "NTL-SM". */
+export const voucherPrefix = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^([A-Z0-9]+(-[A-Z0-9]+)*)?$/, 'Use letters and digits joined by dashes, e.g. NTL-SM.')
+  .max(20);

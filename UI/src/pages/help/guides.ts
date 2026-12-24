@@ -131,9 +131,12 @@ export const GUIDES: HelpGuide[] = [
     title: 'Selling and using vouchers',
     roles: DESK,
     steps: [
-      'Selling: press Sell vouchers, pick the buyer, the service and how many paid. Every 5 paid get 1 free.',
+      'Selling: press Sell vouchers, pick the buyer, the service and how many paid. Every 5 paid get 1 free. If the buyer’s name or phone is already saved, answer “Is this the same guest?” first.',
+      'Selling a Standard card (no service printed on it): under Card choose Standard card, then pick the service or combo under Good for. There are no free ones. Write the service on the card before you hand it over.',
+      'Two different services on Standard cards are two sales. A wrong pick can be cancelled the same day under Voucher sales, before the card is used.',
       'Pick each card you hand over. You can only sell cards you have received from the owner.',
       'Using one: at checkout choose Voucher and type the Voucher serial number. It must be for that exact service.',
+      'Not sure what a Standard card is for? Type its number under Look up a card on the Vouchers page.',
       'A voucher is used once only. No upgrades, and no paying the difference.',
       'Checking old sales: Voucher sales lists the latest 5 in the dates chosen; press Next for older ones. Status shows only those all used up, partly used or unused.',
     ],
@@ -978,6 +981,19 @@ export const GUIDES: HelpGuide[] = [
       'Once you have reached them, press It works. Today’s date is kept beside it.',
       'Start with police, fire and Talisay Rescue. Don’t test 911: it is for real emergencies only.',
     ],
+  },
+  {
+    id: 'standard-cards',
+    topic: 'Daily routine',
+    title: 'Standard voucher cards: print and send them to the shop',
+    roles: OWNER,
+    steps: [
+      'Before printing, open Settings → Services and check the Card code under Standard voucher cards. NTL-GV gives NTL-GV-0001, NTL-GV-0002 and so on.',
+      'Print a different number on each card, and a blank line such as Good for: ____ for the desk to fill in.',
+      'On Vouchers press Endorse cards, choose Standard, and type the first and last card number.',
+      'Once the desk presses Received, they can sell the cards for any service or combo at its Regular Price.',
+    ],
+    notes: ['Standard cards have no 5+1. The cards with a service printed on them still do.'],
   },
   {
     id: 'guest-duplicates',

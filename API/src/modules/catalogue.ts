@@ -2,13 +2,14 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { and, asc, eq, like, max } from 'drizzle-orm';
-import { effectiveOn, EVERY_DAY, toManila, type Centavos } from '@spa/domain';
+import { compactSerial, effectiveOn, EVERY_DAY, toManila, type Centavos } from '@spa/domain';
 import { bookings, HOLIDAY_TYPES, holidays, promos, rooms, sales, SERVICE_KINDS, servicePrices, serviceSetAsides, services } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { fail, invalidInput } from '../lib/http';
 import { nowIso } from '../lib/time';
-import { basisPoints, centavos, hhmm, isoDate, name, notInPast, todayInManila } from '../lib/validation';
+import { basisPoints, centavos, hhmm, isoDate, name, notInPast, todayInManila, voucherPrefix } from '../lib/validation';
+import { standardPrefix } from '../lib/vouchers';
 import { requireAuth, requireCapability } from '../auth/middleware';
 
 const manage = requireCapability('settings.manage');
@@ -21,17 +22,14 @@ const serviceFields = z.object({
   isFootType: z.boolean(),
   voucherEligible: z.boolean(),
   /** Printed before each Voucher card's number, e.g. "NTL-SM"; empty for none. */
-  voucherPrefix: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^([A-Z0-9]+(-[A-Z0-9]+)*)?$/, 'Use letters and digits joined by dashes, e.g. NTL-SM.')
-    .max(20)
-    .transform((s) => s || null)
-    .nullable(),
+  voucherPrefix: voucherPrefix.transform((s) => s || null).nullable(),
   active: z.boolean(),
   sortOrder: z.number().int(),
 });
+
+/** Two kinds of cards with the same code would print the same serials. */
+const isStandardCode = async (db: AuthedEnv['Variables']['db'], prefix: string | null | undefined) => !!prefix && compactSerial(prefix) === compactSerial(await standardPrefix(db));
+const STANDARD_CODE_TAKEN = 'Standard voucher cards already use that voucher code.';
 
 const newService = serviceFields
   .partial({ isFootType: true, voucherEligible: true, voucherPrefix: true, active: true, sortOrder: true })
@@ -119,6 +117,7 @@ export const catalogueRoutes = new Hono<AuthedEnv>()
   .post('/services', manage, zValidator('json', newService, invalidInput), async (c) => {
     const input = c.req.valid('json');
     const db = c.var.db;
+    if (await isStandardCode(db, input.voucherPrefix)) return fail(c, 409, 'code_taken', STANDARD_CODE_TAKEN);
     const id = crypto.randomUUID();
     const now = nowIso();
     try {
@@ -158,6 +157,7 @@ export const catalogueRoutes = new Hono<AuthedEnv>()
     const before = await db.select().from(services).where(eq(services.id, id)).get();
     if (!before) return fail(c, 404, 'not_found', 'Service not found.');
     const changes = c.req.valid('json');
+    if (await isStandardCode(db, changes.voucherPrefix)) return fail(c, 409, 'code_taken', STANDARD_CODE_TAKEN);
     try {
       await db.batch([
         db.update(services).set(changes).where(eq(services.id, id)),

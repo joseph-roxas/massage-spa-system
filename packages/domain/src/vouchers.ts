@@ -11,9 +11,12 @@ export type VoucherOrder = {
   total: Centavos;
 };
 
-/** Vouchers sell at the Regular Price on the day sold; every five bought together earn a free one. */
-export function voucherOrder(unitPrice: Centavos, qty: number): VoucherOrder {
-  return { paid: qty, free: Math.floor(qty / BUNDLE_SIZE), total: (unitPrice * qty) as Centavos };
+/** The code printed on Standard Voucher cards until the Super Admin sets another: NTL-GV-0001. */
+export const DEFAULT_STANDARD_PREFIX = 'NTL-GV';
+
+/** Vouchers sell at the Regular Price on the day sold; every five bought together earn a free one, except on Standard cards. */
+export function voucherOrder(unitPrice: Centavos, qty: number, standard = false): VoucherOrder {
+  return { paid: qty, free: standard ? 0 : Math.floor(qty / BUNDLE_SIZE), total: (unitPrice * qty) as Centavos };
 }
 
 /** Serials are typed back in at Redemption, so case and stray spaces don't matter. */
@@ -54,7 +57,9 @@ export function parseCardNumbers(text: string): number[] | string {
 }
 
 export type VoucherForRedemption = {
-  serviceId: string;
+  /** Null for a Standard card not sold yet. */
+  serviceId: string | null;
+  serviceName?: string | null;
   status: 'in_shop' | 'unused' | 'redeemed' | 'used_before_golive' | 'voided';
 };
 
@@ -65,7 +70,7 @@ export function redemptionProblem(voucher: VoucherForRedemption | null | undefin
   if (voucher.status === 'redeemed') return 'This voucher has already been used.';
   if (voucher.status === 'used_before_golive') return 'This voucher was already used before the system started.';
   if (voucher.status === 'voided') return 'This voucher was cancelled.';
-  if (voucher.serviceId !== serviceId) return 'This voucher is for a different service. Vouchers cannot be upgraded.';
+  if (voucher.serviceId !== serviceId) return `This voucher is for ${voucher.serviceName ?? 'a different service'}. Vouchers cannot be upgraded.`;
   return null;
 }
 

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { and, asc, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
-import { businessDayOf, dayBefore, lmtProblem, roleChangeProblem, weekFrom } from '@spa/domain';
+import { businessDayOf, compactSerial, dayBefore, lmtProblem, roleChangeProblem, weekFrom } from '@spa/domain';
 import {
   caLedger,
   CERTIFICATE_TYPES,
@@ -24,6 +24,7 @@ import {
   STAFF_KINDS,
   THERAPIST_CLASSES,
   users,
+  services,
 } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
@@ -31,7 +32,7 @@ import { TERM_FIELDS, termFieldsOf, termsOf, type TermFields, type TermRow } fro
 import { mergePlan, mergeStaff } from '../lib/staff-merge';
 import { fail, invalidInput } from '../lib/http';
 import { nowIso } from '../lib/time';
-import { basisPoints, centavos, hhmm, isoDate, notInPast, personName } from '../lib/validation';
+import { basisPoints, centavos, hhmm, isoDate, notInPast, personName, voucherPrefix } from '../lib/validation';
 import { requireAuth, requireCapability } from '../auth/middleware';
 import { hashPassword } from '../auth/password';
 import { cancelLeaveFrom, openPayout, strandedLeave } from '../lib/leave';
@@ -62,6 +63,8 @@ export const PAY_RULE_SCHEMAS = {
   minimum_wage_daily: centavos.min(1),
   take_home_floor: centavos,
   regular_guest_rule: z.object({ visits: z.number().int().min(1).max(50), days: z.number().int().min(7).max(730) }),
+  /** The code before the number on Standard Voucher cards. */
+  standard_voucher: z.object({ prefix: voucherPrefix.min(1) }),
   gov_deduction_defaults: z.object({ therapist: govShares, receptionist: govShares }),
   contribution_rates: z.object({
     sss: z.object({ eeBp: basisPoints, erBp: basisPoints, mscMin: centavos, mscMax: centavos, mscStep: centavos.min(1), ecLow: centavos, ecHigh: centavos, ecHighFromMsc: centavos }),
@@ -673,6 +676,11 @@ export const staffRoutes = new Hono<AuthedEnv>()
       return c.json({ error: 'invalid_input', message: 'That value is not valid.', issues: parsed.error.issues }, 400);
     }
     const db = c.var.db;
+    if (key === 'standard_voucher') {
+      const { prefix } = parsed.data as { prefix: string };
+      const clash = (await db.select({ name: services.name, prefix: services.voucherPrefix }).from(services)).find((s) => s.prefix && compactSerial(s.prefix) === compactSerial(prefix));
+      if (clash) return fail(c, 409, 'code_taken', `${clash.name} cards already use that code.`);
+    }
     const before = await db.select().from(payRules).where(eq(payRules.key, key)).get();
     const valueJson = JSON.stringify(parsed.data);
     const now = nowIso();

@@ -51,7 +51,7 @@ function StartingCash() {
           <form className="space-y-3" onSubmit={submit}>
             {save.error && <Alert>{save.error.message}</Alert>}
             <p className="text-sm text-stone-600">Count the sales cash in the shop now, without the ₱800 petty cash.</p>
-            <div className="grid grid-cols-[10rem_1fr] gap-3">
+            <div className="grid sm:grid-cols-[10rem_1fr] gap-3">
               <Field label="Sales cash counted (₱)">
                 <Input required inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
               </Field>

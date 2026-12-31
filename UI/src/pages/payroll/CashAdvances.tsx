@@ -49,7 +49,7 @@ function GiveDialog({ person, onClose }: { person: Balance; onClose: () => void 
         <Checkbox label="Paid out of the shop’s cash now (counted at Day Close)" checked={fromDrawer} onChange={(e) => setFromDrawer(e.target.checked)} />
         {!fromDrawer && <p className="text-xs text-stone-500">Only charged to {person.displayName}: the shop’s cash is not touched. Use this when the money already left, e.g. cash missing at a Day Close.</p>}
         {above && canOverride && <Checkbox label="Allow more than the limit" checked={override} onChange={(e) => setOverride(e.target.checked)} />}
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={value === null || value <= 0 || act.isPending || (above && !override)}>
             Give {value ? peso(value) : ''}
@@ -79,7 +79,7 @@ function OpeningDialog({ person, onClose }: { person: Balance; onClose: () => vo
         <Field label="Amount owed">
           <Input inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} />
         </Field>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={value === null || act.isPending}>Save</Button>
         </div>
@@ -114,7 +114,7 @@ function WriteOffDialog({ person, onClose }: { person: Balance; onClose: () => v
         <Field label="Reason">
           <Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={value === null || value <= 0 || tooMuch || reason.trim().length < 3 || act.isPending}>
             Write off {value ? peso(value) : ''}
@@ -155,7 +155,7 @@ function RepaymentDialog({ person, onClose }: { person: Balance; onClose: () => 
         <Field label="Or another amount">
           <Input inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} className="w-36" />
         </Field>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={value === null || act.isPending}>Save</Button>
         </div>
@@ -254,7 +254,7 @@ export function CashAdvances() {
         draft, and that payroll takes it back in full. Before it is generated, and from its approval until the next week&rsquo;s payroll is generated, there is no Cash
         Advance. While an approved payroll is not fully released, give them money with Hand over part on that payroll instead.
       </p>
-      <table className="w-full">
+      <table className="stack w-full">
         <thead>
           <tr className="border-b border-stone-200">
             <th className={th}>Name</th>
@@ -267,15 +267,15 @@ export function CashAdvances() {
           {rows.map((b) => (
             <Fragment key={b.staffId}>
               <tr>
-                <td className={td}>
+                <td data-t className={td}>
                   <button type="button" className="font-medium hover:underline" onClick={() => setOpen(open === b.staffId ? null : b.staffId)}>
                     {open === b.staffId ? '▾' : '▸'} {b.displayName}
                   </button>
                   {b.kind === 'receptionist' && <span className="ml-2 text-xs text-stone-500">Receptionist</span>}
                   {!b.active && <span className="ml-2 text-xs text-stone-500">Left</span>}
                 </td>
-                <td className={`${td} text-right tabular-nums`}>{b.balance ? peso(b.balance) : '—'}</td>
-                <td className={`${td} text-right tabular-nums`}>
+                <td data-l="Owes now" className={`${td} text-right tabular-nums`}>{b.balance ? peso(b.balance) : '—'}</td>
+                <td data-l="Can take now" className={`${td} text-right tabular-nums`}>
                   {b.unreleased ? (
                     <span className="text-xs text-amber-800">
                       Payroll for the week of {longDate(b.unreleased.weekStart)} not fully released

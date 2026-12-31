@@ -17,7 +17,7 @@ export function SettingsLayout() {
   return (
     <div className="max-w-6xl space-y-6">
       <h1 className="text-2xl font-semibold">Settings</h1>
-      <nav className="flex gap-1 border-b border-stone-200">
+      <nav className="flex gap-1 border-b border-stone-200 max-sm:overflow-x-auto max-sm:whitespace-nowrap">
         {TABS.map((t) => (
           <NavLink
             key={t.to}

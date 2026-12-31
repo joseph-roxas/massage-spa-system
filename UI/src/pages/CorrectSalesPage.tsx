@@ -6,6 +6,9 @@ import { api } from '../lib/api';
 import { useRooms, useServices } from '../lib/catalogue';
 import { manilaTime, useClockStaff } from '../lib/attendance';
 import { longDate, parsePesos, peso, todayManila } from '../lib/format';
+import { useIsPhone } from '../lib/phone';
+import { PhoneFold } from '../components/PhoneFold';
+import { Sheet } from '../components/Sheet';
 import { TimeInput } from '../components/TimeInput';
 import { CorrectionForm, CountFollowUp, DISCOUNT_LABELS, Strip, type CountCheck } from '../components/CorrectionForm';
 
@@ -112,7 +115,7 @@ export function CorrectSalesPage() {
 
   const why = (
     <Field label="Why">
-      <div className="w-64">
+      <div className="sm:w-64">
         <Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} />
       </div>
     </Field>
@@ -124,14 +127,14 @@ export function CorrectSalesPage() {
         return (
           <CorrectionForm title="Correct start time" day={day} path="/sales/correct-start" body={{ bookingId: r.bookingId, startedAt: time ? onBusinessDay(day, time).toISOString() : null }} ready={!!time} onCancel={close} onSaved={saved}>
             <Field label="Really started">
-              <TimeInput required value={time} onChange={setTime} className="w-60" />
+              <TimeInput required value={time} onChange={setTime} className="sm:w-60" />
             </Field>
           </CorrectionForm>
         );
       case 'service':
         return (
           <CorrectionForm title="Correct service" day={day} path="/sales/correct-service" body={{ bookingId: r.bookingId, serviceId }} ready={serviceId !== r.serviceId} onCancel={close} onSaved={saved}>
-            <div className="w-72">
+            <div className="sm:w-72">
               <Field label="Really served">
                 <Select required value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
                   {(services.data?.services ?? [])
@@ -149,7 +152,7 @@ export function CorrectSalesPage() {
       case 'room':
         return (
           <Strip title="Correct room" onSubmit={() => save('/sales/correct-room', { bookingId: r.bookingId, roomId: Number(roomId), reason })} onCancel={close} pending={act.isPending} disabled={!roomId || Number(roomId) === r.roomId}>
-            <div className="w-44">
+            <div className="sm:w-44">
               <Field label="Really in">
                 <Select required value={roomId} onChange={(e) => setRoomId(e.target.value)}>
                   <option value="">Choose a room…</option>
@@ -169,7 +172,7 @@ export function CorrectSalesPage() {
       case 'added':
         return (
           <CorrectionForm title="Remove added time" day={day} path="/sales/remove-added-time" body={{ bookingId: r.bookingId, minutes: removeMin }} onCancel={close} onSaved={saved}>
-            <div className="w-44">
+            <div className="sm:w-44">
               <Field label="Remove">
                 <Select required value={removeMin} onChange={(e) => setRemoveMin(Number(e.target.value))}>
                   {Array.from({ length: r.addedMin / 30 }, (_, i) => (i + 1) * 30).map((m) => (
@@ -207,12 +210,12 @@ export function CorrectSalesPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Correct sales</h1>
-          <p className="text-sm text-stone-600">
+          <p className="text-sm text-stone-600 max-sm:hidden">
             Fix when a service really started, which service or room it was, added time or an Added Service entered by mistake or forgotten, how a sale was paid, or what was really counted at a Day Close.
           </p>
         </div>
         <Field label="Business Day">
-          <div className="w-44">
+          <div className="sm:w-44">
             <Input type="date" max={todayManila()} value={day} onChange={(e) => (setDay(e.target.value), saved(null))} />
           </div>
         </Field>
@@ -232,7 +235,7 @@ export function CorrectSalesPage() {
               Expected {peso(d.expectedCash)} cash · {peso(d.expectedGcash)} GCash · counted {peso(d.countedCash)} ·{' '}
               {d.variance === 0 ? 'no variance' : d.variance! > 0 ? `over ${peso(d.variance)}` : `short ${peso(-d.variance!)}`}
               {!counting && (
-                <Button variant="secondary" className="ml-3 h-8 px-3" onClick={() => (setCounting(true), setCheck(null), setCounted(String((d.countedCash ?? 0) / 100)), setReason(''), act.reset())}>
+                <Button variant="secondary" className="h-8 px-3 max-sm:mt-2 max-sm:w-full sm:ml-3" onClick={() => (setCounting(true), setCheck(null), setCounted(String((d.countedCash ?? 0) / 100)), setReason(''), act.reset())}>
                   Correct count
                 </Button>
               )}
@@ -244,14 +247,14 @@ export function CorrectSalesPage() {
             )}
             {counting && (
               <form
-                className="flex flex-wrap items-end gap-3"
+                className="flex flex-wrap items-end gap-3 max-sm:[&>*]:w-full"
                 onSubmit={(e) => {
                   e.preventDefault();
                   act.mutate({ path: `/days/${day}/counted`, body: { countedCash: parsePesos(counted), reason } }, { onSuccess: () => setCounting(false) });
                 }}
               >
                 <Field label="Cash really counted (₱)">
-                  <div className="w-36">
+                  <div className="sm:w-36">
                     <Input required inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} />
                   </div>
                 </Field>
@@ -283,7 +286,7 @@ export function CorrectSalesPage() {
 
       {check && <CountFollowUp key={`${check.day}:${check.variance}`} check={check} onDone={() => setCheck(null)} />}
 
-      <div className="flex w-fit flex-wrap gap-0.5 rounded-md border border-stone-300 bg-white p-0.5 text-sm" role="tablist">
+      <div className="flex flex-wrap gap-0.5 rounded-md border border-stone-300 bg-white p-0.5 text-sm max-sm:[&>*]:min-h-11 max-sm:[&>*]:flex-1 sm:w-fit" role="tablist">
         {(
           [
             ['services', `Services finished (${rows.length})`],
@@ -308,7 +311,7 @@ export function CorrectSalesPage() {
         {rows.length === 0 ? (
           <p className="text-sm text-stone-500">No finished services on this day.</p>
         ) : (
-          <table className="w-full">
+          <table className="stack w-full">
             <thead>
               <tr className="border-b border-stone-200">
                 <th className={th}>Served</th>
@@ -327,7 +330,7 @@ export function CorrectSalesPage() {
                 return (
                   <Fragment key={r.bookingId}>
                     <tr className={mine ? 'bg-teal-50/60' : undefined}>
-                      <td className={`${td} whitespace-nowrap tabular-nums`}>
+                      <td data-l="Served" className={`${td} whitespace-nowrap tabular-nums`}>
                         {manilaTime(r.startedAt)}–{manilaTime(r.doneAt)}
                         {r.enteredLate && (
                           <span className="ml-2">
@@ -335,7 +338,7 @@ export function CorrectSalesPage() {
                           </span>
                         )}
                       </td>
-                      <td className={td}>
+                      <td data-t className={td}>
                         {r.guestName || 'Walk-in guest'} · {r.serviceName}
                         {r.addedMin > 0 && <span className="text-stone-500"> + {hoursText(r.addedMin)} added</span>}
                         {r.addedService && (
@@ -344,14 +347,15 @@ export function CorrectSalesPage() {
                           </span>
                         )}
                       </td>
-                      <td className={td}>{r.therapistName}</td>
-                      <td className={td}>{r.roomName ?? '—'}</td>
-                      <td className={td}>
+                      <td data-l="Therapist" className={td}>{r.therapistName}</td>
+                      <td data-l="Room" className={td}>{r.roomName ?? '—'}</td>
+                      <td data-l="Discount" className={td}>
                         {r.sale ? `${DISCOUNT_LABELS[r.sale.discountType] ?? r.sale.discountType}${r.sale.discountAmount ? ` −${peso(r.sale.discountAmount)}` : ''}` : 'Not checked out'}
                       </td>
-                      <td className={`${td} text-right tabular-nums`}>{r.sale ? (r.sale.payments.length ? paidText(r.sale.payments) : peso(r.sale.amountDue)) : '—'}</td>
+                      <td data-l="Paid" className={`${td} text-right tabular-nums`}>{r.sale ? (r.sale.payments.length ? paidText(r.sale.payments) : peso(r.sale.amountDue)) : '—'}</td>
                       <td className={`${td} text-right`}>
                         <CorrectMenu
+                          name={`${r.guestName || 'Walk-in guest'} · ${r.serviceName}`}
                           options={[
                             ['start', 'Start time'],
                             ['service', 'Service'],
@@ -378,19 +382,21 @@ export function CorrectSalesPage() {
             </tbody>
           </table>
         )}
-        <p className="mt-3 text-xs text-stone-500">
-          <span className="font-medium">Start time:</span> the service keeps its length. A sale with no discount is priced again by the checkout rules, so Happy Hours applies if the real time
-          qualifies. A Promo sale keeps the Promo and percentage it was sold with, unless the real time or service no longer qualifies. Commission doesn’t change. <span className="font-medium">Service:</span> same start, the new service’s length and price; Senior, PWD and Complimentary are kept,
-          and the Commission follows the new service. <span className="font-medium">Added time:</span> the latest added time comes off, the end time comes back if it ran past, and
-          the sale and Commission are priced again for what is left. Each way the difference comes off the cash payment, and a closed day’s expected cash follows; what was counted stays, so
-          correct the count if needed. <span className="font-medium">Payment method:</span> Cash or GCash, same amount; the price, Commission and Royalty don’t change, only the day’s expected
-          Cash and GCash. A companion who paid for several guests with one GCash transfer: each sale is GCash with that same reference.{' '}
-          <span className="font-medium">Remove service:</span> an Added Service entered by mistake comes out whole, added time and all. It counts in no sales, Commission or Royalty, and a closed
-          day’s expected cash drops by what was paid for it; what was counted stays. Refused once that Therapist’s Payroll for the week is approved.{' '}
-          <span className="font-medium">On-call therapists:</span> what Day Close paid stays as recorded; if more is owed, it waits on the Front Desk.{' '}
-          <span className="font-medium">Add a service after this:</span> an Added Service the desk forgot, after the last service of a paid stay, priced by the checkout rules at its start and paid by
-          the method you pick; a closed day’s expected cash rises by it and what was counted stays. Not if the Therapist or Room was busy then, or the Therapist’s Payroll is approved.
-        </p>
+        <PhoneFold title="What each correction does">
+          <p className="text-sm text-stone-600 sm:mt-3 sm:text-xs sm:text-stone-500">
+            <span className="font-medium">Start time:</span> the service keeps its length. A sale with no discount is priced again by the checkout rules, so Happy Hours applies if the real time
+            qualifies. A Promo sale keeps the Promo and percentage it was sold with, unless the real time or service no longer qualifies. Commission doesn’t change. <span className="font-medium">Service:</span> same start, the new service’s length and price; Senior, PWD and Complimentary are kept,
+            and the Commission follows the new service. <span className="font-medium">Added time:</span> the latest added time comes off, the end time comes back if it ran past, and
+            the sale and Commission are priced again for what is left. Each way the difference comes off the cash payment, and a closed day’s expected cash follows; what was counted stays, so
+            correct the count if needed. <span className="font-medium">Payment method:</span> Cash or GCash, same amount; the price, Commission and Royalty don’t change, only the day’s expected
+            Cash and GCash. A companion who paid for several guests with one GCash transfer: each sale is GCash with that same reference.{' '}
+            <span className="font-medium">Remove service:</span> an Added Service entered by mistake comes out whole, added time and all. It counts in no sales, Commission or Royalty, and a closed
+            day’s expected cash drops by what was paid for it; what was counted stays. Refused once that Therapist’s Payroll for the week is approved.{' '}
+            <span className="font-medium">On-call therapists:</span> what Day Close paid stays as recorded; if more is owed, it waits on the Front Desk.{' '}
+            <span className="font-medium">Add a service after this:</span> an Added Service the desk forgot, after the last service of a paid stay, priced by the checkout rules at its start and paid by
+            the method you pick; a closed day’s expected cash rises by it and what was counted stays. Not if the Therapist or Room was busy then, or the Therapist’s Payroll is approved.
+          </p>
+        </PhoneFold>
       </Card>
 
       )}
@@ -400,7 +406,7 @@ export function CorrectSalesPage() {
         {soldVouchers.length === 0 ? (
           <p className="text-sm text-stone-500">No Vouchers sold on this day.</p>
         ) : (
-          <table className="w-full">
+          <table className="stack w-full">
             <thead>
               <tr className="border-b border-stone-200">
                 <th className={th}>Sold</th>
@@ -416,8 +422,8 @@ export function CorrectSalesPage() {
                 return (
                   <Fragment key={v.id}>
                     <tr className={mine ? 'bg-teal-50/60' : undefined}>
-                      <td className={`${td} whitespace-nowrap tabular-nums`}>{manilaTime(v.createdAt)}</td>
-                      <td className={td}>
+                      <td data-l="Sold" className={`${td} whitespace-nowrap tabular-nums`}>{manilaTime(v.createdAt)}</td>
+                      <td data-t className={td}>
                         {v.buyerName || 'Walk-in buyer'} · {v.serviceName}
                         <span className="text-stone-500">
                           {' '}
@@ -425,10 +431,10 @@ export function CorrectSalesPage() {
                           {v.qtyFree ? ` + ${v.qtyFree} free` : ''}
                         </span>
                       </td>
-                      <td className={`${td} tabular-nums`}>{serialList(v.serials)}</td>
-                      <td className={`${td} text-right tabular-nums`}>{v.payments.length ? paidText(v.payments) : peso(v.total)}</td>
+                      <td data-l="Cards" className={`${td} tabular-nums`}>{serialList(v.serials)}</td>
+                      <td data-l="Paid" className={`${td} text-right tabular-nums`}>{v.payments.length ? paidText(v.payments) : peso(v.total)}</td>
                       <td className={`${td} text-right`}>
-                        <CorrectMenu options={[{ value: 'payment', label: 'Payment method', blocked: v.payments.length ? null : 'nothing was paid' }]} onPick={(what) => open(v.id, what)} />
+                        <CorrectMenu name={`${v.buyerName || 'Walk-in buyer'} · ${v.serviceName}`} options={[{ value: 'payment', label: 'Payment method', blocked: v.payments.length ? null : 'nothing was paid' }]} onPick={(what) => open(v.id, what)} />
                       </td>
                     </tr>
                     {mine === 'payment' && (
@@ -450,8 +456,32 @@ export function CorrectSalesPage() {
   );
 }
 
-/** One "Correct…" dropdown per row: picking a correction opens it under the row. One that can't be made is greyed, with the reason. */
-function CorrectMenu<T extends string>({ options, onPick }: { options: { value: T; label: string; blocked: string | null }[]; onPick: (value: T) => void }) {
+/**
+ * One "Correct…" per row, a dropdown or on a phone a panel of buttons: picking a correction opens it under the row.
+ * One that can't be made is greyed, with the reason.
+ */
+function CorrectMenu<T extends string>({ name, options, onPick }: { name: string; options: { value: T; label: string; blocked: string | null }[]; onPick: (value: T) => void }) {
+  const phone = useIsPhone();
+  const [open, setOpen] = useState(false);
+  if (phone) {
+    return (
+      <>
+        <Button variant="secondary" className="mt-1 w-full" onClick={() => setOpen(true)}>
+          Correct…
+        </Button>
+        {open && (
+          <Sheet title="What is wrong?" sub={name} onClose={() => setOpen(false)}>
+            {options.map((o) => (
+              <Button key={o.value} variant="secondary" className="h-auto flex-col py-2" disabled={!!o.blocked} onClick={() => (setOpen(false), onPick(o.value))}>
+                {o.label}
+                {o.blocked && <span className="text-xs font-normal">{o.blocked}</span>}
+              </Button>
+            ))}
+          </Sheet>
+        )}
+      </>
+    );
+  }
   return (
     <Select aria-label="Correct" className="h-8 w-48 px-2" value="" onChange={(e) => e.target.value && onPick(e.target.value as T)}>
       <option value="">Correct…</option>
@@ -514,7 +544,7 @@ function AddServiceEditor({ r, day, onCancel, onSaved }: { r: ServiceRow; day: s
       onCancel={onCancel}
       onSaved={onSaved}
     >
-      <div className="w-72">
+      <div className="sm:w-72">
         <Field label="Service">
           <Select required value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
             <option value="">Choose a service…</option>
@@ -528,7 +558,7 @@ function AddServiceEditor({ r, day, onCancel, onSaved }: { r: ServiceRow; day: s
           </Select>
         </Field>
       </div>
-      <div className="w-44">
+      <div className="sm:w-44">
         <Field label="Therapist">
           <Select value={therapistId} onChange={(e) => setTherapistId(e.target.value)}>
             {!therapists.some((t) => t.id === therapistId) && <option value={therapistId}>{r.therapistName}</option>}
@@ -541,9 +571,9 @@ function AddServiceEditor({ r, day, onCancel, onSaved }: { r: ServiceRow; day: s
         </Field>
       </div>
       <Field label="Started">
-        <TimeInput required value={time} onChange={setTime} className="w-60" />
+        <TimeInput required value={time} onChange={setTime} className="sm:w-60" />
       </Field>
-      <div className="w-56">
+      <div className="sm:w-56">
         <Field label="Discount">
           <Select value={discount} onChange={(e) => setDiscount(e.target.value as AddDiscount)}>
             {DISCOUNTS.map(([v, label]) => (
@@ -556,12 +586,12 @@ function AddServiceEditor({ r, day, onCancel, onSaved }: { r: ServiceRow; day: s
       </div>
       {statutory && (
         <Field label="ID number">
-          <div className="w-40">
+          <div className="sm:w-40">
             <Input required minLength={3} value={idNumber} onChange={(e) => setIdNumber(e.target.value)} />
           </div>
         </Field>
       )}
-      <div className="w-32">
+      <div className="sm:w-32">
         <Field label="Paid by">
           <Select value={method} onChange={(e) => setMethod(e.target.value)}>
             <option value="cash">Cash</option>
@@ -571,7 +601,7 @@ function AddServiceEditor({ r, day, onCancel, onSaved }: { r: ServiceRow; day: s
       </div>
       {method === 'gcash' && (
         <Field label="GCash reference">
-          <div className="w-44">
+          <div className="sm:w-44">
             <Input required maxLength={40} value={gcashRef} onChange={(e) => setGcashRef(e.target.value)} />
           </div>
         </Field>
@@ -600,8 +630,8 @@ function PaymentEditor({ kind, lines, day, onCancel, onSaved }: { kind: 'sale' |
       onSaved={onSaved}
     >
       {lines.map((p, i) => (
-        <div key={p.id} className="flex items-end gap-2">
-          <div className="w-40">
+        <div key={p.id} className="flex items-end gap-2 max-sm:flex-col max-sm:items-stretch">
+          <div className="sm:w-40">
             <Field label={`${peso(p.amount)} paid by`}>
               <Select value={draft[i]!.method} onChange={(e) => setDraft((x) => x.map((v, j) => (j === i ? { ...v, method: e.target.value } : v)))}>
                 <option value="cash">Cash</option>
@@ -611,7 +641,7 @@ function PaymentEditor({ kind, lines, day, onCancel, onSaved }: { kind: 'sale' |
           </div>
           {draft[i]!.method === 'gcash' && (
             <Field label="GCash reference">
-              <div className="w-44">
+              <div className="sm:w-44">
                 <Input required maxLength={40} value={draft[i]!.gcashRef} onChange={(e) => setDraft((x) => x.map((v, j) => (j === i ? { ...v, gcashRef: e.target.value } : v)))} />
               </div>
             </Field>

@@ -227,7 +227,7 @@ export const GUIDES: HelpGuide[] = [
       'Sunday to Wednesday: hand over the sales cash whenever it builds up.',
       'Thursday and Friday: don’t hand over unless the owner asks. That cash is kept for payroll, laundry and the petty cash.',
       'Saturday: hand over once last week’s payroll is paid, laundry is paid and the petty cash is back to ₱800. Pay week on Cash shows what is left to pay.',
-      'To hand over, press Hand over cash to the owner on the Front Desk and type the amount you give.',
+      'To hand over, press Hand over on the Front Desk (or Hand over cash in the cash box) and type the amount you give.',
       'Giving less than the shop should hold? Say why in the note.',
       'The handover shows Waiting for confirmation until the owner presses Received.',
     ],

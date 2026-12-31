@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { lastFinishedFirst } from '@spa/domain';
 import { Alert, Badge, Button, Card } from '../components/ui';
 import { Modal } from '../components/Modal';
 import { useCan, useCurrentUser } from '../lib/auth';
 import { manilaTime } from '../lib/attendance';
-import { duration, longDate, peso } from '../lib/format';
-import { guestLabel, isNamedReservation, useBoard, useDeskAction, useOnCallOwed, useReliefOwed, type Board, type Booking } from '../lib/front-desk';
+import { duration, HOLIDAY_LABELS, longDate, peso } from '../lib/format';
+import { guestLabel, isNamedReservation, minutesLeft, useBoard, useDeskAction, useOnCallOwed, useReliefOwed, type Board, type Booking } from '../lib/front-desk';
+import { useIsPhone } from '../lib/phone';
 import { useDayAction } from '../lib/sales';
 import { AddOnCallDialog } from './front-desk/AddOnCallDialog';
 import { CancelAddedDialog } from './front-desk/CancelAddedDialog';
@@ -13,9 +15,10 @@ import { AddServiceDialog } from './front-desk/AddServiceDialog';
 import { CheckoutDialog } from './front-desk/CheckoutDialog';
 import { HomeBookingDialog } from './front-desk/HomeServiceDialogs';
 import { HomeTripsCard } from './front-desk/HomeTripsCard';
-import { CashReminder, HandoverDialog, TopUpDialog } from './front-desk/CashDialogs';
+import { CashReminder, HandoverButton, HandoverDialog, TopUpDialog } from './front-desk/CashDialogs';
 import { CashOutDialog, DayCloseDialog, EarlyCloseDialog } from './front-desk/DayDialogs';
 import { SellVouchersDialog } from './front-desk/SellVouchersDialog';
+import { PhoneDesk } from './front-desk/PhoneDesk';
 import { NewBookingDialog } from './front-desk/NewBookingDialog';
 import { ReservationDialog, type ReservationChange } from './front-desk/ReservationDialog';
 import { ChangeServiceDialog, ChangeTherapistDialog, ServiceChoiceDialog, ServiceTopUpDialog } from './front-desk/ServiceChangeDialogs';
@@ -32,13 +35,9 @@ function useNow(): number {
   return now;
 }
 
-function minutesLeft(endsAt: string, now: number): number {
-  return Math.round((new Date(endsAt).getTime() - now) / 60_000);
-}
-
 const tileButton = 'truncate rounded border border-teal-700 px-1 py-1 text-xs font-medium text-teal-800 hover:bg-white';
 
-type RoomAction = 'top-up' | 'service-choice' | 'change-service' | 'therapist' | 'cancel-added';
+export type RoomAction = 'top-up' | 'service-choice' | 'change-service' | 'therapist' | 'cancel-added';
 
 function RoomTile({
   room,
@@ -116,7 +115,7 @@ function RoomTile({
   );
 }
 
-function RotationPanel({ board }: { board: Board }) {
+export function RotationPanel({ board }: { board: Board }) {
   const canAddOnCall = useCan('staff.add_on_call');
   const [addingOnCall, setAddingOnCall] = useState(false);
   return (
@@ -239,10 +238,12 @@ function ToReceive({ waiting }: { waiting: Board['toReceive'] }) {
   );
 }
 
-type DayDialog = 'cash-outs' | 'early-close' | 'vouchers' | 'handover' | 'top-up' | { close: string } | null;
+export type DayDialog = 'cash-outs' | 'early-close' | 'vouchers' | 'handover' | 'top-up' | { close: string } | null;
 
-/** Business Day status and its end-of-day actions. */
-function DayBar({ board, open }: { board: Board; open: (d: DayDialog) => void }) {
+export type DayActionItem = { label: string; variant: 'secondary' | 'alarm'; run: () => void };
+
+/** What can be done with the Business Day now, for the bar on a laptop and the More panel on a phone. */
+export function useDayActions(board: Board, open: (d: DayDialog) => void) {
   const isAdmin = useCan('day.reopen');
   const act = useDayAction();
   const d = board.businessDay;
@@ -251,7 +252,45 @@ function DayBar({ board, open }: { board: Board; open: (d: DayDialog) => void })
     const reason = prompt(question);
     if (reason && reason.trim().length >= 3) act.mutate({ path, body: { reason } });
   };
+  const items: DayActionItem[] = [];
+  const add = (label: string, run: () => void, variant: DayActionItem['variant'] = 'secondary') => items.push({ label, run, variant });
+  if (!closed) {
+    add('Sell vouchers', () => open('vouchers'));
+    add('Cash-outs', () => open('cash-outs'));
+    if (!d?.earlyCloseStatus) add('Early Close', () => open('early-close'));
+    if (d) add('Close the day', () => open({ close: d.date }), 'alarm');
+  }
+  if (isAdmin && d?.earlyCloseStatus === 'recorded') add('Reject Early Close', () => withReason('Why reject this Early Close?', `/days/${d.date}/early-close/reject`));
+  if (isAdmin && d && closed) add('Reopen day', () => withReason(`Why reopen ${longDate(d.date)}?`, `/days/${d.date}/reopen`));
+  return { items, error: act.error };
+}
 
+/** Whether the Business Day is open, any Early Close, and what was counted once closed. */
+export function DayStatus({ board }: { board: Board }) {
+  const d = board.businessDay;
+  const closed = !!d?.closedAt;
+  return (
+    <>
+      <span className="font-medium">
+        {closed ? <Badge tone="red">Closed</Badge> : d ? <Badge tone="teal">Open since {manilaTime(d.openedAt)}</Badge> : <Badge>Not opened yet</Badge>}
+      </span>
+      {d?.earlyCloseStatus && (
+        <span className="text-stone-600">
+          Early Close at {manilaTime(d.earlyCloseAt!)}: {d.earlyCloseReason} {d.earlyCloseStatus === 'rejected' && <Badge tone="red">Rejected</Badge>}
+        </span>
+      )}
+      {d && closed && d.variance !== null && (
+        <span className="text-stone-600">
+          Counted {peso(d.countedCash)} · {d.variance === 0 ? 'no variance' : d.variance > 0 ? `over ${peso(d.variance)}` : `short ${peso(-d.variance)}`}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Business Day status and its end-of-day actions. */
+function DayBar({ board, open }: { board: Board; open: (d: DayDialog) => void }) {
+  const { items, error } = useDayActions(board, open);
   return (
     <div className="space-y-3">
       {board.unclosed.map((date) => (
@@ -262,50 +301,40 @@ function DayBar({ board, open }: { board: Board; open: (d: DayDialog) => void })
           </span>
         </Alert>
       ))}
-      {act.error && <Alert>{act.error.message}</Alert>}
+      {error && <Alert>{error.message}</Alert>}
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-stone-200 bg-white px-4 py-3 text-sm">
-        <span className="font-medium">
-          {closed ? (
-            <Badge tone="red">Closed</Badge>
-          ) : d ? (
-            <Badge tone="teal">Open since {manilaTime(d.openedAt)}</Badge>
-          ) : (
-            <Badge>Not opened yet</Badge>
-          )}
-        </span>
-        {d?.earlyCloseStatus && (
-          <span className="text-stone-600">
-            Early Close at {manilaTime(d.earlyCloseAt!)}: {d.earlyCloseReason}{' '}
-            {d.earlyCloseStatus === 'rejected' && <Badge tone="red">Rejected</Badge>}
-          </span>
-        )}
-        {closed && d.variance !== null && (
-          <span className="text-stone-600">
-            Counted {peso(d.countedCash)} · {d.variance === 0 ? 'no variance' : d.variance > 0 ? `over ${peso(d.variance)}` : `short ${peso(-d.variance)}`}
-          </span>
-        )}
+        <DayStatus board={board} />
         <span className="flex-1" />
-        {!closed && (
-          <>
-            <Button variant="secondary" className="h-8 px-3" onClick={() => open('vouchers')}>Sell vouchers</Button>
-            <Button variant="secondary" className="h-8 px-3" onClick={() => open('cash-outs')}>Cash-outs</Button>
-            {!d?.earlyCloseStatus && (
-              <Button variant="secondary" className="h-8 px-3" onClick={() => open('early-close')}>Early Close</Button>
-            )}
-            {d && <Button variant="alarm" className="h-8 px-3" onClick={() => open({ close: d.date })}>Close the day</Button>}
-          </>
-        )}
-        {isAdmin && d?.earlyCloseStatus === 'recorded' && (
-          <Button variant="secondary" className="h-8 px-3" onClick={() => withReason('Why reject this Early Close?', `/days/${d.date}/early-close/reject`)}>
-            Reject Early Close
+        {items.map((i) => (
+          <Button key={i.label} variant={i.variant} className="h-8 px-3" onClick={i.run}>
+            {i.label}
           </Button>
-        )}
-        {isAdmin && closed && (
-          <Button variant="secondary" className="h-8 px-3" onClick={() => withReason(`Why reopen ${longDate(d.date)}?`, `/days/${d.date}/reopen`)}>
-            Reopen day
-          </Button>
-        )}
+        ))}
       </div>
+    </div>
+  );
+}
+
+/** The page's name and date; on a Holiday both sit in a bright block with the kind of Holiday, so nobody misses it. */
+function DeskTitle({ board }: { board: Board }) {
+  const h = board.holiday;
+  if (!h) {
+    return (
+      <div>
+        <h1 className="text-2xl font-semibold">Front Desk</h1>
+        <p className="text-sm text-stone-500">{longDate(board.day)}</p>
+      </div>
+    );
+  }
+  const regular = h.type === 'regular';
+  return (
+    <div className={`px-4 py-3 max-sm:-mx-4 max-sm:-mt-4 sm:rounded-lg sm:px-5 ${regular ? 'bg-[#db5461]' : 'bg-fuchsia-700'}`}>
+      <h1 className="text-2xl font-bold text-yellow-200">Front Desk</h1>
+      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[19px] leading-snug font-bold text-white">
+        {longDate(board.day)}
+        <span className={`rounded bg-yellow-300 px-2 py-0.5 ${regular ? 'text-red-800' : 'text-fuchsia-900'}`}>{HOLIDAY_LABELS[h.type]}</span>
+        {h.name}
+      </p>
     </div>
   );
 }
@@ -321,7 +350,7 @@ function ReliefPayPrompt() {
       {pay.error && <Alert>{pay.error.message}</Alert>}
       {owed.map((o) => (
         <div key={o.staffId} className="flex flex-wrap items-center gap-3">
-          <span className="flex-1">
+          <span className="flex-1 max-sm:basis-full">
             Pay <span className="font-semibold">{o.displayName}</span> {peso(o.amount)} for relieving on {o.days.map(longDate).join(', ')}, from Sales Cash.
           </span>
           <Button
@@ -348,7 +377,7 @@ function OnCallPayPrompt() {
       {pay.error && <Alert>{pay.error.message}</Alert>}
       {owed.map((o) => (
         <div key={`${o.staffId}:${o.day}`} className="flex flex-wrap items-center gap-3">
-          <span className="flex-1">
+          <span className="flex-1 max-sm:basis-full">
             Pay <span className="font-semibold">{o.displayName}</span> {peso(o.amount)} more for {longDate(o.day)}, from Sales Cash. The owner corrected a sale that day. Press Paid once you give the cash.
           </span>
           <Button
@@ -411,6 +440,7 @@ function FrontDeskBoard() {
   const [dayDialog, setDayDialog] = useState<DayDialog>(null);
   const [turningAway, setTurningAway] = useState(false);
   const [bookingHome, setBookingHome] = useState(false);
+  const phone = useIsPhone();
   const canCash = useCan('cashouts.record');
   const { data: me } = useCurrentUser();
   // The Receptionist (or the owner) pays an Outside Reliever on her return; the Reliever does not pay themself.
@@ -430,7 +460,7 @@ function FrontDeskBoard() {
   if (!board) return <p className="text-stone-500">Loading…</p>;
 
   const queue = board.bookings.filter((b) => b.status === 'waiting' || b.status === 'scheduled');
-  const finished = board.bookings.filter((b) => b.status === 'done');
+  const finished = lastFinishedFirst(board.bookings.filter((b) => b.status === 'done'));
   const startingBooking = board.bookings.find((b) => b.id === starting);
   const payingBooking = board.bookings.find((b) => b.id === paying);
   const unpaid = finished.filter((b) => !b.sale).length;
@@ -451,22 +481,8 @@ function FrontDeskBoard() {
       },
     );
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Front Desk</h1>
-          <p className="text-sm text-stone-500">{longDate(board.day)}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setBookingHome(true)}>Home service</Button>
-          <Button variant="secondary" onClick={() => setCreating('scheduled')}>Schedule booking</Button>
-          <Button onClick={() => setCreating('walk_in')}>New walk-in</Button>
-        </div>
-      </div>
-      {canCash && <CashReminder onHandover={() => setDayDialog('handover')} onTopUp={() => setDayDialog('top-up')} />}
-      <ToReceive waiting={board.toReceive} />
-      <TodayStrip today={board.today} onTurnedAway={() => setTurningAway(true)} />
+  const notices = (
+    <>
       {board.relieving.length > 0 && (
         <div className="rounded-lg border border-teal-200 bg-teal-50 px-4 py-2 text-sm text-teal-900">
           Front desk today: <span className="font-semibold">{board.relieving.join(' and ')}</span> on a Relief Shift.
@@ -479,76 +495,122 @@ function FrontDeskBoard() {
           🎂 Today is {board.birthdays.join(' and ')}’s birthday. Greet {board.birthdays.length === 1 ? 'them' : 'them all'} and celebrate! 🎉
         </div>
       )}
-      <DayBar board={board} open={setDayDialog} />
       {done.error && <Alert>{done.error.message}</Alert>}
+    </>
+  );
+  const start = (b: Booking) => (setStartRoom(null), setStarting(b.id));
+  const cash = canCash && <CashReminder onHandover={() => setDayDialog('handover')} onTopUp={() => setDayDialog('top-up')} />;
 
-      <div className="grid grid-cols-[1fr_18rem] gap-6">
-        <div className="space-y-6">
-          <section aria-label="Rooms" className="grid grid-cols-4 gap-3">
-            {board.rooms.map((r) => (
-              <RoomTile key={r.id} room={r} now={now} next={r.booking ? nextAfter(r.booking) : undefined} onDone={(b) => setFinishing(b.id)} onChange={(b, what) => setRoomAction({ id: b.id, what })} />
-            ))}
-          </section>
-
-          <Card title={`Waiting and booked today (${queue.length})`}>
-            {queue.length === 0 ? (
-              <p className="text-sm text-stone-500">No one is waiting.</p>
-            ) : (
-              <ul className="divide-y divide-stone-100">
-                {queue.map((b) => (
-                  <QueueLine key={b.id} b={b} onStart={(x) => (setStartRoom(null), setStarting(x.id))} onChange={(x, mode) => setChanging({ id: x.id, mode })} />
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <HomeTripsCard trips={board.homeTrips} day={board.day} />
-
-          <Card title={`Finished today (${finished.length})${unpaid ? ` · ${unpaid} to check out` : ''}`}>
-            {finished.length === 0 ? (
-              <p className="text-sm text-stone-500">No services finished yet.</p>
-            ) : (
-              <ul className="divide-y divide-stone-100 text-sm">
-                {finished.map((b) => (
-                  <li key={b.id} className="flex items-center gap-3 py-2">
-                    <span className="w-28 tabular-nums text-stone-500">
-                      {manilaTime(b.startedAt!)}–{manilaTime(b.doneAt!)}
-                    </span>
-                    <span className="flex-1">
-                      {guestLabel(b)} · {b.serviceName}
-                      {b.homeTripId && (
-                        <span className="ml-2">
-                          <Badge tone="teal">Home service</Badge>
-                        </span>
-                      )}
-                      {b.enteredLate && (
-                        <span className="ml-2">
-                          <Badge tone="amber">Entered late {manilaTime(b.createdAt)}</Badge>
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-stone-600">
-                      {b.therapistName}
-                      {b.requestedTherapistId === b.therapistId && b.therapistId ? ' (requested)' : ''}
-                      {b.roomId && <span className="text-stone-500"> · {board.rooms.find((r) => r.id === b.roomId)?.name ?? `Room ${b.roomId}`}</span>}
-                    </span>
-                    <span className="w-28 text-right">
-                      {b.sale ? (
-                        <span className="tabular-nums text-stone-700">
-                          {b.sale.discountType === 'complimentary' ? 'Complimentary' : peso(b.sale.amountDue)}
-                        </span>
-                      ) : (
-                        <Button className="h-7 px-3" onClick={() => setPaying(b.id)}>Checkout</Button>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
+  return (
+    <div className="space-y-4 sm:space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 max-sm:block">
+        <DeskTitle board={board} />
+        <div className="flex flex-wrap gap-2 max-sm:hidden">
+          {canCash && <HandoverButton onHandover={() => setDayDialog('handover')} />}
+          <Button variant="secondary" onClick={() => setBookingHome(true)}>Home service</Button>
+          <Button variant="secondary" onClick={() => setCreating('scheduled')}>Schedule booking</Button>
+          <Button onClick={() => setCreating('walk_in')}>New walk-in</Button>
         </div>
-        <RotationPanel board={board} />
       </div>
+      {phone ? (
+        <PhoneDesk
+          board={board}
+          now={now}
+          queue={queue}
+          finished={finished}
+          notices={notices}
+          cash={cash}
+          canCash={canCash}
+          onNew={setCreating}
+          onHome={() => setBookingHome(true)}
+          onTurnedAway={() => setTurningAway(true)}
+          onDay={setDayDialog}
+          onDone={(b) => setFinishing(b.id)}
+          onRoom={(b, what) => setRoomAction({ id: b.id, what })}
+          onStart={start}
+          onChange={(b, mode) => setChanging({ id: b.id, mode })}
+          onPay={(b) => setPaying(b.id)}
+          nextAfter={nextAfter}
+        />
+      ) : (
+        <>
+          <ToReceive waiting={board.toReceive} />
+          <TodayStrip today={board.today} onTurnedAway={() => setTurningAway(true)} />
+          {notices}
+          <DayBar board={board} open={setDayDialog} />
+
+          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+            <section aria-label="Rooms" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {board.rooms.map((r) => (
+                <RoomTile key={r.id} room={r} now={now} next={r.booking ? nextAfter(r.booking) : undefined} onDone={(b) => setFinishing(b.id)} onChange={(b, what) => setRoomAction({ id: b.id, what })} />
+              ))}
+            </section>
+            <RotationPanel board={board} />
+          </div>
+
+          <div className={`grid items-start gap-6 ${cash ? 'lg:grid-cols-[19rem_minmax(0,1fr)]' : ''}`}>
+            {cash}
+            <div className="min-w-0 space-y-6">
+              <Card title={`Waiting and booked today (${queue.length})`}>
+                {queue.length === 0 ? (
+                  <p className="text-sm text-stone-500">No one is waiting.</p>
+                ) : (
+                  <ul className="divide-y divide-stone-100">
+                    {queue.map((b) => (
+                      <QueueLine key={b.id} b={b} onStart={start} onChange={(x, mode) => setChanging({ id: x.id, mode })} />
+                    ))}
+                  </ul>
+                )}
+              </Card>
+
+              <HomeTripsCard trips={board.homeTrips} day={board.day} />
+
+              <Card title={`Finished today (${finished.length})${unpaid ? ` · ${unpaid} to check out` : ''}`}>
+                {finished.length === 0 ? (
+                  <p className="text-sm text-stone-500">No services finished yet.</p>
+                ) : (
+                  <ul className="divide-y divide-stone-100 text-sm">
+                    {finished.map((b) => (
+                      <li key={b.id} className={`flex items-center gap-3 py-2 ${b.sale ? '' : '-mx-3 rounded-md bg-amber-50 px-3'}`}>
+                        <span className="shrink-0 whitespace-nowrap text-stone-500 tabular-nums sm:w-36">
+                          {manilaTime(b.startedAt!)}–{manilaTime(b.doneAt!)}
+                        </span>
+                        <span className="flex-1">
+                          {guestLabel(b)} · {b.serviceName}
+                          {b.homeTripId && (
+                            <span className="ml-2">
+                              <Badge tone="teal">Home service</Badge>
+                            </span>
+                          )}
+                          {b.enteredLate && (
+                            <span className="ml-2">
+                              <Badge tone="amber">Entered late {manilaTime(b.createdAt)}</Badge>
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-stone-600">
+                          {b.therapistName}
+                          {b.requestedTherapistId === b.therapistId && b.therapistId ? ' (requested)' : ''}
+                          {b.roomId && <span className="text-stone-500"> · {board.rooms.find((r) => r.id === b.roomId)?.name ?? `Room ${b.roomId}`}</span>}
+                        </span>
+                        <span className="w-28 text-right">
+                          {b.sale ? (
+                            <span className="tabular-nums text-stone-700">
+                              {b.sale.discountType === 'complimentary' ? 'Complimentary' : peso(b.sale.amountDue)}
+                            </span>
+                          ) : (
+                            <Button className="h-7 px-3" onClick={() => setPaying(b.id)}>Checkout</Button>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            </div>
+          </div>
+        </>
+      )}
 
       {creating && (
         <NewBookingDialog
@@ -601,7 +663,7 @@ function FrontDeskBoard() {
               <Alert>{done.error.message}</Alert>
             </div>
           )}
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <div className="mt-5 dialog-actions">
             <Button variant="secondary" onClick={() => setFinishing(null)}>Go back</Button>
             <Button disabled={done.isPending} onClick={() => markDone(finishingBooking)}>Yes, it’s done</Button>
           </div>

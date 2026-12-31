@@ -19,8 +19,8 @@ type GovDefaults = { therapist: GovShares; receptionist: GovShares };
 const PREMIUM_ROWS: [keyof Omit<Premiums, 'regularUnworkedPct'>, string][] = [
   ['ordinary', 'Ordinary day'],
   ['restDay', 'Rest Day'],
-  ['special', 'Special Day'],
-  ['specialOnRestDay', 'Special Day on Rest Day'],
+  ['special', 'Special Holiday'],
+  ['specialOnRestDay', 'Special Holiday on Rest Day'],
   ['regular', 'Regular Holiday'],
   ['regularOnRestDay', 'Regular Holiday on Rest Day'],
 ];
@@ -52,7 +52,7 @@ function CommissionRates() {
         <div className="mb-4">
           <FormPanel onSubmit={submit}>
             {save.error && <Alert>{save.error.message}</Alert>}
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid sm:grid-cols-4 gap-3">
               <Field label="Therapist">
                 <Select value={d.therapistClass} onChange={(e) => setD({ ...d, therapistClass: e.target.value as 'regular' | 'lmt' })}>
                   <option value="regular">{CLASS_LABEL.regular}</option>
@@ -130,7 +130,7 @@ function ReceptionistRules({ rules }: { rules: Record<string, unknown> }) {
       <form onSubmit={submit} className="space-y-4">
         {error && <Alert>{error.message}</Alert>}
         {saved && !error && <Alert tone="success">Saved.</Alert>}
-        <div className="grid grid-cols-4 gap-3">
+        <div className="grid sm:grid-cols-4 gap-3">
           <Field label="Shift starts" hint="Arriving later is Undertime">
             <TimeInput required value={shift.start} onChange={(v) => setShift({ ...shift, start: v })} />
           </Field>
@@ -230,7 +230,7 @@ function GovDefaultsCard({ value }: { value: GovDefaults }) {
         {(error || save.error) && <Alert>{error ?? save.error?.message}</Alert>}
         {saved && <Alert tone="success">Saved.</Alert>}
         {(['therapist', 'receptionist'] as const).map((who) => (
-          <div key={who} className="grid grid-cols-4 items-end gap-3">
+          <div key={who} className="grid sm:grid-cols-4 items-end gap-3">
             <p className="pb-2 text-sm font-medium capitalize">{who}</p>
             {(['sss', 'phic', 'pagibig'] as const).map((k) => (
               <Field key={k} label={{ sss: 'SSS', phic: 'PhilHealth', pagibig: 'Pag-IBIG' }[k]}>

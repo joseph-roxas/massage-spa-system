@@ -23,6 +23,7 @@ export * from './reports';
 export * from './minimum-wage';
 export * from './promo-results';
 export * from './export';
+export * from './finished';
 export * from './guests';
 export * from './home';
 export * from './backfill';

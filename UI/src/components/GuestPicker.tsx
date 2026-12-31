@@ -104,7 +104,7 @@ export function GuestPicker({
 
   return (
     <div className="space-y-2">
-      <div ref={nameBox} className="relative grid grid-cols-2 gap-3">
+      <div ref={nameBox} className="relative grid sm:grid-cols-2 gap-3">
         <Field label={nameLabel}>
           <Input
             required={required}

@@ -30,3 +30,109 @@
     text-align: left;
   }
 }
+
+/* The buttons that end a window. On a phone they stay in reach at the bottom while the rest scrolls. */
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* Phones (under 640px). Outside the layers, so these win over the utility classes. */
+@media screen and (max-width: 639px) {
+  /* Safari zooms the whole page in when a box with smaller text is tapped, and leaves it zoomed. */
+  input:not([type='checkbox'], [type='radio']),
+  select,
+  textarea {
+    font-size: 16px;
+    min-height: 2.75rem;
+  }
+
+  /* Without this Safari gives a date box its own width, wider than the space it has. */
+  input[type='date'] {
+    min-width: 0;
+    appearance: none;
+  }
+
+  .dialog-actions,
+  .card-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-inline: -1rem;
+    border-top: 1px solid var(--color-stone-200);
+    background: #fff;
+    padding: 0.75rem 1rem;
+  }
+  .dialog-actions > *,
+  .card-actions > * {
+    flex: 1 1 auto;
+  }
+
+  /* A table too wide for the screen scrolls by itself, not the whole page. */
+  main table:not(.stack) {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  /*
+   * .stack: each row becomes a card. A cell with data-l shows that label on its left, data-t is the card's
+   * title and goes first, data-f is a box to fill in with its label above, and data-none has nothing to show.
+   * The column headings are hidden, since every cell names itself.
+   */
+  .stack,
+  .stack tbody,
+  .stack tfoot {
+    display: block;
+  }
+  .stack thead {
+    display: none;
+  }
+  .stack tr {
+    display: flex;
+    flex-direction: column;
+    padding-block: 0.75rem;
+  }
+  .stack td {
+    display: flow-root;
+    padding: 0.125rem 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .stack td[data-l] {
+    text-align: right;
+  }
+  .stack td[data-l]::before {
+    content: attr(data-l);
+    float: left;
+    margin-right: 0.75rem;
+    font-weight: 400;
+    color: var(--color-stone-500);
+  }
+  .stack td[data-t] {
+    order: -1;
+    padding-bottom: 0.25rem;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  .stack td[data-f] {
+    padding-block: 0.375rem;
+  }
+  .stack td[data-f]::before {
+    content: attr(data-f);
+    display: block;
+    margin-bottom: 0.25rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--color-stone-700);
+  }
+  .stack td:empty,
+  .stack td[data-none] {
+    display: none;
+  }
+}

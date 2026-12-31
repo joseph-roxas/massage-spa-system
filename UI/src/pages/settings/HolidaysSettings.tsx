@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, Select, td, th } from '../../components/ui';
 import { useHolidays, useSave, type Holiday } from '../../lib/catalogue';
-import { longDate, todayManila } from '../../lib/format';
+import { HOLIDAY_LABELS, longDate, todayManila } from '../../lib/format';
 
 function HolidayForm({ holiday, onDone }: { holiday?: Holiday; onDone: () => void }) {
   const [d, setD] = useState<Holiday>(holiday ?? { date: todayManila(), name: '', type: 'regular', raisesCommission: true });
@@ -16,7 +16,7 @@ function HolidayForm({ holiday, onDone }: { holiday?: Holiday; onDone: () => voi
   return (
     <FormPanel onSubmit={submit}>
       {save.error && <Alert>{save.error.message}</Alert>}
-      <div className="grid grid-cols-4 items-end gap-3">
+      <div className="grid sm:grid-cols-4 items-end gap-3">
         <Field label="Date">
           <Input type="date" required disabled={!!holiday} value={d.date} onChange={(e) => set('date', e.target.value)} />
         </Field>
@@ -28,7 +28,7 @@ function HolidayForm({ holiday, onDone }: { holiday?: Holiday; onDone: () => voi
         <Field label="Type" hint="Sets the receptionist's holiday pay">
           <Select value={d.type} onChange={(e) => set('type', e.target.value as Holiday['type'])}>
             <option value="regular">Regular Holiday</option>
-            <option value="special">Special Day</option>
+            <option value="special">Special Holiday</option>
           </Select>
         </Field>
       </div>
@@ -98,7 +98,7 @@ export function HolidaysSettings() {
                 <tr key={h.date}>
                   <td className={td}>{longDate(h.date)}</td>
                   <td className={td}>{h.name}</td>
-                  <td className={td}>{h.type === 'regular' ? 'Regular Holiday' : 'Special Day'}</td>
+                  <td className={td}>{HOLIDAY_LABELS[h.type]}</td>
                   <td className={td}>{h.raisesCommission ? <Badge tone="teal">Yes</Badge> : <Badge>No</Badge>}</td>
                   <td className={`${td} whitespace-nowrap text-right`}>
                     <Button variant="secondary" className="h-8 px-3" onClick={() => setEditing(h.date)}>Edit</Button>{' '}

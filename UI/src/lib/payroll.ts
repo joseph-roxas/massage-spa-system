@@ -141,8 +141,8 @@ export const OTHER_ROLE = 'Another role on this day';
 export const DAY_KIND_LABELS: Record<DayKind, string> = {
   ordinary: 'Ordinary',
   restDay: 'Rest Day',
-  special: 'Special Day',
-  specialOnRestDay: 'Special Day on Rest Day',
+  special: 'Special Holiday',
+  specialOnRestDay: 'Special Holiday on Rest Day',
   regular: 'Regular Holiday',
   regularOnRestDay: 'Regular Holiday on Rest Day',
 };

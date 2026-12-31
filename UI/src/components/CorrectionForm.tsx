@@ -40,14 +40,16 @@ export function Strip({ title, children, onSubmit, onCancel, pending, disabled, 
       }}
     >
       <p className="mb-2 text-sm font-semibold text-stone-800">{title}</p>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-end gap-3 max-sm:[&>*]:w-full">
         {children}
+        <div className="flex gap-3 max-sm:[&>*]:flex-1">
         <Button type="submit" disabled={pending || disabled}>
           {submitLabel}
         </Button>
         <Button type="button" variant="secondary" onClick={onCancel}>
           {cancelLabel}
         </Button>
+        </div>
       </div>
       {note && <div className="mt-2 space-y-1 text-sm text-stone-600">{note}</div>}
     </form>
@@ -57,7 +59,7 @@ export function Strip({ title, children, onSubmit, onCancel, pending, disabled, 
 function ReasonField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <Field label="Why">
-      <div className="w-64">
+      <div className="sm:w-64">
         <Input required minLength={3} value={value} onChange={(e) => onChange(e.target.value)} />
       </div>
     </Field>
@@ -225,7 +227,7 @@ export function CountFollowUp({ check, onDone }: { check: CountCheck; onDone: ()
         note="Only if the count was typed wrong: enter the cash that was really in the drawer at closing. Never type a count just to make the numbers match."
       >
         <Field label="Cash really counted (₱)">
-          <div className="w-36">
+          <div className="sm:w-36">
             <Input required inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} />
           </div>
         </Field>

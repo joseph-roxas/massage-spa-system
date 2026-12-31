@@ -1,4 +1,4 @@
-import { formatPeso, pesos, type Centavos } from '@spa/domain';
+import { formatPeso, pesos, type Centavos, type HolidayType } from '@spa/domain';
 
 export const peso = (centavos: number | null | undefined) =>
   centavos == null ? '—' : formatPeso(centavos as Centavos);
@@ -32,15 +32,17 @@ export function longDate(iso: string): string {
   });
 }
 
-/** 14:00 → 2:00 PM */
 /** An instant in Manila, e.g. "Dec 19, 2026, 3:05 PM". */
 export const dateTime = (iso: string) => new Date(iso).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
+/** 14:00 → 2:00 PM */
 export function clock(hhmm: string): string {
   const [h = 0, m = 0] = hhmm.split(':').map(Number);
   const suffix = h >= 12 ? 'PM' : 'AM';
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${suffix}`;
 }
+
+export const HOLIDAY_LABELS: Record<HolidayType, string> = { regular: 'Regular Holiday', special: 'Special Holiday' };
 
 export function todayManila(): string {
   return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);

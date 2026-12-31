@@ -38,7 +38,7 @@ function DiscardDialog({ item, onClose }: { item: Item; onClose: () => void }) {
         <p className="text-sm text-stone-600">
           At the shop: {item.shop} {item.unit}. Discard only what is broken, worn out or lost; it is gone from the count.
         </p>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid sm:grid-cols-2 gap-3">
           <Field label="How many">
             <Input inputMode="numeric" required autoFocus value={qty} onChange={(e) => setQty(e.target.value)} />
           </Field>
@@ -55,7 +55,7 @@ function DiscardDialog({ item, onClose }: { item: Item; onClose: () => void }) {
         <Field label="Note (optional)">
           <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="E.g. cracked in Room 3" />
         </Field>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={!Number.isInteger(n) || n < 1 || n > item.shop || act.isPending}>Discard</Button>
         </div>
@@ -84,7 +84,7 @@ function ReturnDialog({ item, onClose }: { item: Item; onClose: () => void }) {
         <p className="text-sm text-stone-600">
           At the shop: {item.shop} {item.unit}. {isAdmin ? 'It goes into your storage right away.' : 'The owner confirms it when it arrives.'}
         </p>
-        <div className="grid grid-cols-[8rem_1fr] gap-3">
+        <div className="grid sm:grid-cols-[8rem_1fr] gap-3">
           <Field label="How many">
             <Input inputMode="numeric" required autoFocus value={qty} onChange={(e) => setQty(e.target.value)} />
           </Field>
@@ -92,7 +92,7 @@ function ReturnDialog({ item, onClose }: { item: Item; onClose: () => void }) {
             <Input required minLength={3} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="E.g. doesn’t fit" />
           </Field>
         </div>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={!Number.isInteger(n) || n < 1 || n > item.shop || reason.trim().length < 3 || act.isPending}>Return</Button>
         </div>
@@ -143,7 +143,7 @@ export function RequestDialog({ item, items, onClose }: { item?: Item; items: It
             <Input required minLength={2} value={itemText} onChange={(e) => setItemText(e.target.value)} placeholder="E.g. small bamboo baskets" />
           </Field>
         )}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid sm:grid-cols-2 gap-3">
           <Field label="How many needed">
             <Input inputMode="numeric" required value={qty} onChange={(e) => setQty(e.target.value)} />
           </Field>
@@ -157,7 +157,7 @@ export function RequestDialog({ item, items, onClose }: { item?: Item; items: It
         <Field label="Note (optional)">
           <Input value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={!itemId || !Number.isInteger(n) || n < 1 || act.isPending}>Send request</Button>
         </div>
@@ -197,7 +197,7 @@ export function SendDialog({ item, items, qty: wanted, requestId, onClose }: { i
               ))}
           </Select>
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid sm:grid-cols-2 gap-3">
           <Field label="How many" hint={chosen ? `${chosen.storage} in storage` : undefined}>
             <Input inputMode="numeric" required value={qty} onChange={(e) => setQty(e.target.value)} />
           </Field>
@@ -209,7 +209,7 @@ export function SendDialog({ item, items, qty: wanted, requestId, onClose }: { i
           <Input value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
         <p className="text-xs text-stone-500">{chosen?.kind === 'consumable' ? 'It counts as used once the receptionist confirms what arrived.' : 'The receptionist confirms what arrived before it counts as shop stock.'}</p>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={!itemId || !Number.isInteger(n) || n < 1 || (chosen && n > chosen.storage) || act.isPending}>Send</Button>
         </div>
@@ -249,7 +249,7 @@ function PurchaseDialog({ items, onClose }: { items: Item[]; onClose: () => void
         <Field label="Vendor">
           <VendorPicker value={d.vendorId} onChange={(vendorId) => setD((x) => ({ ...x, vendorId }))} />
         </Field>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid sm:grid-cols-3 gap-3">
           <Field label="How many">
             <Input inputMode="numeric" required value={d.qty} onChange={(e) => setD({ ...d, qty: e.target.value })} />
           </Field>
@@ -262,7 +262,7 @@ function PurchaseDialog({ items, onClose }: { items: Item[]; onClose: () => void
         </div>
         {price !== null && Number.isInteger(n) && n > 0 && <p className="text-sm text-stone-600">Total {peso(price * n)}</p>}
         <Checkbox label="Paid from the shop’s sales cash today (counted at Day Close)" checked={d.fromDrawer} onChange={(e) => setD({ ...d, fromDrawer: e.target.checked })} />
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={!d.itemId || !d.vendorId || price === null || !Number.isInteger(n) || n < 1 || act.isPending}>
             Save

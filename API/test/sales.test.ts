@@ -44,8 +44,9 @@ const today = () => businessDayOf(new Date());
 const cash = (amount: number) => [{ method: 'cash', amount }];
 
 beforeEach(async () => {
-  // Each test runs a fresh Business Day.
+  // Each test runs a fresh Business Day. No Holidays: on one, or the day after, the Commission would be higher.
   await env.DB.batch([
+    env.DB.prepare(`DELETE FROM holidays`),
     env.DB.prepare(`UPDATE dtr SET clock_out = ? WHERE clock_out IS NULL`).bind(new Date().toISOString()),
     env.DB.prepare(`DELETE FROM voucher_payments`),
     env.DB.prepare(`UPDATE vouchers SET redeemed_sale_id = NULL`),

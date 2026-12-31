@@ -225,7 +225,7 @@ describe('receptionist day pay (₱692 daily, ₱86.50/hr)', () => {
 
 describe('receptionist week', () => {
   it('matches a hand-computed week to the centavo', () => {
-    // Sun rest day off, Mon–Sat worked: one late, one OT night, Wed a Special Day.
+    // Sun rest day off, Mon–Sat worked: one late, one OT night, Wed a Special Holiday.
     const days = [
       day('2026-11-01', []),
       day('2026-11-02', [shift('2026-11-02', '13:58', '23:00')]), // 692.00

@@ -28,11 +28,11 @@ export function HomeTripsCard({ trips, day }: { trips: HomeTrip[]; day: string }
         {trips.map((t) => (
           <li key={t.id} className="space-y-1.5 py-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="w-28 tabular-nums text-stone-500">
+              <span className="tabular-nums sm:w-28 text-stone-500">
                 {t.businessDay !== day && t.status === 'booked' ? `${longDate(t.businessDay).split(',')[0]} ` : ''}
                 {manilaTime(t.scheduledAt)}
               </span>
-              <span className="flex-1 font-medium">
+              <span className="flex-1 font-medium max-sm:order-last max-sm:basis-full">
                 {t.contactName} <span className="font-normal text-stone-500">· {t.contactPhone}</span>
                 {t.guestFlag && (t.status === 'booked' || t.status === 'out' || t.status === 'back') && (
                   <span className="ml-2" title={t.guestFlag.note ?? undefined}>
@@ -42,8 +42,8 @@ export function HomeTripsCard({ trips, day }: { trips: HomeTrip[]; day: string }
               </span>
               <Badge tone={STATUS_TONE[t.status]}>{HOME_STATUS_LABELS[t.status]}</Badge>
             </div>
-            <p className="pl-[7.75rem] text-stone-600">{t.address}</p>
-            <ul className="pl-[7.75rem] text-stone-700">
+            <p className="sm:pl-[7.75rem] text-stone-600">{t.address}</p>
+            <ul className="sm:pl-[7.75rem] text-stone-700">
               {(t.status === 'paid' || t.status === 'unpaid' ? t.sales.map((s) => ({ key: s.bookingId, guest: s.guestName, service: s.serviceName, therapist: s.therapistName, extra: peso(s.amountDue) })) : t.lines.map((l) => ({ key: l.id, guest: l.guestName, service: `${l.serviceName} ${duration(l.durationMin)}`, therapist: l.therapistName, extra: null }))).map((l) => (
                 <li key={l.key}>
                   {l.guest} · {l.service} · <span className="text-stone-500">{l.therapist}</span>
@@ -51,8 +51,8 @@ export function HomeTripsCard({ trips, day }: { trips: HomeTrip[]; day: string }
                 </li>
               ))}
             </ul>
-            {t.notes && <p className="pl-[7.75rem] text-xs text-stone-500">{t.notes}</p>}
-            <div className="flex flex-wrap items-center gap-2 pl-[7.75rem]">
+            {t.notes && <p className="sm:pl-[7.75rem] text-xs text-stone-500">{t.notes}</p>}
+            <div className="flex flex-wrap items-center gap-2 sm:pl-[7.75rem]">
               {t.status === 'booked' && (
                 <>
                   <Button className="h-8 px-3" onClick={() => setOpen({ trip: t, what: 'leave' })}>They left</Button>

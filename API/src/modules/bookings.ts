@@ -3,7 +3,7 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { addMinutes, businessDayOf, clock, flexModeFor, GRACE_PERIOD_MIN, TOP_UP_PARTS, TOP_UP_STEP_MIN, topUpStepPrices, isBirthday, overlaps, reservationHold, RESERVED_LEAD_MIN, roomFits, serviceSpanFrom, stayOf, suggestRoom, suggestTherapist, toManila, type Span } from '@spa/domain';
-import { bookings, bookingTopUps, businessDays, dtr, FLEX_MODES, items, payments, rejects, rooms, sales, services, staff, turnovers, voucherEndorsements, voucherPayments, voucherSales } from '@spa/db';
+import { bookings, bookingTopUps, businessDays, dtr, FLEX_MODES, holidays, items, payments, rejects, rooms, sales, services, staff, turnovers, voucherEndorsements, voucherPayments, voucherSales } from '@spa/db';
 import type { AuthedEnv } from '../env';
 import { auditInsert } from '../lib/audit';
 import { openDayFor, openDays } from '../lib/business-days';
@@ -153,7 +153,7 @@ export const bookingRoutes = new Hono<AuthedEnv>()
     const now = nowIso();
     const day = businessDayOf(new Date(now));
     const state = await frontDeskState(c.var.db, day, now);
-    const [svc, people, daySales, dayRow, unclosed, takings, voucherTakings, turnedAway, topUps, waitingItems, waitingCards, homeTrips] = await Promise.all([
+    const [svc, people, daySales, dayRow, unclosed, takings, voucherTakings, turnedAway, topUps, waitingItems, waitingCards, homeTrips, holiday] = await Promise.all([
       c.var.db.select({ id: services.id, code: services.code, name: services.name, kind: services.kind }).from(services),
       c.var.db.select({ id: staff.id, displayName: staff.displayName, birthdate: staff.birthdate, active: staff.active }).from(staff),
       c.var.db
@@ -194,6 +194,7 @@ export const bookingRoutes = new Hono<AuthedEnv>()
         .where(isNull(voucherEndorsements.receivedAt))
         .orderBy(asc(voucherEndorsements.endorsedOn)),
       activeTrips(c.var.db, day),
+      c.var.db.select({ name: holidays.name, type: holidays.type }).from(holidays).where(eq(holidays.date, day)).get(),
     ]);
     const svcById = new Map(svc.map((s) => [s.id, s]));
     const guestIds = [...new Set(state.dayBookings.map((b) => b.guestId).filter((g): g is string => !!g))];
@@ -219,6 +220,7 @@ export const bookingRoutes = new Hono<AuthedEnv>()
       day,
       now,
       businessDay: dayRow ?? null,
+      holiday: holiday ?? null,
       unclosed: unclosed.filter((d) => d.date < day).map((d) => d.date),
       // Money received so far today, Cash and GCash, including Vouchers sold; `cash` is the Cash part alone.
       today: {

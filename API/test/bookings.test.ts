@@ -12,6 +12,7 @@ type Board = {
   rotation: { staffId: string; status: string; reservedFor: string | null }[];
   rooms: { id: number; booking: { id: string } | null }[];
   bookings: { id: string; status: string; therapistId: string | null; roomId: number | null }[];
+  holiday: { name: string; type: string } | null;
 };
 type Suggestion = { therapist: { staffId: string; reason: string } | null; room: { roomId: number; flexMode: string | null } | null };
 
@@ -295,6 +296,19 @@ describe('booking lifecycle', () => {
     const desk = await loggedIn('receptionist');
     const g = await walkIn(desk);
     expect((await desk.post(`/bookings/${g}/done`)).status).toBe(409);
+  });
+
+  it('says when today is a Holiday, and which kind', async () => {
+    const admin = await loggedIn('super_admin');
+    const desk = await loggedIn('receptionist');
+    const today = businessDayOf(new Date());
+    // Whatever day this runs on, which may be a Holiday from the seeded calendar.
+    const was = await env.DB.prepare('SELECT name, type FROM holidays WHERE date = ?').bind(today).first();
+    expect((await board(desk)).holiday).toEqual(was);
+    expect((await admin.send('PUT', `/catalogue/holidays/${today}`, { name: 'Test Holiday', type: 'special', raisesCommission: false })).status).toBe(200);
+    expect((await board(desk)).holiday).toEqual({ name: 'Test Holiday', type: 'special' });
+    expect((await admin.send('DELETE', `/catalogue/holidays/${today}`)).status).toBe(200);
+    expect((await board(desk)).holiday).toBeNull();
   });
 
   it('is front-desk only', async () => {

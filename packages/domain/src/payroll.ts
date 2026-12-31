@@ -274,7 +274,7 @@ export type ReceptionistDay = {
   dailyRate: Centavos;
   /** The daily rate on a day worked, 0 otherwise. */
   fullBasic: Centavos;
-  /** What the day's premium adds to a full day (Rest Day, Special Day or Regular Holiday). */
+  /** What the day's premium adds to a full day (Rest Day, Special Holiday or Regular Holiday). */
   premium: Centavos;
   lateDeduction: Centavos;
   undertimeDeduction: Centavos;

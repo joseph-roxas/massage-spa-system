@@ -19,7 +19,7 @@ function RecurringForm({ r, onDone }: { r?: Recurring; onDone: () => void }) {
   return (
     <FormPanel onSubmit={submit}>
       {act.error && <Alert>{act.error.message}</Alert>}
-      <div className="grid grid-cols-[1fr_1fr_8rem_6rem] gap-3">
+      <div className="grid sm:grid-cols-[1fr_1fr_8rem_6rem] gap-3">
         <Field label="Category">
           <Select required value={d.categoryId} onChange={(e) => setD({ ...d, categoryId: e.target.value })}>
             <option value="">Choose…</option>

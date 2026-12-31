@@ -22,7 +22,7 @@ function Balance({ title, over, left, pending, approved, allowance }: { title: s
 function YearBalance({ y, over }: { y: LeaveYear; over: boolean }) {
   return (
     <Card title={`Paid leave ${y.year}`}>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid sm:grid-cols-2 gap-4">
         <Balance title={LEAVE_KIND_NAMES.incentive} over={over} {...y} />
         {y.sick && <Balance title={LEAVE_KIND_NAMES.sick} over={over} allowance={y.allowance} {...y.sick} />}
       </div>

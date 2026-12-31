@@ -45,7 +45,7 @@ export function CancelAddedDialog({ booking, onClose }: { booking: CancelAdded; 
         <Field label="Why">
           <Input required autoFocus minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={late ? 'e.g. added to the wrong guest' : 'e.g. guest had to leave'} />
         </Field>
-        <div className="flex justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>
             Go back
           </Button>

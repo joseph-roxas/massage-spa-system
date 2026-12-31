@@ -44,7 +44,7 @@ export function SignupPage() {
       <form onSubmit={submit} className="space-y-4">
         {signup.error && <Alert>{signup.error.message}</Alert>}
         {mismatch && <Alert>The two passwords don&apos;t match.</Alert>}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid sm:grid-cols-2 gap-3">
           <Field label="First name">
             <Input required autoComplete="given-name" value={form.firstName} onChange={set('firstName')} />
           </Field>

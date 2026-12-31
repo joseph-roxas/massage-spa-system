@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { HolidayType } from '@spa/domain';
 import { api } from './api';
 import type { RotationRow } from './attendance';
 import type { BusinessDay, DiscountType } from './sales';
@@ -53,6 +54,8 @@ export type Board = {
   now: string;
   /** Null until today's first walk-in, sale or Cash-out. */
   businessDay: BusinessDay | null;
+  /** Set when today is a Holiday. */
+  holiday: { name: string; type: HolidayType } | null;
   /** Earlier Business Days nobody closed; these block new activity. */
   unclosed: string[];
   next: string | null;
@@ -121,6 +124,9 @@ export function useDeskAction() {
     },
   });
 }
+
+/** Minutes until a Service is due to end; 0 or less once its time is up. */
+export const minutesLeft = (endsAt: string, now: number) => Math.round((new Date(endsAt).getTime() - now) / 60_000);
 
 export const guestLabel = (b: Pick<Booking, 'guestName'>) => b.guestName || 'Walk-in guest';
 

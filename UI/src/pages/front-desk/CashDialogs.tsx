@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { topUpNeeded } from '@spa/domain';
-import { Alert, Button, Field, Input } from '../../components/ui';
+import { Alert, Button, Card, Field, Input } from '../../components/ui';
 import { Modal } from '../../components/Modal';
 import { useCashAction, useCashSummary } from '../../lib/cash';
 import { useAttention } from '../../lib/attention';
@@ -18,33 +18,43 @@ function dueFor(since: string, now: number): string {
   return days ? `${days} day${days === 1 ? '' : 's'}` : `${hours} hour${hours === 1 ? '' : 's'}`;
 }
 
+/** The oldest approved pay of whoever is logged in that they haven't fully taken. */
+export function useReadyPay() {
+  const myPay = useMyPay(useCan('payroll.view_own'));
+  return myPay.data?.payslips.filter((p) => payLeft(p) > 0).at(-1);
+}
+
+const HANDOVER_RED = 'bg-red-700 text-white hover:bg-red-800';
+
+/** A short way to the handover at the top of the page, only while one is due: the box saying so is further down. */
+export function HandoverButton({ onHandover }: { onHandover: () => void }) {
+  const { data } = useCashSummary();
+  if (data?.reminder !== 'hand_over') return null;
+  return (
+    <button type="button" className={`inline-flex h-10 items-center rounded-md px-4 text-sm font-semibold ${HANDOVER_RED}`} onClick={onHandover}>
+      Hand over
+    </button>
+  );
+}
+
 /** Sales Cash in the shop, and what to do with it: hold for Payroll and Laundry, hand over, or top up petty cash. */
 export function CashReminder({ onHandover, onTopUp }: { onHandover: () => void; onTopUp: () => void }) {
   const summary = useCashSummary();
   const [now] = useState(() => Date.now());
-  // The oldest approved pay of whoever is logged in that they haven't fully taken.
-  const myPay = useMyPay(useCan('payroll.view_own'));
-  const ready = myPay.data?.payslips.filter((p) => payLeft(p) > 0).at(-1);
+  const ready = useReadyPay();
   const [taking, setTaking] = useState<typeof ready | null>(null);
   const s = summary.data;
   if (!s) return null;
-  const since = s.lastHandover ? ` since the handover on ${longDate(s.lastHandover.businessDay)}` : '';
-  const footnote = (
-    <span className="block text-xs opacity-80">
-      Petty cash {peso(s.pettyCash)}
-      {s.waiting.length > 0 && ` · ${s.waiting.length} handover${s.waiting.length === 1 ? '' : 's'} waiting for confirmation`}
-    </span>
-  );
+  const waiting = s.waiting.length > 0 && `${s.waiting.length} handover${s.waiting.length === 1 ? '' : 's'} waiting for confirmation`;
   // Shown whenever petty cash is below ₱800, in amber so it isn't forgotten.
   const topUp = s.topUpDue > 0 && (
-    <button type="button" className="h-8 rounded-md bg-amber-500 px-3 text-sm font-semibold text-white hover:bg-amber-600" onClick={onTopUp}>
+    <button type="button" className="min-h-11 w-full rounded-md bg-amber-500 px-3 py-2 text-sm font-semibold text-stone-950 hover:bg-amber-400" onClick={onTopUp}>
       Top up petty cash {peso(s.topUpDue)}
     </button>
   );
-
-  // Beside the handover button, so it is taken before the cash goes to the owner.
+  // Before the handover button, so it is taken before the cash goes to the owner.
   const takePay = ready && (
-    <button type="button" className="h-8 rounded-md bg-teal-700 px-3 text-sm font-semibold text-white ring-1 ring-white/60 hover:bg-teal-800" onClick={() => setTaking(ready)}>
+    <button type="button" className="min-h-11 w-full rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white ring-1 ring-white/60 hover:bg-teal-800" onClick={() => setTaking(ready)}>
       Your pay is ready: {peso(payLeft(ready))}
     </button>
   );
@@ -52,41 +62,49 @@ export function CashReminder({ onHandover, onTopUp }: { onHandover: () => void; 
 
   if (s.reminder === 'hand_over') {
     return (
-      <div role="alert" className="flex flex-wrap items-center gap-4 rounded-lg bg-red-700 px-5 py-4 text-white shadow-md">
-        <span className="min-w-64 flex-1">
-          <span className="block text-xl font-bold">Hand over {peso(s.salesCash)} to the owner now</span>
-          <span className="block text-sm">
-            {s.relief ? 'End of your Relief Shift: after Day Close, hand over all Sales Cash.' : s.dueSince ? 'Payroll, laundry and the petty cash top-up are paid.' : 'Saturday to Wednesday, the sales cash goes to the owner.'} Keep petty cash at ₱800.
-            {s.dueSince && dueFor(s.dueSince, now) !== 'just now' && <span className="font-semibold"> Due for {dueFor(s.dueSince, now)}.</span>}
-          </span>
-          {footnote}
-        </span>
+      <section role="alert" className="space-y-3 rounded-lg bg-red-700 p-5 text-white shadow-md">
+        <p className="text-xl font-bold">Hand over {peso(s.salesCash)} to the owner now</p>
+        <p className="text-sm">
+          {s.relief ? 'End of your Relief Shift: after Day Close, hand over all Sales Cash.' : s.dueSince ? 'Payroll, laundry and the petty cash top-up are paid.' : 'Saturday to Wednesday, the sales cash goes to the owner.'} Keep petty cash at ₱800.
+          {s.dueSince && dueFor(s.dueSince, now) !== 'just now' && <span className="font-semibold"> Due for {dueFor(s.dueSince, now)}.</span>}
+        </p>
+        <p className="text-xs opacity-80">
+          Petty cash {peso(s.pettyCash)}
+          {waiting && ` · ${waiting}`}
+        </p>
         {topUp}
         {takePay}
-        <button type="button" className="h-12 rounded-md bg-white px-6 text-base font-bold text-red-700 hover:bg-red-50" onClick={onHandover}>
+        <button type="button" className="h-12 w-full rounded-md bg-white px-6 text-base font-bold text-red-700 hover:bg-red-50" onClick={onHandover}>
           Hand over cash
         </button>
         {dialog}
-      </div>
+      </section>
     );
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
-      <span className="flex-1">
-        Sales cash in the shop: <span className="font-semibold">{peso(s.salesCash)}</span>
-        {since}. {s.salesCash > 0 && 'Held for payroll and laundry, paid on Saturday; then the rest goes to the owner. Keep petty cash at ₱800: top it up whenever it runs low.'}
-        {footnote}
-      </span>
-      {topUp}
-      {takePay}
-      {s.salesCash > 0 && (
-        <Button variant="secondary" className="h-8 px-3" onClick={onHandover}>
-          Hand over cash
-        </Button>
-      )}
-      {dialog}
-    </div>
+    <Card title="Cash">
+      <div className="space-y-3 text-sm text-stone-700">
+        <div>
+          <p className="text-stone-600">Sales cash in the shop</p>
+          <p className="text-2xl font-bold text-stone-900 tabular-nums">{peso(s.salesCash)}</p>
+          {s.lastHandover && <p className="text-xs text-stone-500">Since the handover on {longDate(s.lastHandover.businessDay)}</p>}
+        </div>
+        {s.salesCash > 0 && <p>Held for payroll and laundry, paid on Saturday; then the rest goes to the owner.</p>}
+        <p>
+          Petty cash <span className="font-semibold tabular-nums">{peso(s.pettyCash)}</span>. Keep it at ₱800: top it up whenever it runs low.
+        </p>
+        {waiting && <p className="text-xs text-stone-500">{waiting}</p>}
+        {topUp}
+        {takePay}
+        {s.salesCash > 0 && (
+          <Button variant="secondary" className="w-full" onClick={onHandover}>
+            Hand over cash
+          </Button>
+        )}
+        {dialog}
+      </div>
+    </Card>
   );
 }
 
@@ -114,7 +132,7 @@ export function HandoverDialog({ onClose }: { onClose: () => void }) {
           petty cash stays.
         </p>
         <p className="text-xs text-stone-500">Gave a therapist a tip the guest paid by GCash? That is not a handover: record it under Cash-outs → GCash tip.</p>
-        <div className="grid grid-cols-[10rem_1fr] gap-3">
+        <div className="grid sm:grid-cols-[10rem_1fr] gap-3">
           <Field label="Amount counted out (₱)" hint={short ? `${peso(short)} less than expected` : undefined}>
             <Input required autoFocus inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </Field>
@@ -128,7 +146,7 @@ export function HandoverDialog({ onClose }: { onClose: () => void }) {
           </Alert>
         )}
         <p className="text-xs text-stone-500">It shows as “Waiting for confirmation” until the owner confirms receipt.</p>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={!centavos || (short > 0 && note.trim().length < 3) || save.isPending}>Record handover</Button>
         </div>
@@ -159,7 +177,7 @@ export function TopUpDialog({ onClose }: { onClose: () => void }) {
         <Field label="Amount (₱)">
           <Input required autoFocus inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </Field>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={!centavos || save.isPending}>Top up</Button>
         </div>
@@ -183,7 +201,7 @@ export function NeedsAttention({ enabled }: { enabled: boolean }) {
             <Link to={i.link} className={`font-medium underline-offset-2 hover:underline ${i.tone === 'urgent' ? 'text-red-800' : 'text-stone-800'}`}>
               {i.title}
             </Link>
-            {i.detail && <span className="text-xs text-stone-600">{i.detail}</span>}
+            {i.detail && <span className="text-xs text-stone-600 max-sm:line-clamp-2">{i.detail}</span>}
           </li>
         ))}
       </ul>

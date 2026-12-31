@@ -4,6 +4,7 @@ import { BrandMark } from '../components/Brand';
 import { ApiError } from '../lib/api';
 import { manilaTime, useClockStaff, usePunch, type ClockStaff, type ClockToday } from '../lib/attendance';
 import { useCurrentUser } from '../lib/auth';
+import { HOLIDAY_LABELS } from '../lib/format';
 
 /** Today's date and a running clock, Manila time, and whether today is a Holiday. */
 function TodayPanel({ today }: { today: ClockToday | undefined }) {
@@ -20,7 +21,7 @@ function TodayPanel({ today }: { today: ClockToday | undefined }) {
       {today &&
         (today.holiday ? (
           <p className="mt-1 inline-block rounded-full bg-amber-100 px-3 py-1 text-sm font-semibold text-amber-900">
-            {today.holiday.type === 'regular' ? 'Regular Holiday' : 'Special Day'}: {today.holiday.name}
+            {HOLIDAY_LABELS[today.holiday.type]}: {today.holiday.name}
           </p>
         ) : (
           <p className="mt-1 text-sm text-stone-500">Regular day, not a holiday</p>

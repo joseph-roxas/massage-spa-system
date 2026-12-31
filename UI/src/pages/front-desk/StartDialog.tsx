@@ -71,7 +71,7 @@ export function StartDialog({ booking, board, roomId: pickedRoomId, onClose }: {
           </Alert>
         )}
         {s && !s.room && <Alert tone="info">All rooms are taken.</Alert>}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid sm:grid-cols-2 gap-3">
           <Field label="Therapist">
             <Select required value={therapistId} onChange={(e) => setTherapistId(e.target.value)}>
               <option value="">Choose…</option>
@@ -117,7 +117,7 @@ export function StartDialog({ booking, board, roomId: pickedRoomId, onClose }: {
           </Field>
         )}
         {mustAsk && <Checkbox label="The guest asked for another therapist" checked={guestAsked} onChange={(e) => setGuestAsked(e.target.checked)} />}
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Not yet</Button>
           <Button type="submit" disabled={start.isPending || !therapistId || !roomId || (mustAsk && !guestAsked)}>Start service</Button>
         </div>

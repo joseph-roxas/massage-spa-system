@@ -47,7 +47,7 @@ function LinesEditor({
         const rule = service ? topUpRule(service) : null;
         return (
           <div key={i} className="space-y-2 rounded-md border border-stone-200 p-3">
-            <div className="grid grid-cols-[1fr_1fr_1fr] gap-2">
+            <div className="grid sm:grid-cols-[1fr_1fr_1fr] gap-2">
               <Field label={`Guest ${i + 1}`}>
                 <Input required value={l.guestName} onChange={(e) => set(i, { guestName: e.target.value })} />
               </Field>
@@ -169,7 +169,7 @@ export function HomeBookingDialog({ trip, onClose }: { trip?: HomeTrip; onClose:
         <p className="text-sm text-stone-600">Twice the shop price, extra time too. The customer also pays the Commute. Promos and vouchers are for the shop only.</p>
         <GuestPicker value={contact} onChange={(g) => (setContact(g), lines.length === 1 && !lines[0]!.guestName && setLines([{ ...lines[0]!, guestName: g.guestName }]))} nameLabel="Customer name" required phoneRequired onPicked={(g) => !address.trim() && g.address && setAddress(g.address)} />
         {contact.guestId && !contact.guestPhone.trim() && <p className="-mt-2 text-xs text-amber-700">This Guest Record has no number. A contact number is needed for a home service.</p>}
-        <div className="grid grid-cols-[2fr_1fr] gap-3">
+        <div className="grid sm:grid-cols-[2fr_1fr] gap-3">
           <Field label="Address" hint="House or building, unit, landmark">
             <Input required minLength={3} value={address} onChange={(e) => setAddress(e.target.value)} />
           </Field>
@@ -181,7 +181,7 @@ export function HomeBookingDialog({ trip, onClose }: { trip?: HomeTrip; onClose:
         <Field label="Notes" hint="E.g. parking, gate code, pressure">
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
-        <div className="flex justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={save.isPending || !contact.guestPhone.trim()}>{trip ? 'Save' : 'Book'}</Button>
         </div>
@@ -212,7 +212,7 @@ export function LeaveDialog({ trip, onClose }: { trip: HomeTrip; onClose: () => 
         <Field label="Fare money given from Sales Cash" hint="Leave blank if none. It is not an expense: they bring it back, or the customer pays it as the Commute.">
           <Input inputMode="decimal" value={fare} onChange={(e) => setFare(e.target.value)} />
         </Field>
-        <div className="flex justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Go back</Button>
           <Button type="submit" disabled={act.isPending || fareGiven === null}>They left</Button>
         </div>
@@ -257,7 +257,7 @@ export function HomeCheckoutDialog({ trip, onClose }: { trip: HomeTrip; onClose:
         {quote.error && <Alert>{quote.error.message}</Alert>}
         <p className="text-sm text-stone-600">Change anything that was different at the house: another service, longer or shorter, a guest added or not served. If the customer backed out at the door, leave it as booked.</p>
         <LinesEditor lines={lines} onChange={setLines} therapists={went} withDiscounts due={quote.data?.lines.map((l) => l.amountDue)} />
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid sm:grid-cols-3 gap-3">
           <Field label="Commute the customer paid" hint="Not a sale">
             <Input inputMode="decimal" value={commute} onChange={(e) => setCommute(e.target.value)} />
           </Field>
@@ -273,7 +273,7 @@ export function HomeCheckoutDialog({ trip, onClose }: { trip: HomeTrip; onClose:
           {fareBackAmount ? <span className="text-stone-600"> · plus {peso(fareBackAmount)} fare back to the drawer</span> : null}
         </div>
         {pay.fields}
-        <div className="flex justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Go back</Button>
           <Button type="submit" disabled={act.isPending || !quote.data || pay.invalid || commuteAmount === null || fareBackAmount === null}>
             Check out {peso(total)}
@@ -309,7 +309,7 @@ export function UnpaidDialog({ trip, onClose }: { trip: HomeTrip; onClose: () =>
         <Field label="Fare money brought back unspent" hint={`${peso(trip.fareGiven)} was given`}>
           <Input inputMode="decimal" value={fareBack} onChange={(e) => setFareBack(e.target.value)} />
         </Field>
-        <div className="flex justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Go back</Button>
           <Button type="submit" variant="danger" disabled={act.isPending || fareBackAmount === null}>Record unpaid cancellation</Button>
         </div>

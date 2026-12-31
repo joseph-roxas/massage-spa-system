@@ -259,7 +259,7 @@ Money columns are `INTEGER` centavos. Every table has `id`, `created_at`, `creat
 - CA: running balance (opening balance 4,000.00 at go-live); no cap; repayment amount chosen per Payroll, defaulting to last week's; warning when balance > one week's gross.
 - 13th Month Pay (December) = Σ basic pay earned Jan–Dec ÷ 12.
 - Pay per minute = daily rate ÷ 480. Late, leaving early, and gaps between punches longer than the meal break come off the 480 minutes; the day's premium applies to what is left. Overtime is every minute after 23:00 (past midnight too) at the day's OT rate.
-- Unworked Regular Holiday pays 100% only when it is not her Rest Day. Unworked Special Days and ordinary days pay nothing.
+- Unworked Regular Holiday pays 100% only when it is not her Rest Day. Unworked Special Holidays and ordinary days pay nothing.
 - Basic pay (for 13th Month) = daily rate for paid minutes at 100%, excluding premiums, Overtime and unworked holiday pay. Counted by day, so a week across New Year splits correctly. Only approved/released Payrolls count.
 - Generating is refused while any of her DTR entries in the week has no clock-out.
 - Only the Super Admin sees, prepares and pays the Receptionist's Payroll and CAs. Receptionist CA repayment can't exceed the balance; the screen warns when the balance is more than a week's gross.
@@ -419,7 +419,7 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 
 ### 14.0 Pick up here
 
-**Status on 2026-12-24.** Everything up to §56 (`cr-37`) is merged and deployed. Production health still reports `0054_stock_returns`, because `0055_guest_duplicates` does not change the version it shows; `0056` sets it. `cr-38` (§57, migration `0056`) is built, not merged; the next migration is `0057`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
+**Status on 2026-12-31.** Everything up to §57 (`cr-38`, migration `0056`) is merged and deployed. `cr-39` (§58, no migration) is built, not merged; the next migration is `0057`. This table is the one place to look for what is live: update it on the next branch after each merge. A pull request merged by rebase gets new commit ids, so the ids here are those on `main`.
 
 | Branch | Section | On `main` at | Migrations | Deployed |
 |---|---|---|---|---|
@@ -459,7 +459,8 @@ Suggested order is linear; phases 8–9 can run in parallel with 6–7.
 | `cr-35` | §53 | `c448310` | `0054` | yes (2026-12-22) |
 | `cr-36` | §54, §55 | `7ffb1f7` | none | yes (2026-12-23) |
 | `cr-37` | §56 | `be87dc1` | `0055` | yes (2026-12-24) |
-| `cr-38` | §57 | not merged | `0056` | no |
+| `cr-38` | §57 | `8c4977c` | `0056` | yes (confirmed 2026-12-31) |
+| `cr-39` | §58 | not merged | none | no |
 
 **Still to do, by date:**
 
@@ -614,7 +615,7 @@ Every decision here was confirmed with the owner on 2026-11-05 (four grilling ro
 3. **Adjustments** (new table `payroll_adjustments`: payrollId, label, amount signed centavos, reason, createdBy/At). Added and removed on draft Payrolls only, by the Super Admin, on both kinds. They change net and gross but not `basic` (13th Month). Staff see the label only; the reason is for the Super Admin and the audit log.
 4. **CA Repayment**: new `staff.caRepayment` (centavos, default ₱500) for the Receptionist, set from her Staff record or the CA screen with quick picks ₱500 / ₱750 / ₱1,000 / custom. Generating a Payroll uses it, capped at the balance; `PUT /payrolls/:id/ca-repayment` still overrides one Payroll. Replaces "default to last week's amount". Therapist CAs unchanged.
 5. **Minimum Wage Rate**: new `pay_rules` key `minimum_wage_daily`, ₱582 (Cebu), editable in Settings → Commission & Pay. The Receptionist's own ₱692 stays `staff.dailyRate` on her Staff record.
-6. **As built** (migration 0018): lines are not stored. `payLines()` in `packages/domain/src/payroll.ts` derives them on read from `breakdownJson`, the Payroll's totals and its Adjustments; `GET /payroll/weeks/:start` and `GET /payrolls/:id` return `lines` and `adjustments` on every Payroll. New days in `breakdownJson` carry `holidayExtra` (Therapist) and `dailyRate`, `fullBasic`, `premium`, `lateDeduction`, `undertimeDeduction` (Receptionist); Payrolls generated before 13.1 show their day pay as basic pay with no late/undertime lines. Late and undertime are valued at the day's premium and are what the day lost, so they can be a centavo off a per-minute figure but always add up exactly. A Rest Day premium is its own line; every Holiday kind (Special Day and Regular Holiday, on a Rest Day or not) goes under Holiday premium. `payroll_adjustments` is keyed by week and person, so recomputing drafts keeps them; they change `gross` and `net`, not `basic`. Adjustments are added and removed with `POST /payrolls/:id/adjustments` and `DELETE /payrolls/:id/adjustments/:adjustmentId` (Super Admin, draft only); the reason is only returned to the Super Admin. `staff.caRepayment` defaults to ₱500 for everyone and is set from Payroll → Cash Advances ("Repays ₱X a week") through `PATCH /settings/staff/:id`. The Income Statement still counts Receptionist pay from day totals, so Adjustments are not in it yet. API tests: 98.
+6. **As built** (migration 0018): lines are not stored. `payLines()` in `packages/domain/src/payroll.ts` derives them on read from `breakdownJson`, the Payroll's totals and its Adjustments; `GET /payroll/weeks/:start` and `GET /payrolls/:id` return `lines` and `adjustments` on every Payroll. New days in `breakdownJson` carry `holidayExtra` (Therapist) and `dailyRate`, `fullBasic`, `premium`, `lateDeduction`, `undertimeDeduction` (Receptionist); Payrolls generated before 13.1 show their day pay as basic pay with no late/undertime lines. Late and undertime are valued at the day's premium and are what the day lost, so they can be a centavo off a per-minute figure but always add up exactly. A Rest Day premium is its own line; every Holiday kind (Special Holiday and Regular Holiday, on a Rest Day or not) goes under Holiday premium. `payroll_adjustments` is keyed by week and person, so recomputing drafts keeps them; they change `gross` and `net`, not `basic`. Adjustments are added and removed with `POST /payrolls/:id/adjustments` and `DELETE /payrolls/:id/adjustments/:adjustmentId` (Super Admin, draft only); the reason is only returned to the Super Admin. `staff.caRepayment` defaults to ₱500 for everyone and is set from Payroll → Cash Advances ("Repays ₱X a week") through `PATCH /settings/staff/:id`. The Income Statement still counts Receptionist pay from day totals, so Adjustments are not in it yet. API tests: 98.
 
 **13.2 My Pay for the Receptionist**
 
@@ -1677,7 +1678,7 @@ Asked by the owner on 2026-12-23: the Guests page had many repeated names. The p
 
 ## 57. Standard Vouchers (`cr-38`)
 
-**Status (2026-12-24).** Built on `cr-38`, from `main` `be87dc1`; not merged or deployed. Migration `0056_standard_vouchers` (next `0057`). 694 tests pass (349 domain, 345 API); typecheck, lint and build pass. Tried in the browser on made-up data: endorse, receive, sell, look up, cancel and the card code; the Sell form also at phone width. Using one at checkout is covered by tests only.
+**Status (2026-12-31).** Merged to `main` as `8c4977c` and deployed. Migration `0056_standard_vouchers` (next `0057`). 694 tests pass (349 domain, 345 API); typecheck, lint and build pass. Tried in the browser on made-up data: endorse, receive, sell, look up, cancel and the card code; the Sell form also at phone width. Using one at checkout is covered by tests only.
 
 Asked by the owner on 2026-12-24: vouchers for combos and other Services, on one plain card, without 5+1. The owner chose to have the Service picked when the card is sold, not when it is used, so the price always matches and there is no balance or difference to settle.
 
@@ -1688,3 +1689,23 @@ Asked by the owner on 2026-12-24: vouchers for combos and other Services, on one
 5. **Migration.** Both `vouchers` and `voucher_endorsements` are rebuilt, since SQLite can't make a column optional. Both are copied before the old ones are dropped; checked on 736 made-up cards with foreign keys on.
 
 **Pick up here:** the owner merges `cr-38` and deploys; health should then report `0056_standard_vouchers`. Then: check the card code, print, and endorse the first range.
+
+## 58. Front Desk layout, Holidays and phones (`cr-39`)
+
+**Status (2026-12-31).** Built on `cr-39`, from `main` `8c4977c`; not merged or deployed. No migration (next `0057`). 697 tests pass (351 domain, 346 API); typecheck, lint and build pass. Tried in the browser on made-up data at 390 px (iPhone 13) and 1440 px; not yet on a real iPhone.
+
+Asked by the owner on 2026-12-31 and agreed on prototypes first: the app was unreadable on a phone, which is often the only way to check or fix something urgently.
+
+1. **Finished today** has the last one finished on top (`lastFinishedFirst`). One not checked out is highlighted where it falls, not moved up.
+2. **Holidays.** `GET /front-desk` gives today's `holiday`. The page's name and date sit in a bright block saying Regular Holiday or Special Holiday, with its name. "Special Day" is now "Special Holiday" everywhere; pay does not change.
+3. **Laptop:** Rooms beside the Rotation; below them, the cash box beside Waiting and Finished. While a handover is due, a red Hand over button also shows at the top.
+4. **Phone Front Desk** (`PhoneDesk.tsx`): Needs you now first, each with its button, then folded sections with counts, and New walk-in, Book and More always at the bottom. Tapping a room opens its actions.
+5. **Phone, everywhere:** the menu fills the screen with Front Desk, Correct sales, Payroll and Cash on top; windows fill the screen with their buttons always in view; boxes are 16 px, so Safari no longer zooms in.
+6. **Pages rebuilt for a phone:** Cash, Correct sales, Payroll, Time Records and Dashboard. A table with the class `stack` (`index.css`) turns each row into a card; a cell names itself with `data-l`. Any other table scrolls in its own box.
+7. **Tests:** `sales.test.ts` failed on a Holiday that raises Commission and on the day after it. It now runs without Holidays.
+
+**Left for `cr-40`:** a proper phone layout for the other pages (Vouchers, Guests, Inventory, Expenses, Reports, Finance, Settings, and the December pay and Deferred Deductions tabs). They fit the screen now, but their tables scroll sideways.
+
+**On hold:** a change to where an LMT goes in the Rotation, until the owner confirms it.
+
+**Pick up here:** the owner merges `cr-39`, deploys and tries it on the iPhone.

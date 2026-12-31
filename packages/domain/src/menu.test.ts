@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { menuFor } from './menu';
+import { menuFor, phoneShortcutsFor } from './menu';
 import { findGuides, type HelpGuide } from './help';
 
 const labels = (role: Parameters<typeof menuFor>[0]) => menuFor(role).map((g) => [g.heading, g.items.map((i) => i.label)]);
+
+describe('phoneShortcutsFor', () => {
+  it('has only the pages the role may open, in a fixed order', () => {
+    expect(phoneShortcutsFor('super_admin').map((i) => i.to)).toEqual(['/front-desk', '/admin/correct-sales', '/payroll', '/cash']);
+    expect(phoneShortcutsFor('receptionist').map((i) => i.to)).toEqual(['/front-desk', '/payroll', '/cash']);
+  });
+});
 
 describe('menuFor', () => {
   it('groups the Super Admin’s menu, Dashboard first and Help last', () => {

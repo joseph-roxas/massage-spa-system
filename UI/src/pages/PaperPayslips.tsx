@@ -140,7 +140,7 @@ function ReceptionistSlip() {
   const rules = usePayRules().data?.payRules;
   const premiums = rules?.receptionist_premiums as Record<string, { workedPct: number; otPct: number }> | undefined;
   const hint = premiums
-    ? `Rest Day ${premiums.restDay?.workedPct}% · Special Day ${premiums.special?.workedPct}% · Regular Holiday ${premiums.regular?.workedPct}% · Overtime ${premiums.ordinary?.otPct}%`
+    ? `Rest Day ${premiums.restDay?.workedPct}% · Special Holiday ${premiums.special?.workedPct}% · Regular Holiday ${premiums.regular?.workedPct}% · Overtime ${premiums.ordinary?.otPct}%`
     : '';
   return (
     <Half title="Receptionist payslip">
@@ -172,7 +172,7 @@ function ReceptionistSlip() {
           ))}
         </tbody>
       </table>
-      <p className="text-stone-600">Day type: Ordinary · Rest Day · Special Day · Regular Holiday (worked or not). {hint}</p>
+      <p className="text-stone-600">Day type: Ordinary · Rest Day · Special Holiday · Regular Holiday (worked or not). {hint}</p>
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-1">
           <Blank label="Basic pay (___ days × daily rate)" />

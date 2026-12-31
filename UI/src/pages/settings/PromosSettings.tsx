@@ -50,7 +50,7 @@ function PromoForm({ promo, copyOf, onDone }: { promo?: Promo; copyOf?: Promo; o
       {save.error && <Alert>{save.error.message}</Alert>}
       {promo?.used && <p className="text-sm text-stone-600">This promo already has sales, so its service, discount, hours, weekdays and first day are fixed. {over ? 'This run is over, so its last day is fixed too. For new dates, use Run again.' : 'For different terms, add a new promo.'}</p>}
       {copyOf && <p className="text-sm text-stone-600">A new run of {copyOf.name}. The old one keeps its own dates and results.</p>}
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid sm:grid-cols-4 gap-3">
         <Field label="Promo name">
           <Input required value={d.name} onChange={(e) => set('name', e.target.value)} />
         </Field>

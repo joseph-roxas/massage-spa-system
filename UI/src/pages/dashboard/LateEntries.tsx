@@ -47,7 +47,7 @@ export function LateEntries() {
       </p>
       {check.error && <Alert>{check.error.message}</Alert>}
       <div>
-        <table className="w-full">
+        <table className="stack w-full">
           <thead>
             <tr className="border-b border-stone-200">
               <th className={th}>Day</th>
@@ -61,15 +61,15 @@ export function LateEntries() {
           <tbody className="divide-y divide-stone-100">
             {entries.map((e) => (
               <tr key={e.id}>
-                <td className={`${td} whitespace-nowrap`}>{longDate(e.businessDay)}</td>
-                <td className={`${td} whitespace-nowrap tabular-nums`}>
+                <td data-l="Day" className={`${td} whitespace-nowrap`}>{longDate(e.businessDay)}</td>
+                <td data-l="Served" className={`${td} whitespace-nowrap tabular-nums`}>
                   {e.startedAt ? manilaTime(e.startedAt) : '—'}–{e.doneAt ? manilaTime(e.doneAt) : 'still in service'}
                 </td>
-                <td className={td}>
+                <td data-t className={td}>
                   {e.guestName || 'Walk-in guest'} · {e.serviceName}
                 </td>
-                <td className={td}>{e.therapistName}</td>
-                <td className={`${td} whitespace-nowrap tabular-nums`}>{manilaTime(e.createdAt)}</td>
+                <td data-l="Therapist" className={td}>{e.therapistName}</td>
+                <td data-l="Entered at" className={`${td} whitespace-nowrap tabular-nums`}>{manilaTime(e.createdAt)}</td>
                 <td className={`${td} text-right`}>
                   <Button variant="secondary" className="h-8 px-3" disabled={check.isPending} onClick={() => check.mutate([e.id])}>
                     Checked

@@ -54,7 +54,7 @@ function BusinessForm({ saved }: { saved: Branding & BrandingDetails }) {
       <Field label="Address" hint="Printed on the payroll summary and staff printouts">
         <Input maxLength={200} value={address} onChange={(e) => setAddress(e.target.value)} />
       </Field>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Signatory" hint="Signs the Certificate of Employment">
           <Input maxLength={120} value={signatoryName} onChange={(e) => setSignatoryName(e.target.value)} />
         </Field>

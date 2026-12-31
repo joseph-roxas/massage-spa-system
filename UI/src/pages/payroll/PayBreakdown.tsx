@@ -15,7 +15,7 @@ function BreakdownTable({ kind, rows }: { kind: PayrollKind; rows: Payroll[] }) 
   return (
     <Card title={KIND_TITLE[kind]}>
       <div>
-        <table className="w-full text-sm [&_td]:whitespace-nowrap">
+        <table className="stack w-full text-sm [&_td]:whitespace-nowrap">
           <thead>
             <tr className="border-b border-stone-200">
               <th className={th}>Name</th>
@@ -38,47 +38,47 @@ function BreakdownTable({ kind, rows }: { kind: PayrollKind; rows: Payroll[] }) 
           <tbody className="divide-y divide-stone-100">
             {rows.map((r) => (
               <tr key={r.id}>
-                <td className={td}>
+                <td data-t className={td}>
                   <Link to={`/payroll/${r.id}`} className="font-medium text-teal-800 hover:underline">
                     {r.displayName}
                   </Link>{' '}
                   {r.status !== 'released' && <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABELS[r.status]}</Badge>}
                 </td>
-                {kind !== 'therapist' && <td className={`${td} text-right tabular-nums`}>{r.lines.daysPresent}</td>}
-                {earnings.map(([key]) => (
-                  <td key={key} className={`${td} text-right tabular-nums`}>
+                {kind !== 'therapist' && <td data-l="Days" className={`${td} text-right tabular-nums`}>{r.lines.daysPresent}</td>}
+                {earnings.map(([key, label]) => (
+                  <td data-l={label} data-none={r.lines.earnings[key] ? undefined : true} key={key} className={`${td} text-right tabular-nums`}>
                     {cell(r.lines.earnings[key])}
                   </td>
                 ))}
-                <td className={`${td} border-l border-stone-200 text-right font-medium tabular-nums`}>{peso(r.lines.totalEarned)}</td>
-                {deductions.map(([key]) => (
-                  <td key={key} className={`${td} text-right tabular-nums text-stone-600`}>
+                <td data-l="Earned" className={`${td} sm:border-l sm:border-stone-200 text-right font-medium tabular-nums`}>{peso(r.lines.totalEarned)}</td>
+                {deductions.map(([key, label]) => (
+                  <td data-l={label} data-none={r.lines.deductions[key] ? undefined : true} key={key} className={`${td} text-right tabular-nums text-stone-600`}>
                     {cell(r.lines.deductions[key], true)}
                   </td>
                 ))}
-                <td className={`${td} border-l border-stone-200 text-right font-medium tabular-nums`}>{cell(r.lines.totalDeductions, true)}</td>
-                <td className={`${td} text-right font-semibold tabular-nums ${r.net < 0 ? 'text-red-700' : ''}`}>{peso(r.net)}</td>
+                <td data-l="Deducted" className={`${td} sm:border-l sm:border-stone-200 text-right font-medium tabular-nums`}>{cell(r.lines.totalDeductions, true)}</td>
+                <td data-l="Net pay" className={`${td} text-right font-semibold tabular-nums ${r.net < 0 ? 'text-red-700' : ''}`}>{peso(r.net)}</td>
               </tr>
             ))}
           </tbody>
           {rows.length > 1 && (
             <tfoot>
               <tr className="border-t border-stone-300 font-semibold">
-                <td className={td}>Total</td>
+                <td data-t className={td}>Total</td>
                 {kind !== 'therapist' && <td className={td} />}
-                {earnings.map(([key]) => (
-                  <td key={key} className={`${td} text-right tabular-nums`}>
+                {earnings.map(([key, label]) => (
+                  <td data-l={label} data-none={total((r) => r.lines.earnings[key]) ? undefined : true} key={key} className={`${td} text-right tabular-nums`}>
                     {cell(total((r) => r.lines.earnings[key]))}
                   </td>
                 ))}
-                <td className={`${td} border-l border-stone-200 text-right tabular-nums`}>{peso(total((r) => r.lines.totalEarned))}</td>
-                {deductions.map(([key]) => (
-                  <td key={key} className={`${td} text-right tabular-nums`}>
+                <td data-l="Earned" className={`${td} sm:border-l sm:border-stone-200 text-right tabular-nums`}>{peso(total((r) => r.lines.totalEarned))}</td>
+                {deductions.map(([key, label]) => (
+                  <td data-l={label} data-none={total((r) => r.lines.deductions[key]) ? undefined : true} key={key} className={`${td} text-right tabular-nums`}>
                     {cell(total((r) => r.lines.deductions[key]), true)}
                   </td>
                 ))}
-                <td className={`${td} border-l border-stone-200 text-right tabular-nums`}>{cell(total((r) => r.lines.totalDeductions), true)}</td>
-                <td className={`${td} text-right tabular-nums`}>{peso(total((r) => r.net))}</td>
+                <td data-l="Deducted" className={`${td} sm:border-l sm:border-stone-200 text-right tabular-nums`}>{cell(total((r) => r.lines.totalDeductions), true)}</td>
+                <td data-l="Net pay" className={`${td} text-right tabular-nums`}>{peso(total((r) => r.net))}</td>
               </tr>
             </tfoot>
           )}

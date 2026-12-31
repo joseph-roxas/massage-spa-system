@@ -64,7 +64,7 @@ function BatchForm({ day, onDone }: { day: string; onDone: () => void }) {
   return (
     <FormPanel onSubmit={submit}>
       {change.error && <Alert>{change.error.message}</Alert>}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Staff">
           <Select required value={staffId} onChange={(e) => setStaffId(e.target.value)}>
             <option value="">Choose…</option>
@@ -79,7 +79,7 @@ function BatchForm({ day, onDone }: { day: string; onDone: () => void }) {
           <Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="E.g. copied from the paper DTR" />
         </Field>
       </div>
-      <table className="w-full">
+      <table className="stack w-full">
         <thead>
           <tr className="border-b border-stone-200">
             <th className={th}>Business Day</th>
@@ -94,17 +94,17 @@ function BatchForm({ day, onDone }: { day: string; onDone: () => void }) {
             const problem = problems.find((p) => p.index === i);
             return (
               <tr key={i} className={problem ? 'bg-red-50' : ''}>
-                <td className={td}>
+                <td data-f="Business Day" className={td}>
                   <Input type="date" required value={r.day} onChange={(e) => setRow(i, { day: e.target.value })} />
                   {problem && <p className="mt-1 text-xs text-red-700">{problem.message}</p>}
                 </td>
-                <td className={td}>
+                <td data-f="In" className={td}>
                   <TimeInput required value={r.inAt} onChange={(v) => setRow(i, { inAt: v })} />
                 </td>
-                <td className={td}>
+                <td data-f="Out" className={td}>
                   <TimeInput value={r.outAt} onChange={(v) => setRow(i, { outAt: v })} />
                 </td>
-                <td className={td}>
+                <td data-f="Own reason (optional)" className={td}>
                   <Input value={r.reason} onChange={(e) => setRow(i, { reason: e.target.value })} />
                 </td>
                 <td className={`${td} text-right`}>
@@ -153,13 +153,13 @@ function ReviewRow({ entry: e, picked, onPick, act }: { entry: ReviewEntry; pick
   }
   return (
     <tr>
-      <td className={td}>
+      <td data-l="Pick" className={td}>
         {e.reviewedAt ? <Badge>Reviewed</Badge> : <input type="checkbox" aria-label={`Pick ${e.displayName} on ${e.businessDay}`} checked={picked} onChange={(ev) => onPick(ev.target.checked)} />}
       </td>
-      <td className={`${td} whitespace-nowrap`}>{longDate(e.businessDay)}</td>
-      <td className={td}>{e.displayName}</td>
-      <td className={`${td} whitespace-nowrap tabular-nums`}>{manilaTime(e.clockIn)}</td>
-      <td className={`${td} whitespace-nowrap tabular-nums`}>{e.clockOut ? manilaTime(e.clockOut) : <Badge tone="red">No clock-out</Badge>}</td>
+      <td data-l="Day" className={`${td} whitespace-nowrap`}>{longDate(e.businessDay)}</td>
+      <td data-t className={td}>{e.displayName}</td>
+      <td data-l="In" className={`${td} whitespace-nowrap tabular-nums`}>{manilaTime(e.clockIn)}</td>
+      <td data-l="Out" className={`${td} whitespace-nowrap tabular-nums`}>{e.clockOut ? manilaTime(e.clockOut) : <Badge tone="red">No clock-out</Badge>}</td>
       <td className={td}>
         {e.correctedAt ? (
           <>
@@ -208,7 +208,7 @@ function ReviewTab() {
     <Card
       title={all ? 'Every flagged time record' : `To review (${open.length})`}
       actions={
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Checkbox label="Show reviewed too" checked={all} onChange={(e) => setAll(e.target.checked)} />
           <Button
             disabled={!picked.length || mark.isPending}
@@ -216,6 +216,12 @@ function ReviewTab() {
           >
             Mark {picked.length || ''} reviewed
           </Button>
+          {/* The box for this is in the column headings, which a phone doesn't show. */}
+          {open.length > 1 && (
+            <Button variant="secondary" className="sm:hidden" onClick={() => setPicked(picked.length === open.length ? [] : open.map((x) => x.id))}>
+              {picked.length === open.length ? 'Pick none' : 'Pick all'}
+            </Button>
+          )}
         </div>
       }
     >
@@ -224,7 +230,7 @@ function ReviewTab() {
       {entries.length === 0 ? (
         <p className="text-sm text-stone-500">Nothing to review.</p>
       ) : (
-        <table className="w-full">
+        <table className="stack w-full">
           <thead>
             <tr className="border-b border-stone-200">
               <th className={th}>
@@ -286,7 +292,7 @@ function EntryForm({ entry, day, onDone }: { entry?: DtrEntry; day: string; onDo
   return (
     <FormPanel onSubmit={submit}>
       {change.error && <Alert>{change.error.message}</Alert>}
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid sm:grid-cols-4 gap-3">
         <Field label="Staff">
           {entry ? (
             <Input disabled value={entry.displayName} />
@@ -342,8 +348,8 @@ function EntryRow({ entry, day, showDate }: { entry: DtrEntry; day: string; show
   }
   return (
     <tr>
-      {showDate && <td className={`${td} whitespace-nowrap`}>{longDate(entry.businessDay)}</td>}
-      <td className={td}>
+      {showDate && <td data-l="Date" className={`${td} whitespace-nowrap`}>{longDate(entry.businessDay)}</td>}
+      <td data-t className={td}>
         <p className="font-medium">{entry.displayName}</p>
         <p className="text-xs text-stone-500">
           {entry.kind === 'receptionist' ? 'Receptionist' : entry.kind === 'reliever' ? 'Outside Reliever' : 'Therapist'}
@@ -355,9 +361,9 @@ function EntryRow({ entry, day, showDate }: { entry: DtrEntry; day: string; show
           )}
         </p>
       </td>
-      <td className={`${td} whitespace-nowrap tabular-nums`}>{manilaTime(entry.clockIn)}</td>
-      <td className={`${td} whitespace-nowrap tabular-nums`}>{entry.clockOut ? manilaTime(entry.clockOut) : <Badge tone="teal">Still in</Badge>}</td>
-      <td className={`${td} whitespace-nowrap tabular-nums`}>{hoursBetween(entry.clockIn, entry.clockOut)}</td>
+      <td data-l="In" className={`${td} whitespace-nowrap tabular-nums`}>{manilaTime(entry.clockIn)}</td>
+      <td data-l="Out" className={`${td} whitespace-nowrap tabular-nums`}>{entry.clockOut ? manilaTime(entry.clockOut) : <Badge tone="teal">Still in</Badge>}</td>
+      <td data-l="Hours" className={`${td} whitespace-nowrap tabular-nums`}>{hoursBetween(entry.clockIn, entry.clockOut)}</td>
       <td className={td}>
         {entry.correctedAt ? (
           <span title={entry.correctionReason ?? ''}>
@@ -427,7 +433,7 @@ export function DtrPage() {
                 key={key}
                 type="button"
                 onClick={() => setParams(key === 'review' ? { tab: 'review' } : {})}
-                className={`rounded px-3 py-1.5 ${tab === key ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}
+                className={`rounded px-3 py-1.5 max-sm:min-h-10 ${tab === key ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}
               >
                 {label}
               </button>
@@ -440,7 +446,7 @@ export function DtrPage() {
       <Card
         title={oneDay ? longDate(from) : `${longDate(from)} – ${longDate(to)}`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {!adding && (
               <>
                 <Button variant="secondary" onClick={() => setAdding('one')}>
@@ -494,7 +500,7 @@ export function DtrPage() {
         )}
         {data?.entries.length === 0 && <p className="text-sm text-stone-500">{oneDay ? 'No one clocked in on this day.' : 'No time records in these dates.'}</p>}
         {!!data?.entries.length && (
-          <table className="w-full">
+          <table className="stack w-full">
             <thead>
               <tr className="border-b border-stone-200">
                 {!oneDay && <th className={th}>Date</th>}
@@ -517,7 +523,7 @@ export function DtrPage() {
                   <td className={td} colSpan={oneDay ? 3 : 4}>
                     Total · {data.entries.length} entries
                   </td>
-                  <td className={`${td} whitespace-nowrap tabular-nums`}>{totalHours(data.entries)}</td>
+                  <td data-l="Hours" className={`${td} whitespace-nowrap tabular-nums`}>{totalHours(data.entries)}</td>
                   <td className={td} colSpan={2} />
                 </tr>
               </tfoot>

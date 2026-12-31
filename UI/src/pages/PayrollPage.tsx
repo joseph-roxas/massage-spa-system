@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { businessDayOf, daysOf, lastCompletedPayWeek, weekdayOf } from '@spa/domain';
 import { Alert, Badge, Button, Card, Checkbox, CONTROL_LOOK, Input, td, th } from '../components/ui';
+import { PhoneFold } from '../components/PhoneFold';
 import { useCan } from '../lib/auth';
+import { useIsPhone } from '../lib/phone';
 import { longDate, parsePesos, peso, pesosText } from '../lib/format';
 import { nextWeek, prevWeek, STATUS_LABELS, STATUS_TONE, usePayrollAction, usePayWeek, type BeforeGoLive, type Payroll, type PayrollKind, type RecordWeek } from '../lib/payroll';
 import { CashAdvances } from './payroll/CashAdvances';
@@ -16,6 +18,7 @@ const KIND_TITLE: Record<PayrollKind, string> = { therapist: 'Therapists', recep
 function WeekTable({ kind, start, rows, ready }: { kind: PayrollKind; start: string; rows: Payroll[]; ready: boolean }) {
   const canApprove = useCan(kind === 'therapist' ? 'payroll.therapist.approve' : 'payroll.receptionist.manage');
   const act = usePayrollAction();
+  const phone = useIsPhone();
   const drafts = rows.filter((r) => r.status === 'draft');
   const approved = rows.filter((r) => r.status === 'approved');
   const allFixed = rows.length > 0 && drafts.length === 0;
@@ -36,36 +39,52 @@ function WeekTable({ kind, start, rows, ready }: { kind: PayrollKind; start: str
     act.mutate({ path: `/payrolls/${r.id}/releases`, body: { amount, fromShopCash } });
   }
 
+  /** The rest of the pay, or only marking it done when nothing is left. */
+  function payInFull(r: Payroll) {
+    if (left(r) === 0 || confirm(`Hand over the rest, ${peso(left(r))}, to ${r.displayName}?`)) act.mutate({ path: `/payrolls/${r.id}/release`, body: { fromShopCash } });
+  }
+
+  const statusOf = (r: Payroll) =>
+    r.status === 'released' ? (
+      <Badge tone="stone">Fully released</Badge>
+    ) : r.status === 'approved' && r.paid > 0 ? (
+      <Badge tone="amber">Part released</Badge>
+    ) : (
+      <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABELS[r.status]}</Badge>
+    );
+
   async function each(list: Payroll[], step: 'approve' | 'release') {
     const body = step === 'release' ? { fromShopCash } : {};
     for (const r of list) await act.mutateAsync({ path: `/payrolls/${r.id}/${step}`, body }).catch(() => null);
   }
 
+  const actions = (
+    <>
+      {ready && !allFixed && (
+        <Button variant={rows.length ? 'secondary' : 'primary'} disabled={act.isPending} onClick={() => act.mutate({ path: `/payroll/weeks/${start}/generate`, body: { kind } })}>
+          {rows.length ? 'Recompute drafts' : 'Generate payroll'}
+        </Button>
+      )}
+      {canApprove && drafts.length > 0 && (
+        <Button disabled={act.isPending} onClick={() => each(drafts, 'approve')}>
+          Approve {drafts.length === rows.length ? 'all' : drafts.length}
+        </Button>
+      )}
+      {approved.length > 0 && (
+        <Checkbox label="Paid from shop cash" checked={fromShopCash} onChange={(e) => setFromShopCash(e.target.checked)} />
+      )}
+      {approved.length > 0 && (
+        <Button disabled={act.isPending} onClick={() => confirm(`Hand over everything still owed to ${approved.length === 1 ? approved[0]!.displayName : `all ${approved.length}`}?`) && each(approved, 'release')}>
+          {approved.length === 1 ? 'Paid in full' : `All ${approved.length} paid in full`}
+        </Button>
+      )}
+    </>
+  );
+
   return (
     <Card
       title={KIND_TITLE[kind]}
-      actions={
-        <div className="flex flex-wrap gap-2">
-          {ready && !allFixed && (
-            <Button variant={rows.length ? 'secondary' : 'primary'} disabled={act.isPending} onClick={() => act.mutate({ path: `/payroll/weeks/${start}/generate`, body: { kind } })}>
-              {rows.length ? 'Recompute drafts' : 'Generate payroll'}
-            </Button>
-          )}
-          {canApprove && drafts.length > 0 && (
-            <Button disabled={act.isPending} onClick={() => each(drafts, 'approve')}>
-              Approve {drafts.length === rows.length ? 'all' : drafts.length}
-            </Button>
-          )}
-          {approved.length > 0 && (
-            <Checkbox label="Paid from shop cash" checked={fromShopCash} onChange={(e) => setFromShopCash(e.target.checked)} />
-          )}
-          {approved.length > 0 && (
-            <Button disabled={act.isPending} onClick={() => confirm(`Hand over everything still owed to ${approved.length === 1 ? approved[0]!.displayName : `all ${approved.length}`}?`) && each(approved, 'release')}>
-              {approved.length === 1 ? 'Paid in full' : `All ${approved.length} paid in full`}
-            </Button>
-          )}
-        </div>
-      }
+      actions={!phone && <div className="flex flex-wrap gap-2">{actions}</div>}
     >
       {act.error && <Alert>{act.error.message}</Alert>}
       {allFixed && (
@@ -75,6 +94,56 @@ function WeekTable({ kind, start, rows, ready }: { kind: PayrollKind; start: str
       )}
       {rows.length === 0 ? (
         <p className="text-sm text-stone-500">{ready ? 'Not generated yet.' : 'Generate once the week has ended and every day is closed.'}</p>
+      ) : phone ? (
+        <>
+          <ul className="divide-y divide-stone-200">
+            {rows.map((r) => (
+              <li key={r.id} className="py-3 first:pt-0">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <Link to={`/payroll/${r.id}`} className="text-base font-semibold text-teal-800">
+                      {r.displayName}
+                    </Link>
+                    <p>{statusOf(r)}</p>
+                  </div>
+                  <p className={`text-right text-2xl font-bold tabular-nums ${r.net < 0 ? 'text-red-700' : ''}`}>
+                    {peso(r.net)}
+                    {left(r) > 0 && r.paid > 0 && <span className="block text-sm font-medium text-amber-800">{peso(left(r))} to go</span>}
+                  </p>
+                </div>
+                <PhoneFold title="How it adds up">
+                  <dl className="space-y-1 text-sm [&>div]:flex [&>div]:justify-between [&>div]:gap-3 [&_dd]:tabular-nums [&_dt]:text-stone-600">
+                    <div><dt>{kind === 'therapist' ? 'Commission' : 'Gross pay'}</dt><dd>{peso(r.gross)}</dd></div>
+                    <div><dt>SSS · PHIC · Pag-IBIG</dt><dd>−{peso(gov(r))}</dd></div>
+                    <div><dt>Cash Advance</dt><dd>{r.caDeduction ? `−${peso(r.caDeduction)}` : '—'}</dd></div>
+                    <div className="font-semibold"><dt>Net pay</dt><dd>{peso(r.net)}</dd></div>
+                    {r.status !== 'draft' && <div><dt>Released</dt><dd>{peso(r.paid)}</dd></div>}
+                  </dl>
+                  <Link to={`/payroll/${r.id}`} className="mt-2 flex min-h-11 items-center font-medium text-teal-800">
+                    Open the payslip ›
+                  </Link>
+                </PhoneFold>
+                {r.status === 'approved' && (
+                  <div className="mt-2 flex gap-2">
+                    {left(r) > 0 && (
+                      <Button variant="secondary" className="flex-1" disabled={act.isPending} onClick={() => handOverPart(r)}>
+                        Hand over part
+                      </Button>
+                    )}
+                    <Button variant="secondary" className="flex-1" disabled={act.isPending} onClick={() => payInFull(r)}>
+                      Paid in full
+                    </Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          {rows.length > 1 && (
+            <p className="flex items-baseline justify-between border-t-2 border-stone-300 pt-3 font-semibold">
+              Total net pay <span className="text-xl tabular-nums">{peso(total('net'))}</span>
+            </p>
+          )}
+        </>
       ) : (
         <table className="w-full">
           <thead>
@@ -105,13 +174,7 @@ function WeekTable({ kind, start, rows, ready }: { kind: PayrollKind; start: str
                   {left(r) > 0 && <span className="block text-xs text-amber-800">{peso(left(r))} to go</span>}
                 </td>
                 <td className={td}>
-                  {r.status === 'released' ? (
-                    <Badge tone="stone">Fully released</Badge>
-                  ) : r.status === 'approved' && r.paid > 0 ? (
-                    <Badge tone="amber">Part released</Badge>
-                  ) : (
-                    <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABELS[r.status]}</Badge>
-                  )}
+                  {statusOf(r)}
                   {r.status === 'approved' && (
                     <div className="mt-1 flex flex-wrap gap-1 print:hidden">
                       {left(r) > 0 && (
@@ -123,7 +186,7 @@ function WeekTable({ kind, start, rows, ready }: { kind: PayrollKind; start: str
                         type="button"
                         className="text-xs font-semibold text-teal-800 underline"
                         disabled={act.isPending}
-                        onClick={() => (left(r) === 0 || confirm(`Hand over the rest, ${peso(left(r))}, to ${r.displayName}?`)) && act.mutate({ path: `/payrolls/${r.id}/release`, body: { fromShopCash } })}
+                        onClick={() => payInFull(r)}
                       >
                         Paid in full
                       </button>
@@ -151,6 +214,7 @@ function WeekTable({ kind, start, rows, ready }: { kind: PayrollKind; start: str
       {rows.some((r) => r.net < 0) && (
         <p className="mt-3 text-sm text-red-700">A negative net pay means the deductions are more than what was earned this week.</p>
       )}
+      {phone && (ready || approved.length > 0) && !(allFixed && !approved.length) && <div className="card-actions mt-3 -mb-4 rounded-b-lg">{actions}</div>}
     </Card>
   );
 }
@@ -197,7 +261,7 @@ function RecordWeekTable({ rows }: { rows: RecordWeek[] }) {
   const total = (pick: (r: RecordWeek) => number) => rows.reduce((s, r) => s + pick(r), 0);
   return (
     <Card title="Therapists, from the records before go-live">
-      <table className="w-full">
+      <table className="stack w-full">
         <thead>
           <tr className="border-b border-stone-200">
             <th className={th}>Name</th>
@@ -210,21 +274,21 @@ function RecordWeekTable({ rows }: { rows: RecordWeek[] }) {
         <tbody className="divide-y divide-stone-100">
           {rows.map((r) => (
             <tr key={r.staffId}>
-              <td className={td}>{r.displayName}</td>
-              <td className={`${td} text-right tabular-nums`}>{r.daysWorked}</td>
-              <td className={`${td} text-right tabular-nums`}>{peso(r.gross)}</td>
-              <td className={`${td} text-right tabular-nums text-stone-600`}>{r.gross - r.net ? `−${peso(r.gross - r.net)}` : '—'}</td>
-              <td className={`${td} text-right font-semibold tabular-nums`}>{peso(r.net)}</td>
+              <td data-t className={td}>{r.displayName}</td>
+              <td data-l="Days" className={`${td} text-right tabular-nums`}>{r.daysWorked}</td>
+              <td data-l="Commission" className={`${td} text-right tabular-nums`}>{peso(r.gross)}</td>
+              <td data-l="SSS · PHIC · Pag-IBIG" className={`${td} text-right tabular-nums text-stone-600`}>{r.gross - r.net ? `−${peso(r.gross - r.net)}` : '—'}</td>
+              <td data-l="Net pay" className={`${td} text-right font-semibold tabular-nums`}>{peso(r.net)}</td>
             </tr>
           ))}
         </tbody>
         <tfoot>
           <tr className="border-t border-stone-200 font-semibold">
-            <td className={td}>Total</td>
+            <td data-t className={td}>Total</td>
             <td className={td} />
-            <td className={`${td} text-right tabular-nums`}>{peso(total((r) => r.gross))}</td>
+            <td data-l="Commission" className={`${td} text-right tabular-nums`}>{peso(total((r) => r.gross))}</td>
             <td className={td} />
-            <td className={`${td} text-right tabular-nums`}>{peso(total((r) => r.net))}</td>
+            <td data-l="Net pay" className={`${td} text-right tabular-nums`}>{peso(total((r) => r.net))}</td>
           </tr>
         </tfoot>
       </table>
@@ -237,8 +301,8 @@ function BeforeGoLiveRow({ person, start }: { person: BeforeGoLive; start: strin
   const act = usePayrollAction();
   const amount = parsePesos(text);
   return (
-    <li className="flex items-center gap-3 py-1.5 text-sm">
-      <span className="flex-1">{person.displayName}</span>
+    <li className="flex flex-wrap items-center gap-3 py-1.5 text-sm">
+      <span className="flex-1 max-sm:basis-full">{person.displayName}</span>
       <Input aria-label={`Commission before go-live for ${person.displayName}`} inputMode="decimal" className="w-28 text-right tabular-nums" value={text} onChange={(e) => setText(e.target.value)} />
       <Button
         variant="secondary"
@@ -299,7 +363,7 @@ export function PayrollPage() {
         <h1 className="text-2xl font-semibold">Payroll</h1>
         <div className="flex flex-wrap gap-0.5 rounded-md border border-stone-300 bg-white p-0.5 text-sm">
           {tabs.map(([key, label]) => (
-            <button key={key} type="button" onClick={() => setTab(key)} className={`rounded px-3 py-1.5 ${tab === key ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}>
+            <button key={key} type="button" onClick={() => setTab(key)} className={`rounded px-3 py-1.5 max-sm:min-h-10 ${tab === key ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}>
               {label}
             </button>
           ))}
@@ -310,23 +374,25 @@ export function PayrollPage() {
         <div className="flex flex-wrap items-center gap-3 print:hidden">
             {canDesk && (
               <div className="flex flex-wrap gap-0.5 rounded-md border border-stone-300 bg-white p-0.5 text-sm">
-                <button type="button" onClick={() => go(lastCompletedPayWeek(today, 'therapist').start)} className={`rounded px-3 py-1.5 ${!forDesk ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}>
+                <button type="button" onClick={() => go(lastCompletedPayWeek(today, 'therapist').start)} className={`rounded px-3 py-1.5 max-sm:min-h-10 ${!forDesk ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}>
                   Therapists (Mon–Sun)
                 </button>
-                <button type="button" onClick={() => go(lastCompletedPayWeek(today).start)} className={`rounded px-3 py-1.5 ${forDesk ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}>
+                <button type="button" onClick={() => go(lastCompletedPayWeek(today).start)} className={`rounded px-3 py-1.5 max-sm:min-h-10 ${forDesk ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}>
                   Receptionist (Sun–Sat)
                 </button>
               </div>
             )}
+            <div className="flex items-center gap-3 max-sm:w-full">
             <Button variant="secondary" onClick={() => go(prevWeek(start))} aria-label="Previous week">
               ‹
             </Button>
-            <p className="min-w-64 text-center font-medium">
+            <p className="text-center font-medium max-sm:min-w-0 max-sm:flex-1 sm:min-w-64">
               {data ? `${longDate(data.week.start)} – ${longDate(data.week.end)}` : '…'}
             </p>
             <Button variant="secondary" onClick={() => go(nextWeek(start))} aria-label="Next week">
               ›
             </Button>
+            </div>
             {tab === 'breakdown' && (
               <Button variant="secondary" onClick={() => window.print()}>
                 Print

@@ -24,7 +24,7 @@ function ItemForm({ item, onDone }: { item?: Item; onDone: () => void }) {
   return (
     <FormPanel onSubmit={submit}>
       {act.error && <Alert>{act.error.message}</Alert>}
-      <div className="grid grid-cols-[1fr_10rem_11rem_8rem] gap-3">
+      <div className="grid sm:grid-cols-[1fr_10rem_11rem_8rem] gap-3">
         <Field label="Item">
           <Input required value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder="E.g. Massage oil" />
         </Field>
@@ -64,7 +64,7 @@ function VendorForm({ vendor, onDone }: { vendor?: Vendor; onDone: () => void })
       }}
     >
       {act.error && <Alert>{act.error.message}</Alert>}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Vendor">
           <Input required value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />
         </Field>
@@ -112,7 +112,7 @@ function OpeningCount({ items, onDone }: { items: Item[]; onDone: () => void }) 
           <Input type="date" required max={todayManila()} value={date} onChange={(e) => setDate(e.target.value)} className="w-44" />
         </Field>
       </div>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-2">
+      <div className="grid sm:grid-cols-2 gap-x-6 gap-y-2">
         {items
           .filter((i) => i.active && (location === 'storage' || i.kind !== 'consumable'))
           .map((i) => (

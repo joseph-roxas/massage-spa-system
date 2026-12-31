@@ -67,3 +67,12 @@ export function menuFor(role: Role): MenuGroup[] {
     items: g.items.filter((i) => (!i.capability || can(role, i.capability)) && !i.hideFor?.includes(role)),
   })).filter((g) => g.items.length > 0);
 }
+
+/** The pages most often needed away from the shop: big buttons at the top of the menu on a phone. */
+const PHONE_SHORTCUTS: readonly string[] = ['/front-desk', '/admin/correct-sales', '/payroll', '/cash'];
+
+/** The shortcuts one role may open, in their fixed order. */
+export function phoneShortcutsFor(role: Role): MenuItem[] {
+  const items = menuFor(role).flatMap((g) => g.items);
+  return PHONE_SHORTCUTS.flatMap((to) => items.filter((i) => i.to === to));
+}

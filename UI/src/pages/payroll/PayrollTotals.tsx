@@ -56,14 +56,14 @@ function ByPerson({ people }: { people: Person[] }) {
   const sum = (rows: Person[], k: 'gross' | 'gov' | 'ca' | 'net') => rows.reduce((s, r) => s + r[k], 0);
   const figures = (rows: Person[]) => (
     <>
-      <td className={`${td} text-right tabular-nums`}>{peso(sum(rows, 'gross'))}</td>
-      <td className={`${td} text-right tabular-nums text-stone-600`}>{peso(sum(rows, 'gov'))}</td>
-      <td className={`${td} text-right tabular-nums text-stone-600`}>{peso(sum(rows, 'ca'))}</td>
-      <td className={`${td} text-right tabular-nums`}>{peso(sum(rows, 'net'))}</td>
+      <td data-l="Gross pay" className={`${td} text-right tabular-nums`}>{peso(sum(rows, 'gross'))}</td>
+      <td data-l="SSS · PHIC · Pag-IBIG" className={`${td} text-right tabular-nums text-stone-600`}>{peso(sum(rows, 'gov'))}</td>
+      <td data-l="Cash Advance" className={`${td} text-right tabular-nums text-stone-600`}>{peso(sum(rows, 'ca'))}</td>
+      <td data-l="Net pay" className={`${td} text-right tabular-nums`}>{peso(sum(rows, 'net'))}</td>
     </>
   );
   return (
-    <table className="w-full">
+    <table className="stack w-full">
       <thead>
         <tr className="border-b border-stone-200">
           <th className={th}>Name</th>
@@ -79,12 +79,12 @@ function ByPerson({ people }: { people: Person[] }) {
           <tbody key={k} className="divide-y divide-stone-100">
             {rows.map((p) => (
               <tr key={p.staffId}>
-                <td className={td}>{p.displayName}</td>
+                <td data-t className={td}>{p.displayName}</td>
                 {figures([p])}
               </tr>
             ))}
             <tr className="bg-stone-50 font-medium">
-              <td className={td}>{KIND[k] ?? k}</td>
+              <td data-t className={td}>{KIND[k] ?? k}</td>
               {figures(rows)}
             </tr>
           </tbody>
@@ -92,7 +92,7 @@ function ByPerson({ people }: { people: Person[] }) {
       })}
       <tfoot>
         <tr className="border-t-2 border-stone-300 font-semibold">
-          <td className={td}>Total payroll</td>
+          <td data-t className={td}>Total payroll</td>
           {figures(people)}
         </tr>
       </tfoot>
@@ -102,7 +102,7 @@ function ByPerson({ people }: { people: Person[] }) {
 
 function ByMonth({ months }: { months: Totals['months'] }) {
   return (
-    <table className="w-full">
+    <table className="stack w-full">
       <thead>
         <tr className="border-b border-stone-200">
           <th className={th}>Month</th>
@@ -115,11 +115,11 @@ function ByMonth({ months }: { months: Totals['months'] }) {
       <tbody className="divide-y divide-stone-100">
         {months.map((m) => (
           <tr key={m.month}>
-            <td className={td}>{monthName(m.month, 'long')}</td>
-            <td className={`${td} text-right tabular-nums`}>{peso(m.therapists)}</td>
-            <td className={`${td} text-right tabular-nums`}>{peso(m.receptionist)}</td>
-            <td className={`${td} text-right tabular-nums`}>{peso(m.relievers)}</td>
-            <td className={`${td} text-right font-semibold tabular-nums`}>{peso(m.total)}</td>
+            <td data-t className={td}>{monthName(m.month, 'long')}</td>
+            <td data-l="Therapists" className={`${td} text-right tabular-nums`}>{peso(m.therapists)}</td>
+            <td data-l="Receptionist" className={`${td} text-right tabular-nums`}>{peso(m.receptionist)}</td>
+            <td data-l="Outside Relievers" className={`${td} text-right tabular-nums`}>{peso(m.relievers)}</td>
+            <td data-l="Gross pay" className={`${td} text-right font-semibold tabular-nums`}>{peso(m.total)}</td>
           </tr>
         ))}
       </tbody>

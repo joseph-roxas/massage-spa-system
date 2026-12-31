@@ -60,7 +60,7 @@ function TakePayForm({ slip, inShop, therapistsNeed, onClose }: { slip: Slip; in
           </Alert>
         )}
         <p className="text-xs text-stone-500">It comes off sales cash and shows in the Cash history. A mistake can be removed from your payslip until the day is closed.</p>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={!amount || !!problem || !password || take.isPending}>Take {amount ? peso(amount) : 'pay'}</Button>
         </div>

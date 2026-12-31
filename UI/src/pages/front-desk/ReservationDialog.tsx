@@ -48,7 +48,7 @@ export function ReservationDialog({ booking, mode, onClose }: { booking: Booking
           </p>
         )}
         {mode === 'move' && (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid sm:grid-cols-2 gap-3">
             <Field label="Date and time">
               <DateTimeInput required value={at} onChange={(v) => setAt(v)} />
             </Field>
@@ -70,7 +70,7 @@ export function ReservationDialog({ booking, mode, onClose }: { booking: Booking
           </Field>
         )}
         {mustAsk && <Checkbox label="The guest asked for this" checked={guestAsked} onChange={(e) => setGuestAsked(e.target.checked)} />}
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Go back</Button>
           <Button type="submit" disabled={act.isPending || (mustAsk && !guestAsked)}>{mode === 'move' ? 'Save' : 'Cancel booking'}</Button>
         </div>

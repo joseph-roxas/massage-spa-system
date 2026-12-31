@@ -32,13 +32,13 @@ export function usePayment(due: number) {
         <legend className="mb-1 font-medium text-stone-700">Payment</legend>
         <div className="flex gap-6">
           {(['cash', 'gcash', 'split'] as const).map((m) => (
-            <label key={m} className="flex items-center gap-2">
+            <label key={m} className="flex items-center gap-2 max-sm:min-h-11">
               <input type="radio" name="pay" checked={mode === m} onChange={() => setMode(m)} />
               {m === 'cash' ? 'Cash' : m === 'gcash' ? 'GCash' : 'Cash + GCash'}
             </label>
           ))}
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid sm:grid-cols-2 gap-3">
           {mode === 'cash' && (
             <Field label="Cash received (optional)" hint={change !== null ? (change >= 0 ? `Change: ${peso(change)}` : 'Not enough') : 'To work out change'}>
               <Input inputMode="decimal" value={tendered} onChange={(e) => setTendered(e.target.value)} />

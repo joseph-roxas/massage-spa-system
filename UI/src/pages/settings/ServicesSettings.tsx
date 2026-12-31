@@ -25,7 +25,7 @@ function PriceForm({ service, onDone }: { service: Service; onDone: () => void }
         their old price.
       </p>
       {(error || save.error) && <Alert>{error ?? save.error?.message}</Alert>}
-      <div className="grid grid-cols-3 items-end gap-3">
+      <div className="grid sm:grid-cols-3 items-end gap-3">
         <Field label="New price (₱)">
           <Input inputMode="decimal" required value={price} onChange={(e) => setPrice(e.target.value)} placeholder={peso(service.currentPrice)} />
         </Field>
@@ -61,7 +61,7 @@ function SetAsideForm({ service, onDone }: { service: Service; onDone: () => voi
         Owner’s Set-aside on <strong>{service.name}</strong>: taken off the Regular Price before Commission. Sales already made keep theirs.
       </p>
       {(error || save.error) && <Alert>{error ?? save.error?.message}</Alert>}
-      <div className="grid grid-cols-3 items-end gap-3">
+      <div className="grid sm:grid-cols-3 items-end gap-3">
         <Field label="Set-aside (₱)">
           <Input inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={peso(service.currentSetAside)} />
         </Field>
@@ -133,7 +133,7 @@ function ServiceForm({ service, onDone }: { service?: Service; onDone: () => voi
   return (
     <FormPanel onSubmit={submit}>
       {(error || save.error) && <Alert>{error ?? save.error?.message}</Alert>}
-      <div className="grid grid-cols-6 gap-3">
+      <div className="grid sm:grid-cols-6 gap-3">
         <Field label="Code">
           <Input required maxLength={12} value={d.code} onChange={(e) => set('code', e.target.value)} />
         </Field>
@@ -150,7 +150,7 @@ function ServiceForm({ service, onDone }: { service?: Service; onDone: () => voi
         </Field>
       </div>
       {!service && (
-        <div className="grid grid-cols-6 gap-3">
+        <div className="grid sm:grid-cols-6 gap-3">
           <Field label="Type">
             <Select value={d.kind} onChange={(e) => set('kind', e.target.value as ServiceDraft['kind'])}>
               <option value="single">Service</option>
@@ -168,7 +168,7 @@ function ServiceForm({ service, onDone }: { service?: Service; onDone: () => voi
         <Checkbox label="Offered" checked={d.active} onChange={(e) => set('active', e.target.checked)} />
       </div>
       {d.voucherEligible && (
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid sm:grid-cols-3 gap-3">
           <Field label="Voucher code" hint="Printed before each card number: NTL-SM gives NTL-SM-0271">
             <Input maxLength={20} value={d.voucherPrefix} onChange={(e) => set('voucherPrefix', e.target.value.toUpperCase())} placeholder="E.g. NTL-SM" />
           </Field>

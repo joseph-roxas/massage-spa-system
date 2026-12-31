@@ -191,7 +191,7 @@ function CountForm({ onDone }: { onDone: () => void }) {
       <p className="text-sm text-stone-600">
         Go-live count, one service at a time. Enter card numbers and ranges, e.g. <span className="font-mono">93-142, 150</span>. Paper vouchers sold before the system are not counted as sales again. Cards listed as unsold that were really sold on paper can be marked here too, after you confirm. To mark a range you already counted as used, enter it again as &ldquo;Sold on paper, already used&rdquo;.
       </p>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Service">
           <Select required value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
             <option value="">Choose…</option>
@@ -214,7 +214,7 @@ function CountForm({ onDone }: { onDone: () => void }) {
         <Input required value={numbers} onChange={(e) => setNumbers(e.target.value)} placeholder="E.g. 93-142, 150" className="w-full font-mono" />
       </Field>
       {state !== 'in_shop' && (
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid sm:grid-cols-3 gap-3">
           <Field label="Buyer (if known)">
             <Input value={buyerName} onChange={(e) => setBuyerName(e.target.value)} />
           </Field>
@@ -227,7 +227,7 @@ function CountForm({ onDone }: { onDone: () => void }) {
         </div>
       )}
       {state === 'used_before_golive' && (
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid sm:grid-cols-3 gap-3">
           <Field label="Used on (if known)">
             <Input type="date" value={usedOn} onChange={(e) => setUsedOn(e.target.value)} />
           </Field>

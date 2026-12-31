@@ -151,7 +151,7 @@ export function NewBookingDialog({
           </Select>
         </Field>
         {lengths.length > 0 && service && (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid sm:grid-cols-2 gap-3">
             <Field label="How long" hint={form.extraSteps > 0 && extra !== null ? `${peso((service.currentPrice ?? 0) + extra)} in all` : 'The menu time unless the guest asks for longer'}>
               <Select value={form.extraSteps} onChange={(e) => set('extraSteps', Number(e.target.value))}>
                 {lengths.map((i) => (
@@ -190,7 +190,7 @@ export function NewBookingDialog({
               Enter the real times from the therapist’s note. It is marked as entered late for the owner to check. The therapist must have clocked in by then; if
               they forgot, add their time record first under Time Records.
             </p>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid sm:grid-cols-2 gap-3">
               <Field label="Therapist who served">
                 <Select required value={form.therapistId} onChange={(e) => set('therapistId', e.target.value)}>
                   <option value="">Choose…</option>
@@ -231,7 +231,7 @@ export function NewBookingDialog({
             <Checkbox label="The guest asked for this therapist" checked={form.requested} onChange={(e) => set('requested', e.target.checked)} />
           </div>
         )}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid sm:grid-cols-2 gap-3">
           {!late && (
             <Field label="Requested therapist" hint="Leave as it is unless the guest asks for someone by name">
               <Select value={form.requestedTherapistId} onChange={(e) => set('requestedTherapistId', e.target.value)}>
@@ -258,7 +258,7 @@ export function NewBookingDialog({
           <Checkbox label="Start now if a therapist is free" checked={form.startNow} onChange={(e) => set('startNow', e.target.checked)} />
         )}
         {startingNow && (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid sm:grid-cols-2 gap-3">
             <Field label="Room" hint={freeRooms.length ? 'Free rooms only. Kept with the service, e.g. for lost items.' : undefined}>
               <Select required value={form.startRoomId} onChange={(e) => set('startRoomId', e.target.value)}>
                 <option value="">Choose a room…</option>
@@ -280,7 +280,7 @@ export function NewBookingDialog({
           </div>
         )}
         {startingNow && board.data && !freeRooms.length && <Alert tone="info">All rooms are taken. Untick Start now to add the guest to the waiting list.</Alert>}
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={create.isPending || start.isPending}>
             {kind === 'scheduled' ? 'Save booking' : late ? 'Save late entry' : form.startNow ? 'Add and start' : 'Add to waiting list'}

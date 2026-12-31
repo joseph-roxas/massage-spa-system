@@ -24,7 +24,7 @@ function ExpenseForm({ expense, onDone }: { expense?: Expense; onDone: () => voi
   return (
     <FormPanel onSubmit={submit}>
       {act.error && <Alert>{act.error.message}</Alert>}
-      <div className="grid grid-cols-[1fr_10rem_9rem] gap-3">
+      <div className="grid sm:grid-cols-[1fr_10rem_9rem] gap-3">
         <Field label="Category">
           <Select required value={d.categoryId} onChange={(e) => setD({ ...d, categoryId: e.target.value })}>
             <option value="">Choose…</option>
@@ -192,7 +192,7 @@ export function MonthTab() {
         <ShowAll total={data?.expenses.length ?? 0} all={all.expenses} onShowAll={() => showEvery('expenses')} />
       </Card>
 
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid sm:grid-cols-2 gap-6">
         <Card title="Cash-outs">
           <p className="mb-2 text-xs text-stone-500">Recorded at the Front Desk. On-call pay and Cash Advances are under Payroll.</p>
           {data?.cashOuts.length ? (

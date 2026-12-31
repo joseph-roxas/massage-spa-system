@@ -304,7 +304,11 @@ The monthly fee owed to the franchisor, 3% of Royalty Gross Sales.
 A Therapist's share of the Regular Price, less any Owner's Set-aside, of each Service they perform (including FOCs and whatever the Guest was discounted): Regular 30% / LMT 40%, or 50% / 60% on a Holiday.
 
 **Holiday**:
-A date the Super Admin flags as raising Therapist Commission rates (and triggering Receptionist holiday premium).
+A date the Super Admin flags as raising Therapist Commission rates (and triggering Receptionist holiday premium). It is either a Regular Holiday or a Special Holiday.
+
+**Special Holiday**:
+A Holiday of the lesser kind: worked, it pays a smaller premium than a Regular Holiday; not worked, it pays nothing.
+_Avoid_: Special Day
 
 **Pay Week**:
 Monday through Sunday for Therapists, Sunday through Saturday for the Receptionist. Its Payroll is released the following week.

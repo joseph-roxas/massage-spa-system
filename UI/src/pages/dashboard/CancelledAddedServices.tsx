@@ -48,7 +48,7 @@ export function CancelledAddedServices() {
         have been a service entered by mistake. Check with the therapist.
       </p>
       {check.error && <Alert>{check.error.message}</Alert>}
-      <table className="w-full">
+      <table className="stack w-full">
         <thead>
           <tr className="border-b border-stone-200">
             <th className={th}>Day</th>
@@ -64,8 +64,8 @@ export function CancelledAddedServices() {
             const long = e.ranMin > ADDED_SERVICE_FREE_CANCEL_MIN;
             return (
               <tr key={e.id} className={long ? 'bg-red-50' : undefined}>
-                <td className={`${td} whitespace-nowrap`}>{longDate(e.businessDay)}</td>
-                <td className={`${td} whitespace-nowrap tabular-nums`}>
+                <td data-l="Day" className={`${td} whitespace-nowrap`}>{longDate(e.businessDay)}</td>
+                <td data-l="Ran" className={`${td} whitespace-nowrap tabular-nums`}>
                   {e.startedAt ? (
                     <>
                       {manilaTime(e.startedAt)}–{e.doneAt ? manilaTime(e.doneAt) : '?'} · {long ? <Badge tone="red">{e.ranMin} min</Badge> : `${e.ranMin} min`}
@@ -74,11 +74,11 @@ export function CancelledAddedServices() {
                     'Not started'
                   )}
                 </td>
-                <td className={td}>
+                <td data-t className={td}>
                   {e.guestName || 'Walk-in guest'} · {e.serviceName}
                 </td>
-                <td className={td}>{e.therapistName}</td>
-                <td className={td}>{e.cancelReason}</td>
+                <td data-l="Therapist" className={td}>{e.therapistName}</td>
+                <td data-l="Why" className={td}>{e.cancelReason}</td>
                 <td className={`${td} text-right`}>
                   <Button variant="secondary" className="h-8 px-3" disabled={check.isPending} onClick={() => check.mutate([e.id])}>
                     Checked

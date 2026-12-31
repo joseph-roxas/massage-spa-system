@@ -16,7 +16,7 @@ export function Button({
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof BUTTON_VARIANTS }) {
   return (
     <button
-      className={`inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed ${BUTTON_VARIANTS[variant]} ${className}`}
+      className={`inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium transition-colors max-sm:min-h-11 disabled:cursor-not-allowed ${BUTTON_VARIANTS[variant]} ${className}`}
       {...props}
     />
   );
@@ -101,8 +101,8 @@ export function Card({ title, actions, children }: { title?: string; actions?: R
 
 export function Checkbox({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
   return (
-    <label className="inline-flex items-center gap-2 text-sm text-stone-700">
-      <input type="checkbox" className="h-4 w-4 rounded border-stone-300 accent-teal-700" {...props} />
+    <label className="inline-flex items-center gap-2 text-sm text-stone-700 max-sm:min-h-11">
+      <input type="checkbox" className="h-4 w-4 shrink-0 rounded max-sm:h-5 max-sm:w-5 border-stone-300 accent-teal-700" {...props} />
       {label}
     </label>
   );
@@ -123,7 +123,7 @@ export function PillTabs<T extends string>({ tabs, value, onChange }: { tabs: re
   return (
     <div className="inline-flex flex-wrap gap-0.5 rounded-md border border-stone-300 bg-white p-0.5 text-sm">
       {tabs.map(([key, label]) => (
-        <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)} className={`rounded px-3 py-1.5 ${value === key ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}>
+        <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)} className={`rounded px-3 py-1.5 max-sm:min-h-10 ${value === key ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}>
           {label}
         </button>
       ))}

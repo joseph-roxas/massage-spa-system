@@ -26,7 +26,7 @@ function LaundryBreakdown({ rows, setRows }: { rows: LaundryRow[]; setRows: (row
     <div className="space-y-2">
       <p className="text-sm font-medium text-stone-700">Laundry per day</p>
       {rows.map((r, i) => (
-        <div key={r.key} className="grid grid-cols-[1fr_8rem_4.5rem] items-end gap-2">
+        <div key={r.key} className="grid grid-cols-[minmax(0,1fr)_6rem_4.5rem] sm:grid-cols-[1fr_8rem_4.5rem] items-end gap-2">
           <Field label={i === 0 ? 'Date' : ''}>
             <Input type="date" required value={r.day} min={earliest} max={today} onChange={(e) => update(r.key, { day: e.target.value })} />
           </Field>
@@ -141,7 +141,7 @@ export function CashOutDialog({ day, onClose }: { day: string; onClose: () => vo
             </Field>
           </div>
         )}
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Done</Button>
           <Button type="submit" disabled={!ready || save.isPending}>Record Cash-out</Button>
         </div>
@@ -196,7 +196,7 @@ export function EarlyCloseDialog({ onClose }: { onClose: () => void }) {
         <Field label="Why are we closing early?">
           <Input required minLength={3} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={save.isPending}>Record Early Close</Button>
         </div>
@@ -319,7 +319,7 @@ export function DayCloseDialog({ date, onClose }: { date: string; onClose: () =>
               <p className="pt-1 text-xs text-stone-500">Includes {peso(p.vouchersSold)} from vouchers sold today.</p>
             )}
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid sm:grid-cols-2 gap-3">
             <Field
               label="Cash counted (₱)"
               hint={variance === null ? 'Count all sales cash in the shop, not the ₱800 petty cash' : variance === 0 ? 'Matches' : variance > 0 ? `Over by ${peso(variance)}` : `Short by ${peso(-variance)}`}
@@ -342,13 +342,13 @@ export function DayCloseDialog({ date, onClose }: { date: string; onClose: () =>
               ) : (
                 <p>Nobody is still clocked in.</p>
               )}
-              <div className="flex flex-wrap justify-end gap-2">
+              <div className="dialog-actions">
                 <Button type="button" variant="secondary" onClick={() => setConfirming(false)}>Go back</Button>
                 <Button type="submit" variant="alarm" autoFocus disabled={save.isPending}>Yes, close the day</Button>
               </div>
             </div>
           ) : (
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="dialog-actions">
               <Button type="button" variant="secondary" onClick={onClose}>Not yet</Button>
               <Button type="submit" variant="alarm" disabled={countedCash === null}>Close the day</Button>
             </div>

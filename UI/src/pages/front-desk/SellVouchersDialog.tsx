@@ -178,7 +178,7 @@ export function SellVouchersDialog({ onClose }: { onClose: () => void }) {
 
         {pay.fields}
 
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={!service || !count || !allPicked || !buyerName.trim() || pay.invalid || save.isPending}>
             Paid {peso(total)}

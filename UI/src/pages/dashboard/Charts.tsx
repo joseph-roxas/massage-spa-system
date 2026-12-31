@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { peso } from '../../lib/format';
+import { useIsPhone } from '../../lib/phone';
 
 /*
  * Dashboard charts, in the same marks as the Reports charts: thin bars with 4px
@@ -32,11 +33,12 @@ const barPath = (x: number, w: number, h: number, base: number) => {
 export function SalesExpensesChart({ days }: { days: { date: string; sales: number; expenses: number }[] }) {
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(1, ...days.flatMap((d) => [d.sales, d.expenses]));
+  // Drawn at about its real width, so the dates under it stay readable on a phone.
+  const W = useIsPhone() ? 340 : 720;
   const H = 180;
-  const W = 720;
   const slot = W / Math.max(days.length, 1);
-  const bw = Math.max(2, Math.min(12, (slot - 4) / 2));
-  const every = Math.ceil(days.length / 8);
+  const bw = Math.max(2, Math.min(12, (slot - (W < 720 ? 2 : 4)) / 2));
+  const every = Math.ceil(days.length / (W < 720 ? 5 : 8));
   const scale = (v: number) => (v ? Math.max(2, (v / max) * (H - 12)) : 0);
   const shown = hover === null ? null : days[hover]!;
   return (
@@ -55,7 +57,7 @@ export function SalesExpensesChart({ days }: { days: { date: string; sales: numb
               {d.sales > 0 && <path d={barPath(x, bw, scale(d.sales), H)} fill={SALES} />}
               {d.expenses > 0 && <path d={barPath(x + bw + 2, bw, scale(d.expenses), H)} fill={EXPENSES} />}
               {i % every === 0 && (
-                <text x={i * slot + slot / 2} y={H + 15} textAnchor="middle" className="fill-stone-500 text-[11px]">
+                <text x={i ? i * slot + slot / 2 : 0} y={H + 15} textAnchor={i ? 'middle' : 'start'} className="fill-stone-500 text-[11px]">
                   {shortDay(d.date)}
                 </text>
               )}

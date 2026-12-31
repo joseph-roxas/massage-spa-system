@@ -1,6 +1,7 @@
 import { Fragment, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Field, FormPanel, Input, Select, td, th } from '../components/ui';
 import { CorrectionForm, CountFollowUp, type CountCheck } from '../components/CorrectionForm';
+import { PhoneFold } from '../components/PhoneFold';
 import { VaultButton } from '../components/VaultButton';
 import { useCan } from '../lib/auth';
 import { TRANSFER_LABELS, useCashAction, useCashSummary, useCashTransfers, type CashSummary, type CashTransfer } from '../lib/cash';
@@ -105,7 +106,7 @@ function SinceHandover({ since, afterHandover }: { since: NonNullable<CashSummar
   if (!lines.length) return null;
   return (
     <div className="mt-3 border-t border-stone-100 pt-2 text-sm">
-      <p className="mb-1 text-xs text-stone-500">How this amount adds up:</p>
+      <p className="mb-1 text-xs text-stone-500 max-sm:hidden">How this amount adds up:</p>
       <dl className="space-y-1">
         {lines.map(([label, amount, hint]) => (
           <div key={label}>
@@ -245,12 +246,18 @@ export function CashPage() {
           <Card title="Sales cash in the shop">
             <p className="text-2xl font-semibold tabular-nums">{peso(s.salesCash)}</p>
             <p className="text-xs text-stone-500">{s.lastHandover ? `Last handover ${longDate(s.lastHandover.businessDay)}` : 'No handover yet'}</p>
-            {s.sinceHandover && <SinceHandover since={s.sinceHandover} afterHandover={!!s.lastHandover} />}
+            {s.sinceHandover && (
+              <PhoneFold title="How this amount adds up">
+                <SinceHandover since={s.sinceHandover} afterHandover={!!s.lastHandover} />
+              </PhoneFold>
+            )}
           </Card>
           <Card title="Petty cash">
             <p className="text-2xl font-semibold tabular-nums">{peso(s.pettyCash)}</p>
             <p className="text-xs text-stone-500">Kept at ₱800: top it up from the Front Desk whenever it runs low</p>
-            <PettyUsed used={s.pettyUsed} />
+            <PhoneFold title="What it was used for">
+              <PettyUsed used={s.pettyUsed} />
+            </PhoneFold>
           </Card>
           <Card title="Pay week">
             <p className="text-sm">
@@ -283,7 +290,7 @@ export function CashPage() {
           <p className="text-sm text-stone-500">Nothing in these dates.</p>
         ) : (
           <div>
-            <table className="w-full">
+            <table className="stack w-full">
               <thead>
                 <tr className="border-b border-stone-200">
                   <th className={th}>Day</th>
@@ -296,8 +303,8 @@ export function CashPage() {
                 {rows.map((t) => (
                   <Fragment key={t.id}>
                   <tr>
-                    <td className={td}>{longDate(t.businessDay)}</td>
-                    <td className={td}>
+                    <td data-l="Day" className={td}>{longDate(t.businessDay)}</td>
+                    <td data-t className={td}>
                       {TRANSFER_LABELS[t.kind]}
                       {t.kind === 'payroll' && t.paidToName && (
                         <>
@@ -310,8 +317,8 @@ export function CashPage() {
                         {t.note && ` · ${t.note}`}
                       </span>
                     </td>
-                    <td className={`${td} text-right tabular-nums`}>{peso(t.amount)}</td>
-                    <td className={td}>
+                    <td data-l="Amount" className={`${td} text-right tabular-nums`}>{peso(t.amount)}</td>
+                    <td data-l={t.kind === 'handover' ? 'Received' : undefined} className={td}>
                       {t.kind !== 'handover' ? (
                         ''
                       ) : t.confirmedAt ? (

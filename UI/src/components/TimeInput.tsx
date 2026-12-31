@@ -107,7 +107,7 @@ export function DateTimeInput({ value, onChange, required, min, max }: { value: 
       <input
         type="date"
         aria-label="Date"
-        className={`h-10 min-w-36 flex-1 px-3 ${CONTROL_LOOK}`}
+        className={`h-10 min-w-36 flex-1 px-3 max-sm:basis-full ${CONTROL_LOOK}`}
         required={required}
         min={min?.slice(0, 10)}
         max={max?.slice(0, 10) ?? '9999-12-31'}

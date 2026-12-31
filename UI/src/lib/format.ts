@@ -32,6 +32,13 @@ export function longDate(iso: string): string {
   });
 }
 
+/** Two days on one short line, e.g. "Dec 21 – Dec 27, 2026". */
+export function shortRange(from: string, to: string): string {
+  const day = (iso: string, year: boolean) =>
+    new Date(`${iso}T00:00:00+08:00`).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
+  return `${day(from, from.slice(0, 4) !== to.slice(0, 4))} – ${day(to, true)}`;
+}
+
 /** An instant in Manila, e.g. "Dec 19, 2026, 3:05 PM". */
 export const dateTime = (iso: string) => new Date(iso).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 

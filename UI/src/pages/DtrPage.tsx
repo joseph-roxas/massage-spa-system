@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Badge, Button, Card, Checkbox, Field, FormPanel, Input, Select, td, th } from '../components/ui';
@@ -7,6 +7,9 @@ import { fromLocalInput, hoursBetween, manilaTime, toLocalInput, useClockStaff, 
 import { useCan } from '../lib/auth';
 import { businessDayOf } from '@spa/domain';
 import { longDate } from '../lib/format';
+import { useIsPhone } from '../lib/phone';
+import { PhoneFold } from '../components/PhoneFold';
+import { Sheet } from '../components/Sheet';
 import { DateTimeInput, TimeInput } from '../components/TimeInput';
 
 function useDtrChange() {
@@ -137,11 +140,57 @@ function BatchForm({ day, onDone }: { day: string; onDone: () => void }) {
   );
 }
 
+/** One entry as a short row on a phone; Correct and Remove open from one button, so a day fits on the screen. */
+function PhoneEntry({ entry: e, colSpan, before, tags, date, onCorrect, onRemove }: { entry: DtrEntry; colSpan: number; before?: ReactNode; tags: ReactNode; date: boolean; onCorrect?: () => void; onRemove?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const isToday = e.businessDay === businessDayOf(new Date());
+  const times = (
+    <>
+      {manilaTime(e.clockIn)} – {e.clockOut ? manilaTime(e.clockOut) : isToday ? 'still in' : 'no clock-out'}
+      {/* To review has a tick box beside it and, as on a laptop, no hours. */}
+      {e.clockOut && !before && <span className="whitespace-nowrap"> · {hoursBetween(e.clockIn, e.clockOut)}</span>}
+    </>
+  );
+  return (
+    <tr>
+      <td colSpan={colSpan}>
+        <div className="flex items-center gap-2.5">
+          {before}
+          <div className="min-w-0 flex-1">
+            <p className="text-[15px] leading-snug font-semibold">
+              {e.displayName}
+              {date && <span className="font-normal text-stone-600"> · {longDate(e.businessDay)}</span>}
+            </p>
+            <p className="text-stone-600 tabular-nums">{times}</p>
+            <div className="text-xs text-stone-500">{tags}</div>
+          </div>
+          {onCorrect && onRemove && (
+            <Button variant="secondary" className="shrink-0 max-sm:px-2.5" onClick={() => setOpen(true)}>
+              Change…
+            </Button>
+          )}
+        </div>
+        {open && onCorrect && onRemove && (
+          <Sheet title={e.displayName} sub={<>{longDate(e.businessDay)} · {times}</>} onClose={() => setOpen(false)}>
+            <Button onClick={() => (setOpen(false), onCorrect())}>Correct</Button>
+            <Button variant="danger" onClick={() => (setOpen(false), onRemove())}>Remove</Button>
+          </Sheet>
+        )}
+      </td>
+    </tr>
+  );
+}
+
 type ReviewEntry = DtrEntry & { reviewedAt: string | null };
 
 /** One flagged entry; the Super Admin can tick it, or correct or remove it on the spot. */
 function ReviewRow({ entry: e, picked, onPick, act }: { entry: ReviewEntry; picked: boolean; onPick: (on: boolean) => void; act: ReturnType<typeof useDtrChange> }) {
+  const phone = useIsPhone();
   const [editing, setEditing] = useState(false);
+  const remove = () => {
+    const reason = prompt(`Why remove ${e.displayName}'s entry?`);
+    if (reason && reason.trim().length >= 3) act.mutate({ path: `/dtr/${e.id}`, method: 'DELETE', body: { reason } });
+  };
   if (editing) {
     return (
       <tr>
@@ -151,41 +200,45 @@ function ReviewRow({ entry: e, picked, onPick, act }: { entry: ReviewEntry; pick
       </tr>
     );
   }
+  const pick = e.reviewedAt ? <Badge>Reviewed</Badge> : <input type="checkbox" className="max-sm:size-6 max-sm:shrink-0" aria-label={`Pick ${e.displayName} on ${e.businessDay}`} checked={picked} onChange={(ev) => onPick(ev.target.checked)} />;
+  const why = (
+    <>
+      {e.correctedAt ? (
+        <>
+          <Badge tone="amber">{e.source === 'manual' ? 'Added by hand' : 'Corrected'}</Badge>
+          <span className="ml-2 text-xs text-stone-500">{e.correctionReason}</span>
+        </>
+      ) : e.autoClockOut ? (
+        <span className="text-xs text-stone-500">Forgot to clock out; check the time out</span>
+      ) : (
+        <span className="text-xs text-stone-500">Never clocked out</span>
+      )}
+      {e.autoClockOut && (
+        <span className="ml-2">
+          <Badge tone="amber">Auto clock-out</Badge>
+        </span>
+      )}
+    </>
+  );
+  if (phone) return <PhoneEntry entry={e} colSpan={7} date before={pick} tags={why} onCorrect={() => setEditing(true)} onRemove={remove} />;
   return (
     <tr>
       <td data-l="Pick" className={td}>
-        {e.reviewedAt ? <Badge>Reviewed</Badge> : <input type="checkbox" aria-label={`Pick ${e.displayName} on ${e.businessDay}`} checked={picked} onChange={(ev) => onPick(ev.target.checked)} />}
+        {pick}
       </td>
       <td data-l="Day" className={`${td} whitespace-nowrap`}>{longDate(e.businessDay)}</td>
       <td data-t className={td}>{e.displayName}</td>
       <td data-l="In" className={`${td} whitespace-nowrap tabular-nums`}>{manilaTime(e.clockIn)}</td>
       <td data-l="Out" className={`${td} whitespace-nowrap tabular-nums`}>{e.clockOut ? manilaTime(e.clockOut) : <Badge tone="red">No clock-out</Badge>}</td>
       <td className={td}>
-        {e.correctedAt ? (
-          <>
-            <Badge tone="amber">{e.source === 'manual' ? 'Added by hand' : 'Corrected'}</Badge>
-            <span className="ml-2 text-xs text-stone-500">{e.correctionReason}</span>
-          </>
-        ) : e.autoClockOut ? (
-          <span className="text-xs text-stone-500">Forgot to clock out; check the time out</span>
-        ) : (
-          <span className="text-xs text-stone-500">Never clocked out</span>
-        )}
-        {e.autoClockOut && (
-          <span className="ml-2">
-            <Badge tone="amber">Auto clock-out</Badge>
-          </span>
-        )}
+        {why}
       </td>
       <td className={`${td} whitespace-nowrap text-right`}>
         <Button variant="secondary" className="h-8 px-3" onClick={() => setEditing(true)}>Edit</Button>{' '}
         <Button
           variant="danger"
           className="h-8 px-3"
-          onClick={() => {
-            const reason = prompt(`Why remove ${e.displayName}'s entry?`);
-            if (reason && reason.trim().length >= 3) act.mutate({ path: `/dtr/${e.id}`, method: 'DELETE', body: { reason } });
-          }}
+          onClick={remove}
         >
           Remove
         </Button>
@@ -336,7 +389,12 @@ function totalHours(entries: readonly DtrEntry[]): string {
 
 function EntryRow({ entry, day, showDate }: { entry: DtrEntry; day: string; showDate: boolean }) {
   const [editing, setEditing] = useState(false);
-  const remove = useDtrChange();
+  const phone = useIsPhone();
+  const change = useDtrChange();
+  const remove = () => {
+    const reason = prompt(`Why remove ${entry.displayName}'s entry?`);
+    if (reason && reason.trim().length >= 3) change.mutate({ path: `/dtr/${entry.id}`, method: 'DELETE', body: { reason } });
+  };
   if (editing) {
     return (
       <tr>
@@ -344,6 +402,25 @@ function EntryRow({ entry, day, showDate }: { entry: DtrEntry; day: string; show
           <EntryForm entry={entry} day={day} onDone={() => setEditing(false)} />
         </td>
       </tr>
+    );
+  }
+  if (phone) {
+    const kind = entry.kind === 'receptionist' ? 'Receptionist' : entry.kind === 'reliever' ? 'Outside Reliever' : null;
+    return (
+      <PhoneEntry
+        entry={entry}
+        colSpan={showDate ? 7 : 6}
+        date={showDate}
+        // Clocking in with the PIN is the usual way, so only what is unusual is said.
+        tags={
+          <>
+            {kind} {entry.isRelief && <Badge tone="teal">Relief</Badge>} {entry.correctedAt && <><Badge tone="amber">{entry.source === 'manual' ? 'Added by hand' : 'Corrected'}</Badge> {entry.correctionReason}</>}{' '}
+            {entry.autoClockOut && <Badge tone="amber">Auto clock-out</Badge>} {entry.lockedAs && <Badge>{entry.lockedAs === 'corrected' ? 'Corrected by the owner' : 'Checked by the owner'}</Badge>}
+          </>
+        }
+        onCorrect={entry.canEdit ? () => setEditing(true) : undefined}
+        onRemove={entry.canEdit ? remove : undefined}
+      />
     );
   }
   return (
@@ -387,10 +464,7 @@ function EntryRow({ entry, day, showDate }: { entry: DtrEntry; day: string; show
             <Button
               variant="danger"
               className="h-8 px-3"
-              onClick={() => {
-                const reason = prompt(`Why remove ${entry.displayName}'s entry?`);
-                if (reason && reason.trim().length >= 3) remove.mutate({ path: `/dtr/${entry.id}`, method: 'DELETE', body: { reason } });
-              }}
+              onClick={remove}
             >
               Remove
             </Button>
@@ -446,7 +520,7 @@ export function DtrPage() {
       <Card
         title={oneDay ? longDate(from) : `${longDate(from)} – ${longDate(to)}`}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:px-2">
             {!adding && (
               <>
                 <Button variant="secondary" onClick={() => setAdding('one')}>
@@ -458,12 +532,12 @@ export function DtrPage() {
           </div>
         }
       >
-        <div className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="mb-3 flex flex-wrap items-end gap-3 max-sm:grid max-sm:grid-cols-2 max-sm:[&>:nth-child(3)]:col-span-2 sm:mb-4">
           <Field label="From">
-            <Input type="date" className="w-36 sm:w-40" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+            <Input type="date" className="w-full sm:w-40" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
           </Field>
           <Field label="To">
-            <Input type="date" className="w-36 sm:w-40" value={to} min={from} max={today} onChange={(e) => e.target.value && setTo(e.target.value)} />
+            <Input type="date" className="w-full sm:w-40" value={to} min={from} max={today} onChange={(e) => e.target.value && setTo(e.target.value)} />
           </Field>
           <Field label="Staff">
             <Select value={staffId} onChange={(e) => setStaffId(e.target.value)}>
@@ -489,9 +563,9 @@ export function DtrPage() {
             </Button>
           )}
         </div>
-        <p className="mb-4 text-sm text-stone-500">
-          Times after midnight count toward the day the shop opened. Every correction needs a reason and is logged.
-        </p>
+        <PhoneFold title="How the times count">
+          <p className="text-sm text-stone-500 sm:mb-4">Times after midnight count toward the day the shop opened. Every correction needs a reason and is logged.</p>
+        </PhoneFold>
         {error && <Alert>{error.message}</Alert>}
         {adding && (
           <div className="mb-4">

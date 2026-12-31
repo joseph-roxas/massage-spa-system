@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { businessDayOf, daysOf, lastCompletedPayWeek, weekdayOf } from '@spa/domain';
-import { Alert, Badge, Button, Card, Checkbox, CONTROL_LOOK, Input, td, th } from '../components/ui';
+import { Alert, Badge, Button, Card, Checkbox, CONTROL_LOOK, Input, Select, td, th } from '../components/ui';
 import { PhoneFold } from '../components/PhoneFold';
 import { useCan } from '../lib/auth';
 import { useIsPhone } from '../lib/phone';
-import { longDate, parsePesos, peso, pesosText } from '../lib/format';
+import { longDate, parsePesos, peso, pesosText, shortRange } from '../lib/format';
 import { nextWeek, prevWeek, STATUS_LABELS, STATUS_TONE, usePayrollAction, usePayWeek, type BeforeGoLive, type Payroll, type PayrollKind, type RecordWeek } from '../lib/payroll';
 import { CashAdvances } from './payroll/CashAdvances';
 import { PayBreakdown } from './payroll/PayBreakdown';
@@ -346,6 +346,7 @@ export function PayrollPage() {
     const asked = params.get('tab');
     return asked === 'deferred' || asked === 'december' || asked === 'totals' || asked === 'ca' || asked === 'breakdown' ? asked : 'payroll';
   });
+  const phone = useIsPhone();
   const go = (week: string) => setParams({ week });
 
   const ready = !!data && data.ended && data.unclosedDays.length === 0;
@@ -361,7 +362,17 @@ export function PayrollPage() {
     <div className="space-y-6">
       <div className={`flex flex-wrap items-center justify-between gap-3 ${tab === 'totals' || tab === 'december' ? 'print:hidden' : ''}`}>
         <h1 className="text-2xl font-semibold">Payroll</h1>
-        <div className="flex flex-wrap gap-0.5 rounded-md border border-stone-300 bg-white p-0.5 text-sm">
+        {/* Six tabs take three rows on a phone, so there they are one list. */}
+        {phone && (
+          <Select aria-label="Part of Payroll" className="min-w-0 flex-1 font-semibold" value={tab} onChange={(e) => setTab(e.target.value as typeof tab)}>
+            {tabs.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        )}
+        <div className="flex flex-wrap gap-0.5 rounded-md border border-stone-300 bg-white p-0.5 text-sm max-sm:hidden">
           {tabs.map(([key, label]) => (
             <button key={key} type="button" onClick={() => setTab(key)} className={`rounded px-3 py-1.5 max-sm:min-h-10 ${tab === key ? 'bg-teal-700 text-white' : 'text-stone-700 hover:bg-stone-100'}`}>
               {label}
@@ -387,7 +398,7 @@ export function PayrollPage() {
               ‹
             </Button>
             <p className="text-center font-medium max-sm:min-w-0 max-sm:flex-1 sm:min-w-64">
-              {data ? `${longDate(data.week.start)} – ${longDate(data.week.end)}` : '…'}
+              {!data ? '…' : phone ? shortRange(data.week.start, data.week.end) : `${longDate(data.week.start)} – ${longDate(data.week.end)}`}
             </p>
             <Button variant="secondary" onClick={() => go(nextWeek(start))} aria-label="Next week">
               ›

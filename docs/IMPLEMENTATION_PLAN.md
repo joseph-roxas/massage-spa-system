@@ -1701,7 +1701,7 @@ Asked by the owner on 2026-12-31 and agreed on prototypes first: the app was unr
 3. **Laptop:** Rooms beside the Rotation; below them, the cash box beside Waiting and Finished. While a handover is due, a red Hand over button also shows at the top.
 4. **Phone Front Desk** (`PhoneDesk.tsx`): Needs you now first, each with its button, then folded sections with counts, and New walk-in, Book and More always at the bottom. Tapping a room opens its actions.
 5. **Phone, everywhere:** the menu fills the screen with Front Desk, Correct sales, Payroll and Cash on top; windows fill the screen with their buttons always in view; boxes are 16 px, so Safari no longer zooms in.
-6. **Pages rebuilt for a phone:** Cash, Correct sales, Payroll, Time Records and Dashboard. A table with the class `stack` (`index.css`) turns each row into a card; a cell names itself with `data-l`. Any other table scrolls in its own box.
+6. **Pages rebuilt for a phone:** Cash, Correct sales, Payroll, Time Records and Dashboard. A table with the class `stack` (`index.css`) turns each row into a card; a cell names itself with `data-l`. Any other table scrolls in its own box. Payroll's tabs are one list on a phone, and a time record is one short row with Correct and Remove behind Change….
 7. **Tests:** `sales.test.ts` failed on a Holiday that raises Commission and on the day after it. It now runs without Holidays.
 
 **Left for `cr-40`:** a proper phone layout for the other pages (Vouchers, Guests, Inventory, Expenses, Reports, Finance, Settings, and the December pay and Deferred Deductions tabs). They fit the screen now, but their tables scroll sideways.
